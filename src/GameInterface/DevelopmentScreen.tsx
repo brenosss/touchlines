@@ -10,7 +10,7 @@ import { DevelopmentExplanation } from "@/GameInterface/Development/DevelopmentE
 import { DevelopmentWarnings } from "@/GameInterface/Development/DevelopmentWarnings";
 import { ATTRIBUTE_LABELS } from "@/GameInterface/AttributeLabels";
 import type { AttributeId } from "@/GameInterface/AttributeLabels";
-import type { Squad, RosterPlayer, DevelopmentProgress, PlayerStatsRecord } from "@/Data/playerTypes";
+import type { Squad, RosterPlayer, DevelopmentProgress, PlayerStatsRecord } from "@/types/playerTypes";
 import type { AgePhase, DevStatus } from "@/GameInterface/Development/PlayerProfile";
 import type { DevAttribute, AttrFocus } from "@/GameInterface/Development/AttributesPanel";
 import type { PlayerOption } from "@/GameInterface/Development/PlayerSelector";

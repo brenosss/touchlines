@@ -1,4 +1,4 @@
-import { Shield } from "lucide-react";
+import { ClubLogo } from "@/GameInterface/Components/ClubLogo";
 
 interface ClubColors {
   primaryColor: string;
@@ -13,6 +13,7 @@ interface ClubIdentityProps extends ClubColors {
   variant?: "sidebar" | "header" | "badge";
   showName?: boolean;
   showLeague?: boolean;
+  logoUrl?: string;
 }
 
 export function ClubIdentity({
@@ -25,16 +26,18 @@ export function ClubIdentity({
   secondaryColor,
   showName = true,
   showLeague = true,
+  logoUrl,
 }: ClubIdentityProps) {
   if (variant === "badge") {
     return (
       <div className="flex items-center gap-3">
-        <div
-          className="w-10 h-10 rounded-lg flex items-center justify-center relative overflow-hidden"
-          style={{ background: `linear-gradient(135deg, ${primaryColor} 0%, ${secondaryColor} 100%)` }}
-        >
-          <Shield className="w-5 h-5 text-white drop-shadow-md" />
-        </div>
+        <ClubLogo
+          logoUrl={logoUrl}
+          primaryColor={primaryColor}
+          secondaryColor={secondaryColor}
+          className="w-10 h-10 rounded-lg overflow-hidden"
+          imgClassName="w-full h-full object-contain p-1"
+        />
         {showName && (
           <div>
             <p className="font-bold text-foreground font-display text-sm m-0">{shortName ?? clubName}</p>
@@ -54,15 +57,13 @@ export function ClubIdentity({
           className="w-1 h-10 rounded-full"
           style={{ background: `linear-gradient(180deg, ${primaryColor} 0%, ${secondaryColor} 100%)` }}
         />
-        <div
-          className="w-12 h-12 rounded-xl flex items-center justify-center relative overflow-hidden border-2"
-          style={{
-            background: `linear-gradient(145deg, ${primaryColor}20 0%, ${primaryColor}40 100%)`,
-            borderColor: primaryColor,
-          }}
-        >
-          <Shield className="w-6 h-6" style={{ color: primaryColor }} />
-        </div>
+        <ClubLogo
+          logoUrl={logoUrl}
+          primaryColor={primaryColor}
+          secondaryColor={secondaryColor}
+          className="w-12 h-12 rounded-xl overflow-hidden border-2"
+          imgClassName="w-full h-full object-contain p-1.5"
+        />
         {showName && (
           <div>
             <p className="font-black text-foreground font-display text-lg tracking-wide m-0">{clubName}</p>
@@ -86,19 +87,13 @@ export function ClubIdentity({
       />
 
       <div className="relative p-4 flex flex-col items-center gap-3">
-        <div
-          className="w-16 h-16 rounded-xl flex items-center justify-center relative overflow-hidden"
-          style={{
-            background: `linear-gradient(145deg, ${primaryColor} 0%, ${secondaryColor} 100%)`,
-            boxShadow: `0 4px 20px ${primaryColor}40`,
-          }}
-        >
-          <Shield className="w-8 h-8 text-white drop-shadow-lg" />
-          <div
-            className="absolute inset-0 rounded-xl border-2"
-            style={{ borderColor: `${secondaryColor}60` }}
-          />
-        </div>
+        <ClubLogo
+          logoUrl={logoUrl}
+          primaryColor={primaryColor}
+          secondaryColor={secondaryColor}
+          className="w-24 h-24 rounded-xl overflow-hidden"
+          imgClassName="w-full h-full object-contain p-2"
+        />
 
         {showName && (
           <div className="text-center">
@@ -134,16 +129,17 @@ export function ClubBadge({
   primaryColor,
   secondaryColor,
   size = "md",
-}: ClubColors & { size?: "sm" | "md" | "lg" }) {
+  logoUrl,
+}: ClubColors & { size?: "sm" | "md" | "lg"; logoUrl?: string }) {
   const sizes = { sm: "w-6 h-6", md: "w-8 h-8", lg: "w-10 h-10" };
-  const iconSizes = { sm: "w-3 h-3", md: "w-4 h-4", lg: "w-5 h-5" };
 
   return (
-    <div
-      className={`${sizes[size]} rounded-lg flex items-center justify-center`}
-      style={{ background: `linear-gradient(135deg, ${primaryColor} 0%, ${secondaryColor} 100%)` }}
-    >
-      <Shield className={`${iconSizes[size]} text-white drop-shadow`} />
-    </div>
+    <ClubLogo
+      logoUrl={logoUrl}
+      primaryColor={primaryColor}
+      secondaryColor={secondaryColor}
+      className={`${sizes[size]} rounded-lg overflow-hidden`}
+      imgClassName="w-full h-full object-contain p-0.5"
+    />
   );
 }

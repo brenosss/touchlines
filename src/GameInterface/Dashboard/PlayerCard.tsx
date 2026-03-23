@@ -1,5 +1,5 @@
 import type { DisplayPlayer } from "@/GameInterface/playerHelpers";
-import type { PlayerStatsRecord } from "@/Data/playerTypes";
+import type { PlayerStatsRecord } from "@/types/playerTypes";
 import { ATTRIBUTE_LABELS } from "@/GameInterface/AttributeLabels";
 import type { AttributeId } from "@/GameInterface/AttributeLabels";
 import { getMainRole, MAIN_ROLE_ABBR } from "@/GameInterface/positionHelpers";

@@ -1,8 +1,8 @@
 import { randomUUID } from "crypto";
 import { saveService } from "@/backend/SaveService";
-import type { Squad, RosterPlayer, PlayerStatsRecord } from "@/Data/playerTypes";
-import type { TransferRecord } from "@/Data/transferTypes";
-import type { TransferRef } from "@/Data/dayLogTypes";
+import type { Squad, RosterPlayer, PlayerStatsRecord } from "@/types/playerTypes";
+import type { TransferRecord } from "@/types/transferTypes";
+import type { TransferRef } from "@/types/dayLogTypes";
 
 // ── AI decision ───────────────────────────────────────────────────────────────
 

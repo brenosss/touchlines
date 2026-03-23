@@ -16,7 +16,7 @@ import rolesJson from '@/Data/roles.json';
 import { createMatchState } from '@/GameEngine/Domain/gameState';
 import playersJson from '@/Data/players.json';
 import formation433Json from '@/Data/formations/4-3-3.json';
-import type { RosterPlayer } from '@/Data/playerTypes';
+import type { RosterPlayer } from '@/types/playerTypes';
 
 // ── Attribute presets ─────────────────────────────────────────────────────────
 

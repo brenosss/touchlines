@@ -1,12 +1,12 @@
 import { saveService } from "@/backend/SaveService";
 import type { SaveMeta } from "@/backend/SaveService";
-import { DEFAULT_TACTICS } from "@/Data/tacticsTypes";
-import type { TacticsSave } from "@/Data/tacticsTypes";
+import { DEFAULT_TACTICS } from "@/types/tacticsTypes";
+import type { TacticsSave } from "@/types/tacticsTypes";
 
 // Re-export SaveMeta as SaveFile so existing imports keep working
 export type SaveFile = SaveMeta;
 export type { SaveMeta };
-export type { SeasonData } from "@/Data/calendarTypes";
+export type { SeasonData } from "@/types/calendarTypes";
 
 export const saveRoutes = {
   "/api/saves": async (req: Request) => {

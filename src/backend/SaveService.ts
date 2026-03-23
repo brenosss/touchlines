@@ -2,13 +2,13 @@ import { randomUUID } from "crypto";
 import { readdir } from "fs/promises";
 import { FileSystemDAL } from "@/backend/dal/FileSystemDAL";
 import { generateCalendar, parseSeasonDates } from "@/backend/calendar";
-import { DEFAULT_TACTICS } from "@/Data/tacticsTypes";
-import type { TacticsConfig, TacticsSave } from "@/Data/tacticsTypes";
-import type { SeasonData } from "@/Data/calendarTypes";
-import type { Squad } from "@/Data/playerTypes";
-import { emptySeasonLog } from "@/Data/playerTypes";
-import type { TransferRecord } from "@/Data/transferTypes";
-import type { StoredDayEvent, StoredDayLog, DayLog, TransferEvent } from "@/Data/dayLogTypes";
+import { DEFAULT_TACTICS } from "@/types/tacticsTypes";
+import type { TacticsConfig, TacticsSave } from "@/types/tacticsTypes";
+import type { SeasonData } from "@/types/calendarTypes";
+import type { Squad } from "@/types/playerTypes";
+import { emptySeasonLog } from "@/types/playerTypes";
+import type { TransferRecord } from "@/types/transferTypes";
+import type { StoredDayEvent, StoredDayLog, DayLog, TransferEvent } from "@/types/dayLogTypes";
 
 const DATA_DIR = new URL("../Data", import.meta.url).pathname;
 

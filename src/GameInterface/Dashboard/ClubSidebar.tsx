@@ -1,6 +1,6 @@
 import { Shield, Zap } from "lucide-react";
-import type { Squad } from "@/Data/playerTypes";
-import type { Fixture } from "@/Data/calendarTypes";
+import type { Squad } from "@/types/playerTypes";
+import type { Fixture } from "@/types/calendarTypes";
 import type { GameSession } from "@/GameInterface/gameSession";
 import type { DisplayPlayer } from "@/GameInterface/playerHelpers";
 import { PlayerCard } from "@/GameInterface/Dashboard/PlayerCard";
@@ -76,6 +76,7 @@ export function ClubSidebar({
           divisionName={session.leagueName}
           primaryColor={session.clubColors[0]}
           secondaryColor={session.clubColors[1]}
+          logoUrl={`/api/logos/${session.leagueSlug}/${session.clubSlug}`}
         />
         <div className="mt-2 text-center">
           <p className="text-xs text-primary font-bold m-0">Manager Mode</p>

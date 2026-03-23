@@ -8,10 +8,10 @@ import { DaySummaryModal } from "@/GameInterface/Components/DaySummaryModal";
 import { loadSession, updateSessionCurrentDate } from "@/GameInterface/gameSession";
 import { useKeybinds } from "@/GameInterface/useKeybinds";
 import type { GameSession } from "@/GameInterface/gameSession";
-import type { Squad } from "@/Data/playerTypes";
-import type { Fixture } from "@/Data/calendarTypes";
+import type { Squad } from "@/types/playerTypes";
+import type { Fixture } from "@/types/calendarTypes";
 import type { DisplayPlayer } from "@/GameInterface/playerHelpers";
-import type { DayLog } from "@/Data/dayLogTypes";
+import type { DayLog } from "@/types/dayLogTypes";
 
 export function DashboardScreen() {
   const [session, setSession] = useState<GameSession | null>(null);

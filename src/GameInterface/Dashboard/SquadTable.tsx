@@ -1,7 +1,7 @@
 import { useState, useMemo } from "react";
 import { ChevronUp, ChevronDown, Star } from "lucide-react";
-import type { Squad } from "@/Data/playerTypes";
-import { comparePositions } from "@/Data/positionOrder";
+import type { Squad } from "@/types/playerTypes";
+import { comparePositions } from "@/types/positionOrder";
 import { toDisplayPlayer } from "@/GameInterface/playerHelpers";
 import type { DisplayPlayer, StatusLevel } from "@/GameInterface/playerHelpers";
 import { getPositionColor, getMainRole, MAIN_ROLE_ABBR } from "@/GameInterface/positionHelpers";

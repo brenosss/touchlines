@@ -1,4 +1,4 @@
-import type { RosterPlayer, PlayerStatsRecord } from "@/Data/playerTypes";
+import type { RosterPlayer, PlayerStatsRecord } from "@/types/playerTypes";
 
 export type StatusLevel = 1 | 2 | 3 | 4 | 5;
 

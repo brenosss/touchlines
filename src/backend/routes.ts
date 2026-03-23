@@ -4,8 +4,8 @@ import { transferRoutes } from "@/backend/transfers";
 import { saveService } from "@/backend/SaveService";
 import type { SaveMeta } from "@/backend/SaveService";
 import { readdir } from "fs/promises";
-import type { Squad } from "@/Data/playerTypes";
-import { emptySeasonLog } from "@/Data/playerTypes";
+import type { Squad } from "@/types/playerTypes";
+import { emptySeasonLog } from "@/types/playerTypes";
 import { simulateMatch } from "@/GameEngine/Domain/SimulateMatch";
 
 const DATA_DIR       = new URL("../Data",            import.meta.url).pathname;
@@ -15,6 +15,14 @@ export const apiRoutes = {
   ...saveRoutes,
   ...advanceDayRoutes,
   ...transferRoutes,
+
+  "/api/logos/:league/:club": async (req: Request & { params: Record<string, string> }) => {
+    const { league, club } = req.params;
+    const file = Bun.file(`${DATA_DIR}/squads/${league}/${club}.svg`);
+    if (!(await file.exists()))
+      return new Response("not found", { status: 404 });
+    return new Response(file, { headers: { "content-type": "image/svg+xml", "cache-control": "public, max-age=86400" } });
+  },
 
   "/api/formations": async () => {
     const glob = new Bun.Glob("*.json");

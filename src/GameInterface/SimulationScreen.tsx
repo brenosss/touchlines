@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { ArrowLeft } from "lucide-react";
-import type { LeagueData, LeagueTeam, Squad } from "@/Data/playerTypes";
+import type { LeagueData, LeagueTeam, Squad } from "@/types/playerTypes";
 import { simulateMatch } from "@/GameEngine/Domain/SimulateMatch";
 import type { MatchResult } from "@/GameEngine/Domain/SimulateMatch";
 import { loadSession } from "@/GameInterface/gameSession";

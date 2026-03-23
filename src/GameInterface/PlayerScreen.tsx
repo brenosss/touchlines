@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { ArrowLeft } from "lucide-react";
-import type { Squad, RosterPlayer } from "@/Data/playerTypes";
+import type { Squad, RosterPlayer } from "@/types/playerTypes";
 import { ATTRIBUTE_GROUPS, ATTRIBUTE_LABELS } from "@/GameInterface/AttributeLabels";
 import type { AttributeId } from "@/GameInterface/AttributeLabels";
 import { AttributeLabelsPanel } from "@/GameInterface/AttributeLabelsPanel";

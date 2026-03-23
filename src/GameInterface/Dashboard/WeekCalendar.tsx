@@ -1,6 +1,6 @@
 import { useState, useMemo } from "react";
 import { Trophy, Dumbbell, ChevronLeft, ChevronRight } from "lucide-react";
-import type { Fixture } from "@/Data/calendarTypes";
+import type { Fixture } from "@/types/calendarTypes";
 
 const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
 const MONTH_NAMES = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"] as const;

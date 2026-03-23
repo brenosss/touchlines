@@ -15,10 +15,10 @@ import { tickState, createMatchState } from '@/GameEngine/Domain/gameState';
 import { initStats, getAllPlayerStats, getTeamStats } from '@/GameEngine/Domain/Statistics';
 import { initRatings, getAllRatings } from '@/GameEngine/Domain/PlayerRating';
 import type { PlayerStats as MatchPlayerStats, TeamStats } from '@/GameEngine/Domain/Statistics';
-import type { Squad } from '@/Data/playerTypes';
+import type { Squad } from '@/types/playerTypes';
 
 // Re-export Squad for consumers
-export type { Squad } from '@/Data/playerTypes';
+export type { Squad } from '@/types/playerTypes';
 
 // Side-effect imports activate event-bus subscriptions
 import '@/GameEngine/Domain/Statistics';

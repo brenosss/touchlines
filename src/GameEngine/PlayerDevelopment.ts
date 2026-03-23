@@ -9,9 +9,9 @@
  *  - Level-up / level-down resolution
  */
 
-import type { RosterPlayer, DevelopmentProgress, PlayerStatsRecord } from "@/Data/playerTypes";
-import { emptyDevelopmentProgress } from "@/Data/playerTypes";
-import type { PlayerDevelopmentChange, StatLevelChange } from "@/Data/dayLogTypes";
+import type { RosterPlayer, DevelopmentProgress, PlayerStatsRecord } from "@/types/playerTypes";
+import { emptyDevelopmentProgress } from "@/types/playerTypes";
+import type { PlayerDevelopmentChange, StatLevelChange } from "@/types/dayLogTypes";
 
 // ── Constants ───────────────────────────────────────────────────────────────
 

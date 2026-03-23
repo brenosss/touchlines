@@ -9,9 +9,10 @@ import { initStats } from "@/GameEngine/Domain/Statistics";
 import "@/GameEngine/Suport/DebugSubscriber";
 import "@/GameEngine/Domain/Statistics";
 import type { GameState, TeamId, Formation } from "@/GameEngine/types";
-import type { RosterPlayer } from "@/Data/playerTypes";
+import type { RosterPlayer } from "@/types/playerTypes";
 import { TeamPanel } from "@/GameInterface/TeamPanel";
-import { ScoreBar } from "@/GameInterface/ScoreBar";
+import { ScoreBar, type TeamMeta } from "@/GameInterface/ScoreBar";
+import { clubLogoUrl, squadLogoUrl } from "@/GameInterface/Components/ClubLogo";
 import { DebugPanel } from "@/GameInterface/DebugPanel";
 import { StatsPanel } from "@/GameInterface/StatsPanel";
 import { GoalOverlay } from "@/GameInterface/GoalOverlay";
@@ -22,9 +23,12 @@ const PITCH_H = 400;
 
 export function MatchScreen() {
   const [gameState, setGameState] = useState<GameState | null>(null);
+  const [teamAMeta, setTeamAMeta] = useState<TeamMeta | undefined>();
+  const [teamBMeta, setTeamBMeta] = useState<TeamMeta | undefined>();
   const [debug, setDebug] = useState(false);
   const [showStats, setShowStats] = useState(false);
   const [paused, setPaused] = useState(false);
+  const [gameSpeed, setGameSpeed] = useState(1);
   const [goalFlash, setGoalFlash] = useState<{
     team: TeamId;
     score: { A: number; B: number };
@@ -39,8 +43,9 @@ export function MatchScreen() {
     fetch("/api/match-setup")
       .then(r => r.json())
       .then((data: {
+        save: { leagueSlug: string; clubSlug: string; clubName: string; clubColors: [string, string] };
         mySquad:      { players: RosterPlayer[] };
-        opponentSquad: { players: RosterPlayer[] } | null;
+        opponentSquad: { id: string; name: string; colors: [string, string]; players: RosterPlayer[] } | null;
         myFormation:  Formation;
         oppFormation: Formation;
         myLineup?:    string[];
@@ -57,6 +62,23 @@ export function MatchScreen() {
         initStats(state.players.map(p => ({ id: p.id, team: p.team })));
         setRatings(getAllRatings());
         setGameState(state);
+
+        if (data.save) {
+          setTeamAMeta({
+            name: data.save.clubName,
+            primaryColor: data.save.clubColors[0],
+            secondaryColor: data.save.clubColors[1],
+            logoUrl: clubLogoUrl(data.save.leagueSlug, data.save.clubSlug),
+          });
+        }
+        if (data.opponentSquad) {
+          setTeamBMeta({
+            name: data.opponentSquad.name,
+            primaryColor: data.opponentSquad.colors[0],
+            secondaryColor: data.opponentSquad.colors[1],
+            logoUrl: squadLogoUrl(data.opponentSquad.id, data.save?.leagueSlug ?? ""),
+          });
+        }
       });
   }, []);
 
@@ -134,6 +156,8 @@ export function MatchScreen() {
             scoreB={score.B}
             matchTime={gameState.matchTime ?? 0}
             matchPhase={gameState.matchPhase ?? "preMatch"}
+            teamA={teamAMeta}
+            teamB={teamBMeta}
           />
 
           <div className="flex items-center gap-2">
@@ -143,6 +167,16 @@ export function MatchScreen() {
             >
               {paused ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
               {paused ? "Play" : "Pause"}
+            </button>
+            <button
+              onClick={() => setGameSpeed((s) => (s === 1 ? 2 : 1))}
+              className={`flex items-center gap-1.5 px-4 py-2 rounded-lg border transition-all font-semibold text-sm cursor-pointer ${
+                gameSpeed === 2
+                  ? "bg-primary/20 text-primary border-primary/50"
+                  : "bg-secondary/50 border-border hover:border-primary/50 text-foreground"
+              }`}
+            >
+              2×
             </button>
             <button
               onClick={() => setShowStats((s) => !s)}
@@ -185,7 +219,7 @@ export function MatchScreen() {
 
         <div className="flex-1 flex flex-col min-w-0">
           <div className="flex-1 flex items-center justify-center">
-            <PixiPitch canvasWidth={PITCH_W} canvasHeight={PITCH_H} paused={paused} debugMode={debug} initialState={gameState} />
+            <PixiPitch canvasWidth={PITCH_W} canvasHeight={PITCH_H} paused={paused} debugMode={debug} initialState={gameState} gameSpeed={gameSpeed} />
           </div>
           {showStats && <StatsPanel players={gameState.players} />}
           {debug && <DebugPanel gameState={gameState} />}

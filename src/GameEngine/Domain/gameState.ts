@@ -7,7 +7,7 @@ import { computeTargetPosition } from '@/GameEngine/Domain/Positioning';
 import { assignMarkTargets } from '@/GameEngine/Domain/DefensivePositioning';
 import { teamLineup } from '@/GameEngine/Domain/TeamLineup';
 import { evaluatePassLanes } from '@/GameEngine/Domain/PassLanes';
-import type { RosterPlayer } from '@/Data/playerTypes';
+import type { RosterPlayer } from '@/types/playerTypes';
 import {
   PITCH_LENGTH, PITCH_WIDTH, GOAL_Y_MIN, GOAL_Y_MAX,
   SHOT_SPEED, TACKLE_COOLDOWN, TACKLE_RANGE,

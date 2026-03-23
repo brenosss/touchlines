@@ -1,10 +1,11 @@
 import { useState, useEffect } from "react";
 import { ArrowLeft, ChevronLeft, ChevronRight, X, Star } from "lucide-react";
 import { Modal } from "@/GameInterface/Components/Modal";
-import type { LeagueData, LeagueTeam, StandingRow } from "@/Data/playerTypes";
-import type { Fixture } from "@/Data/calendarTypes";
-import type { DayLog, MatchEvent } from "@/Data/dayLogTypes";
+import type { LeagueData, LeagueTeam, StandingRow } from "@/types/playerTypes";
+import type { Fixture } from "@/types/calendarTypes";
+import type { DayLog, MatchEvent } from "@/types/dayLogTypes";
 import { loadSession } from "@/GameInterface/gameSession";
+import { ClubLogo, squadLogoUrl } from "@/GameInterface/Components/ClubLogo";
 
 /** Derive W/D/L/GF/GA/GD/PTS/form from played fixtures. Always starts from zeros — no mock data. */
 function computeStandings(
@@ -63,9 +64,11 @@ function getZone(rank: number, total: number): string | null {
 
 function StandingsTable({
   standings,
+  leagueSlug,
   onClickSquad,
 }: {
   standings: StandingRow[];
+  leagueSlug: string;
   onClickSquad: (squadId: string) => void;
 }) {
   return (
@@ -100,11 +103,12 @@ function StandingsTable({
               <div className="text-center font-bold text-muted-foreground">{rank}</div>
 
               <div className="flex items-center gap-3">
-                <span
-                  className="inline-block w-6 h-6 rounded-full border border-border shrink-0"
-                  style={{
-                    background: `linear-gradient(135deg, ${row.colors[0]} 50%, ${row.colors[1]} 50%)`,
-                  }}
+                <ClubLogo
+                  logoUrl={squadLogoUrl(row.squadId, leagueSlug)}
+                  primaryColor={row.colors[0]}
+                  secondaryColor={row.colors[1]}
+                  className="w-6 h-6 rounded shrink-0"
+                  imgClassName="w-full h-full object-contain"
                 />
                 <span className="font-semibold text-foreground">{row.name}</span>
               </div>
@@ -152,6 +156,7 @@ function FixturesPanel({
   currentDate: string;
   onClickFixture: (fixture: Fixture) => void;
 }) {
+  const logoUrl = (squadId: string) => teamLogoUrl(squadId, activeLeagueSlug);
   const leagueFixtures = fixtures.filter(f => f.competition === activeLeagueSlug);
   const maxRound = leagueFixtures.reduce((m, f) => Math.max(m, f.round), 0);
 
@@ -173,7 +178,7 @@ function FixturesPanel({
     squadId.split("_").slice(-1)[0]!.replace(/\b\w/g, c => c.toUpperCase());
 
   const teamColors = (squadId: string) =>
-    standings.find(s => s.squadId === squadId)?.colors ?? ["#666", "#999"];
+    standings.find(s => s.squadId === squadId)?.colors ?? ["#555", "#888"] as [string, string];
 
   if (leagueFixtures.length === 0) {
     return (
@@ -222,8 +227,6 @@ function FixturesPanel({
       {/* Match list */}
       <div className="card-arcade rounded-xl overflow-hidden border-glow divide-y divide-border/50">
         {roundFixtures.map((f, i) => {
-          const homeColors = teamColors(f.home);
-          const awayColors = teamColors(f.away);
           const isPlayed = f.played && !!f.result;
           return (
             <div
@@ -238,9 +241,12 @@ function FixturesPanel({
               {/* Home */}
               <div className="flex items-center gap-3 justify-end">
                 <span className="font-semibold text-foreground text-sm">{teamName(f.home)}</span>
-                <span
-                  className="inline-block w-6 h-6 rounded-full border border-border shrink-0"
-                  style={{ background: `linear-gradient(135deg, ${homeColors[0]} 50%, ${homeColors[1]} 50%)` }}
+                <ClubLogo
+                  logoUrl={squadLogoUrl(f.home, activeLeagueSlug)}
+                  primaryColor={teamColors(f.home)[0]}
+                  secondaryColor={teamColors(f.home)[1]}
+                  className="w-6 h-6 rounded shrink-0"
+                  imgClassName="w-full h-full object-contain"
                 />
               </div>
 
@@ -257,9 +263,12 @@ function FixturesPanel({
 
               {/* Away */}
               <div className="flex items-center gap-3">
-                <span
-                  className="inline-block w-6 h-6 rounded-full border border-border shrink-0"
-                  style={{ background: `linear-gradient(135deg, ${awayColors[0]} 50%, ${awayColors[1]} 50%)` }}
+                <ClubLogo
+                  logoUrl={squadLogoUrl(f.away, activeLeagueSlug)}
+                  primaryColor={teamColors(f.away)[0]}
+                  secondaryColor={teamColors(f.away)[1]}
+                  className="w-6 h-6 rounded shrink-0"
+                  imgClassName="w-full h-full object-contain"
                 />
                 <span className="font-semibold text-foreground text-sm">{teamName(f.away)}</span>
               </div>
@@ -296,20 +305,19 @@ function StatBar({ homeVal, awayVal, label }: { homeVal: number; awayVal: number
 function MatchStatsModal({
   event,
   standings,
+  leagueSlug,
   onClose,
 }: {
   event: MatchEvent;
   standings: StandingRow[];
+  leagueSlug: string;
   onClose: () => void;
 }) {
   const teamName = (squadId: string) =>
     standings.find(s => s.squadId === squadId)?.name ??
     squadId.split("_").slice(-1)[0]!.replace(/\b\w/g, c => c.toUpperCase());
   const teamColors = (squadId: string) =>
-    standings.find(s => s.squadId === squadId)?.colors ?? ["#666", "#999"];
-
-  const homeColors = teamColors(event.home);
-  const awayColors = teamColors(event.away);
+    standings.find(s => s.squadId === squadId)?.colors ?? ["#555", "#888"] as [string, string];
   const homeName = teamName(event.home);
   const awayName = teamName(event.away);
 
@@ -391,9 +399,12 @@ function MatchStatsModal({
           <div className="flex items-center justify-center gap-6">
             <div className="flex items-center gap-3 flex-1 justify-end">
               <span className="font-black text-lg text-foreground">{homeName}</span>
-              <span
-                className="inline-block w-8 h-8 rounded-full border border-border shrink-0"
-                style={{ background: `linear-gradient(135deg, ${homeColors[0]} 50%, ${homeColors[1]} 50%)` }}
+              <ClubLogo
+                logoUrl={squadLogoUrl(event.home, leagueSlug)}
+                primaryColor={teamColors(event.home)[0]}
+                secondaryColor={teamColors(event.home)[1]}
+                className="w-8 h-8 rounded shrink-0"
+                imgClassName="w-full h-full object-contain"
               />
             </div>
             <div className="text-center px-4">
@@ -402,9 +413,12 @@ function MatchStatsModal({
               </span>
             </div>
             <div className="flex items-center gap-3 flex-1 justify-start">
-              <span
-                className="inline-block w-8 h-8 rounded-full border border-border shrink-0"
-                style={{ background: `linear-gradient(135deg, ${awayColors[0]} 50%, ${awayColors[1]} 50%)` }}
+              <ClubLogo
+                logoUrl={squadLogoUrl(event.away, leagueSlug)}
+                primaryColor={teamColors(event.away)[0]}
+                secondaryColor={teamColors(event.away)[1]}
+                className="w-8 h-8 rounded shrink-0"
+                imgClassName="w-full h-full object-contain"
               />
               <span className="font-black text-lg text-foreground">{awayName}</span>
             </div>
@@ -579,7 +593,7 @@ export function LeagueTableScreen({ leagueSlug }: { leagueSlug?: string }) {
 
             {tab === "table" ? (
               <>
-                <StandingsTable standings={standings} onClickSquad={handleClickSquad} />
+                <StandingsTable standings={standings} leagueSlug={activeSlug} onClickSquad={handleClickSquad} />
 
                 <div className="flex items-center gap-6 text-xs text-muted-foreground">
                   <div className="flex items-center gap-2">
@@ -614,6 +628,7 @@ export function LeagueTableScreen({ leagueSlug }: { leagueSlug?: string }) {
         <MatchStatsModal
           event={matchEvent}
           standings={standings}
+          leagueSlug={activeSlug}
           onClose={() => setMatchEvent(null)}
         />
       )}

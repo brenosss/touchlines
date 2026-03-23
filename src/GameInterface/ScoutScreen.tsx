@@ -8,9 +8,9 @@ import { ScoutTable } from "@/GameInterface/Scout/ScoutTable";
 import { loadSession, updateSessionMoney } from "@/GameInterface/gameSession";
 import { toDisplayPlayer } from "@/GameInterface/playerHelpers";
 import type { DisplayPlayer } from "@/GameInterface/playerHelpers";
-import type { Squad } from "@/Data/playerTypes";
+import type { Squad } from "@/types/playerTypes";
 import { Modal } from "@/GameInterface/Components/Modal";
-import type { TransferRecord } from "@/Data/transferTypes";
+import type { TransferRecord } from "@/types/transferTypes";
 
 // Compute raw £ value matching the backend formula
 function rawValue(avg: number, age: number): number {

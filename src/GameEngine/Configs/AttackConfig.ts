@@ -15,7 +15,7 @@
  */
 
 import type { TeamId } from '@/GameEngine/types';
-import type { TacticsConfig } from '@/Data/tacticsTypes';
+import type { TacticsConfig } from '@/types/tacticsTypes';
 import { PASS_CONFIG } from '@/GameEngine/Configs/PassConfig';
 import { CARRY_CONFIG } from '@/GameEngine/Configs/CarryConfig';
 

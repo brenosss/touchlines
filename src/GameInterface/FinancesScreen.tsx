@@ -9,7 +9,7 @@ import { TopNavigation } from "@/GameInterface/Components/TopNavigation";
 import { StatusBar } from "@/GameInterface/Components/StatusBar";
 import { loadSession } from "@/GameInterface/gameSession";
 import type { GameSession } from "@/GameInterface/gameSession";
-import type { Squad, RosterPlayer } from "@/Data/playerTypes";
+import type { Squad, RosterPlayer } from "@/types/playerTypes";
 
 interface FinanceData {
   balance: number;

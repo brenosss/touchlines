@@ -1,8 +1,8 @@
 import { simulateMatch } from "@/GameEngine/Domain/SimulateMatch";
 import { saveService } from "@/backend/SaveService";
-import type { Squad, RosterPlayer } from "@/Data/playerTypes";
-import { emptySeasonLog } from "@/Data/playerTypes";
-import type { Fixture } from "@/Data/calendarTypes";
+import type { Squad, RosterPlayer } from "@/types/playerTypes";
+import { emptySeasonLog } from "@/types/playerTypes";
+import type { Fixture } from "@/types/calendarTypes";
 import type {
   StoredDayLog,
   MatchEvent,
@@ -10,7 +10,7 @@ import type {
   Scorer,
   MatchPlayerStats,
   PlayerDevelopmentChange,
-} from "@/Data/dayLogTypes";
+} from "@/types/dayLogTypes";
 import { applyDevelopment, type RoleDPWeights } from "@/GameEngine/PlayerDevelopment";
 import rolesData from "@/Data/roles.json";
 

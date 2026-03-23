@@ -2,17 +2,18 @@ import { useState, useEffect } from "react";
 import { Cloud, MapPin, Clock, User, ChevronRight, Settings, Search, Gauge, Shield, ArrowLeftRight, TrendingUp } from "lucide-react";
 import { loadSession } from "@/GameInterface/gameSession";
 import type { GameSession } from "@/GameInterface/gameSession";
-import type { Squad, RosterPlayer, PlayerStatsRecord } from "@/Data/playerTypes";
-import type { Fixture } from "@/Data/calendarTypes";
+import type { Squad, RosterPlayer, PlayerStatsRecord } from "@/types/playerTypes";
+import type { Fixture } from "@/types/calendarTypes";
 import {
   PRESSING_OPTIONS,
   DEFENSIVE_LINE_OPTIONS,
   WIDTH_OPTIONS,
   BUILD_UP_OPTIONS,
   DEFAULT_TACTICS,
-} from "@/Data/tacticsTypes";
-import type { TacticsConfig } from "@/Data/tacticsTypes";
+} from "@/types/tacticsTypes";
+import type { TacticsConfig } from "@/types/tacticsTypes";
 import { getMainRole, MAIN_ROLE_ABBR, getPositionColor } from "@/GameInterface/positionHelpers";
+import { ClubLogo } from "@/GameInterface/Components/ClubLogo";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -192,6 +193,7 @@ function TeamCard({
   formation,
   formationSlots,
   tactics,
+  logoUrl,
 }: {
   side: "home" | "away";
   squadName: string;
@@ -200,6 +202,7 @@ function TeamCard({
   formation: string;
   formationSlots: FormationSlotDef[];
   tactics: TacticsConfig;
+  logoUrl?: string;
 }) {
   const allOrdered = squad ? getOrderedPlayers(squad.players, lineup) : [];
   const starting = allOrdered.slice(0, 11);
@@ -215,9 +218,11 @@ function TeamCard({
     <div className={`flex-1 rounded-xl bg-card/60 backdrop-blur-sm p-5 flex flex-col gap-3 ${borderClass}`}>
       {/* Club header */}
       <div className={`flex items-center gap-3 ${isHome ? "" : "flex-row-reverse"}`}>
-        <div className="w-10 h-10 rounded-full bg-muted/40 border border-border/50 flex items-center justify-center shrink-0">
-          <Shield className="w-5 h-5 text-muted-foreground" />
-        </div>
+        <ClubLogo
+          logoUrl={logoUrl}
+          className="w-10 h-10 rounded-full shrink-0"
+          imgClassName="w-full h-full object-contain p-1"
+        />
         <div className={`min-w-0 ${isHome ? "" : "text-right"}`}>
           <h2 className="text-base font-black font-display text-foreground uppercase tracking-wider m-0 leading-tight truncate">
             {squadName}
@@ -399,6 +404,11 @@ export function MatchPreviewScreen() {
   const competition = fixture ? formatCompetition(fixture.competition) : "Premier Division";
   const matchday = fixture?.round ?? 1;
 
+  const myLogoUrl  = `/api/logos/${session.leagueSlug}/${session.clubSlug}`;
+  const oppLogoUrl = opponentId
+    ? `/api/logos/${session.leagueSlug}/${opponentId.startsWith(session.leagueSlug + "_") ? opponentId.slice(session.leagueSlug.length + 1) : opponentId}`
+    : undefined;
+
   // Assign home/away
   const homeSquadName    = isHome ? session.clubName       : opponentName;
   const awaySquadName    = isHome ? opponentName           : session.clubName;
@@ -412,6 +422,8 @@ export function MatchPreviewScreen() {
   const awaySlots        = isHome ? oppFormationSlots      : myFormationSlots;
   const homeTactics      = isHome ? myTactics              : oppTactics;
   const awayTactics      = isHome ? oppTactics             : myTactics;
+  const homeLogoUrl      = isHome ? myLogoUrl              : oppLogoUrl;
+  const awayLogoUrl      = isHome ? oppLogoUrl             : myLogoUrl;
 
   // ── Render ────────────────────────────────────────────────────────────────
 
@@ -439,6 +451,7 @@ export function MatchPreviewScreen() {
           formation={homeFormationId}
           formationSlots={homeSlots}
           tactics={homeTactics}
+          logoUrl={homeLogoUrl}
         />
 
         {/* VS separator */}
@@ -460,6 +473,7 @@ export function MatchPreviewScreen() {
           formation={awayFormationId}
           formationSlots={awaySlots}
           tactics={awayTactics}
+          logoUrl={awayLogoUrl}
         />
       </div>
 

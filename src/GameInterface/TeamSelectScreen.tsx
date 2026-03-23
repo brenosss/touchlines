@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { ArrowLeft, Shield, ChevronDown, Gamepad2 } from "lucide-react";
-import type { LeagueData, LeagueTeam } from "@/Data/playerTypes";
+import type { LeagueData, LeagueTeam } from "@/types/playerTypes";
 import { createGameSave } from "@/GameInterface/gameSession";
 
 export function TeamSelectScreen() {

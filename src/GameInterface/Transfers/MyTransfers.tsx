@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { ArrowDownLeft, ArrowUpRight, Clock, CheckCircle2, XCircle } from "lucide-react";
 import type { ComponentType, SVGProps } from "react";
 import { loadSession } from "@/GameInterface/gameSession";
-import type { TransferRecord } from "@/Data/transferTypes";
+import type { TransferRecord } from "@/types/transferTypes";
 
 type TransferStatus = TransferRecord["status"];
 type TransferDirection = TransferRecord["direction"];

@@ -12,11 +12,11 @@ import { applyTeamTacticsConfig, presetToTactics } from "@/GameEngine/Configs/De
 import { applyTeamAttackConfig } from "@/GameEngine/Configs/AttackConfig";
 import {
   DEFAULT_TACTICS, PRESSING_OPTIONS, DEFENSIVE_LINE_OPTIONS, WIDTH_OPTIONS, BUILD_UP_OPTIONS,
-} from "@/Data/tacticsTypes";
-import type { TacticsConfig } from "@/Data/tacticsTypes";
+} from "@/types/tacticsTypes";
+import type { TacticsConfig } from "@/types/tacticsTypes";
 import type { GameState, GamePlayer, Formation } from "@/GameEngine/types";
 import type { PlayerDecision } from "@/GameEngine/Domain/DecisionTree";
-import type { RosterPlayer } from "@/Data/playerTypes";
+import type { RosterPlayer } from "@/types/playerTypes";
 import playersJson from "@/Data/players.json";
 import rolesJson from "@/Data/roles.json";
 

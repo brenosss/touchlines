@@ -1,10 +1,10 @@
 import type { ISaveDAL } from "@/backend/dal/ISaveDAL";
 import type { SaveMeta } from "@/backend/SaveService";
-import type { Squad } from "@/Data/playerTypes";
-import type { SeasonData } from "@/Data/calendarTypes";
-import type { TransferRecord } from "@/Data/transferTypes";
-import type { StoredDayLog } from "@/Data/dayLogTypes";
-import type { TacticsSave } from "@/Data/tacticsTypes";
+import type { Squad } from "@/types/playerTypes";
+import type { SeasonData } from "@/types/calendarTypes";
+import type { TransferRecord } from "@/types/transferTypes";
+import type { StoredDayLog } from "@/types/dayLogTypes";
+import type { TacticsSave } from "@/types/tacticsTypes";
 import { mkdir, readdir, rm, unlink } from "fs/promises";
 
 const SAVES_DIR = new URL("../../Data/saves", import.meta.url).pathname;

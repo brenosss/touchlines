@@ -1,7 +1,8 @@
 import { useState, useEffect } from "react";
 import { ArrowLeft } from "lucide-react";
-import type { RosterPlayer, Squad } from "@/Data/playerTypes";
+import type { RosterPlayer, Squad } from "@/types/playerTypes";
 import { loadSession } from "@/GameInterface/gameSession";
+import { ClubLogo, clubLogoUrl } from "@/GameInterface/Components/ClubLogo";
 import { getPositionColor, getPositionGroup, getMainRole, MAIN_ROLE_ABBR, POSITION_GROUP_ORDER } from "@/GameInterface/positionHelpers";
 
 function groupByPosition(players: RosterPlayer[]): Map<string, RosterPlayer[]> {
@@ -97,9 +98,12 @@ export function SquadScreen({ league, club }: { league: string; club: string }) 
               <span className="text-sm uppercase tracking-wider">Back</span>
             </a>
             <div className="flex items-center gap-3">
-              <span
-                className="inline-block w-10 h-10 rounded-full border-2 border-border shrink-0"
-                style={{ background: `linear-gradient(135deg, ${squad.colors[0]} 50%, ${squad.colors[1]} 50%)` }}
+              <ClubLogo
+                logoUrl={clubLogoUrl(league, club)}
+                primaryColor={squad.colors[0]}
+                secondaryColor={squad.colors[1]}
+                className="w-10 h-10 rounded-full shrink-0"
+                imgClassName="w-full h-full object-contain p-0.5"
               />
               <h1 className="text-2xl font-black font-display text-foreground uppercase tracking-wider">
                 {squad.name}

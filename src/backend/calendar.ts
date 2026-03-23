@@ -7,8 +7,8 @@
  * All dates are distributed evenly between season_start and season_end.
  */
 
-export type { Fixture, SeasonData } from '@/Data/calendarTypes';
-import type { Fixture } from '@/Data/calendarTypes';
+export type { Fixture, SeasonData } from '@/types/calendarTypes';
+import type { Fixture } from '@/types/calendarTypes';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 

@@ -4,16 +4,16 @@ import { TopNavigation } from "@/GameInterface/Components/TopNavigation";
 import { StatusBar } from "@/GameInterface/Components/StatusBar";
 import { loadSession, updateSaveFormation, updateSaveTactics, saveFormationAndTactics } from "@/GameInterface/gameSession";
 import type { GameSession } from "@/GameInterface/gameSession";
-import { getFormationSlots } from "@/Data/formationSlots";
-import type { FormationSlot } from "@/Data/formationSlots";
+import { getFormationSlots } from "@/types/formationSlots";
+import type { FormationSlot } from "@/types/formationSlots";
 import {
   PRESSING_OPTIONS,
   DEFENSIVE_LINE_OPTIONS,
   WIDTH_OPTIONS,
   BUILD_UP_OPTIONS,
-} from "@/Data/tacticsTypes";
-import type { PressingStyle, DefensiveLine, TeamWidth, BuildUpStyle } from "@/Data/tacticsTypes";
-import type { Squad, RosterPlayer, PlayerStatsRecord } from "@/Data/playerTypes";
+} from "@/types/tacticsTypes";
+import type { PressingStyle, DefensiveLine, TeamWidth, BuildUpStyle } from "@/types/tacticsTypes";
+import type { Squad, RosterPlayer, PlayerStatsRecord } from "@/types/playerTypes";
 import { getMainRole, MAIN_ROLE_ABBR } from "@/GameInterface/positionHelpers";
 
 interface FormationOption {

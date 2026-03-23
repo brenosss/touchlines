@@ -1,5 +1,5 @@
 import { Trophy, Dumbbell, X, TrendingUp, TrendingDown } from "lucide-react";
-import type { DayLog, DayEvent, MatchEvent, TrainingEvent, PlayerDevelopmentChange } from "@/Data/dayLogTypes";
+import type { DayLog, DayEvent, MatchEvent, TrainingEvent, PlayerDevelopmentChange } from "@/types/dayLogTypes";
 import { Modal } from "@/GameInterface/Components/Modal";
 
 interface Props {

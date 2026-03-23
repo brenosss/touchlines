@@ -8,7 +8,7 @@
  */
 
 import type { TeamId } from '@/GameEngine/types';
-import type { TacticsConfig } from '@/Data/tacticsTypes';
+import type { TacticsConfig } from '@/types/tacticsTypes';
 
 // ── Default values ────────────────────────────────────────────────────────────
 

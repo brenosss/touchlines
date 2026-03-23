@@ -1,5 +1,5 @@
-import { DEFAULT_TACTICS } from "@/Data/tacticsTypes";
-import type { TacticsConfig, TacticsSave } from "@/Data/tacticsTypes";
+import { DEFAULT_TACTICS } from "@/types/tacticsTypes";
+import type { TacticsConfig, TacticsSave } from "@/types/tacticsTypes";
 
 const STORAGE_KEY = "futsim:session";
 
