@@ -1,0 +1,622 @@
+import { useState, useEffect } from "react";
+import { ArrowLeft, ChevronLeft, ChevronRight, X, Star } from "lucide-react";
+import { Modal } from "@/GameInterface/Components/Modal";
+import type { LeagueData, LeagueTeam, StandingRow } from "@/Data/playerTypes";
+import type { Fixture } from "@/Data/calendarTypes";
+import type { DayLog, MatchEvent } from "@/Data/dayLogTypes";
+import { loadSession } from "@/GameInterface/gameSession";
+
+/** Derive W/D/L/GF/GA/GD/PTS/form from played fixtures. Always starts from zeros — no mock data. */
+function computeStandings(
+  base: LeagueTeam[],
+  fixtures: Fixture[],
+  leagueSlug: string,
+): StandingRow[] {
+  const played = fixtures.filter(f => f.competition === leagueSlug && f.played && f.result);
+
+  type Acc = { mp: number; w: number; d: number; l: number; gf: number; ga: number; results: ('W'|'D'|'L')[] };
+  const acc = new Map<string, Acc>();
+  for (const row of base) acc.set(row.squadId, { mp: 0, w: 0, d: 0, l: 0, gf: 0, ga: 0, results: [] });
+
+  for (const f of played.sort((a, b) => a.date.localeCompare(b.date))) {
+    const h = acc.get(f.home);
+    const a = acc.get(f.away);
+    if (!h || !a || !f.result) continue;
+    h.mp++; a.mp++;
+    h.gf += f.result.home; h.ga += f.result.away;
+    a.gf += f.result.away; a.ga += f.result.home;
+    if (f.result.home > f.result.away) {
+      h.w++; a.l++; h.results.push('W'); a.results.push('L');
+    } else if (f.result.home < f.result.away) {
+      h.l++; a.w++; h.results.push('L'); a.results.push('W');
+    } else {
+      h.d++; a.d++; h.results.push('D'); a.results.push('D');
+    }
+  }
+
+  return base
+    .map(row => {
+      const s = acc.get(row.squadId)!;
+      return { ...row, mp: s.mp, w: s.w, d: s.d, l: s.l, gf: s.gf, ga: s.ga, gd: s.gf - s.ga, pts: s.w * 3 + s.d, form: s.results.slice(-5) as ('W'|'D'|'L')[] };
+    })
+    .sort((a, b) => b.pts - a.pts || b.gd - a.gd || b.gf - a.gf);
+}
+
+const resultColors: Record<string, string> = {
+  W: "bg-emerald-500 text-white",
+  D: "bg-zinc-600 text-white",
+  L: "bg-red-500 text-white",
+};
+
+const zoneColors: Record<string, string> = {
+  ucl: "border-l-blue-500",
+  uel: "border-l-orange-500",
+  rel: "border-l-red-500",
+};
+
+function getZone(rank: number, total: number): string | null {
+  if (rank <= 4) return "ucl";
+  if (rank <= 6) return "uel";
+  if (rank > total - 3) return "rel";
+  return null;
+}
+
+function StandingsTable({
+  standings,
+  onClickSquad,
+}: {
+  standings: StandingRow[];
+  onClickSquad: (squadId: string) => void;
+}) {
+  return (
+    <div className="card-arcade rounded-xl overflow-hidden border-glow">
+      <div className="grid grid-cols-[40px_1fr_50px_40px_40px_40px_40px_40px_50px_60px_120px] gap-2 px-4 py-3 bg-secondary/30 border-b border-border text-xs font-bold uppercase tracking-wider text-muted-foreground">
+        <div className="text-center">#</div>
+        <div>Club</div>
+        <div className="text-center">MP</div>
+        <div className="text-center">W</div>
+        <div className="text-center">D</div>
+        <div className="text-center">L</div>
+        <div className="text-center">GF</div>
+        <div className="text-center">GA</div>
+        <div className="text-center">GD</div>
+        <div className="text-center font-display">PTS</div>
+        <div className="text-center">Last 5</div>
+      </div>
+
+      <div className="divide-y divide-border/50">
+        {standings.map((row, idx) => {
+          const rank = idx + 1;
+          const zone = getZone(rank, standings.length);
+
+          return (
+            <div
+              key={row.squadId}
+              onClick={() => onClickSquad(row.squadId)}
+              className={`grid grid-cols-[40px_1fr_50px_40px_40px_40px_40px_40px_50px_60px_120px] gap-2 px-4 py-2.5 hover:bg-secondary/30 transition-colors cursor-pointer border-l-4 ${
+                zone ? zoneColors[zone] : "border-l-transparent"
+              }`}
+            >
+              <div className="text-center font-bold text-muted-foreground">{rank}</div>
+
+              <div className="flex items-center gap-3">
+                <span
+                  className="inline-block w-6 h-6 rounded-full border border-border shrink-0"
+                  style={{
+                    background: `linear-gradient(135deg, ${row.colors[0]} 50%, ${row.colors[1]} 50%)`,
+                  }}
+                />
+                <span className="font-semibold text-foreground">{row.name}</span>
+              </div>
+
+              <div className="text-center text-muted-foreground">{row.mp}</div>
+              <div className="text-center text-muted-foreground">{row.w}</div>
+              <div className="text-center text-muted-foreground">{row.d}</div>
+              <div className="text-center text-muted-foreground">{row.l}</div>
+              <div className="text-center text-muted-foreground">{row.gf}</div>
+              <div className="text-center text-muted-foreground">{row.ga}</div>
+              <div className={`text-center font-semibold ${row.gd >= 0 ? "text-primary" : "text-red-400"}`}>
+                {row.gd > 0 ? `+${row.gd}` : row.gd}
+              </div>
+              <div className="text-center font-black font-display text-primary glow-text">
+                {row.pts}
+              </div>
+              <div className="flex items-center justify-center gap-1">
+                {row.form.map((result, i) => (
+                  <span
+                    key={i}
+                    className={`w-5 h-5 rounded text-[10px] font-bold flex items-center justify-center ${resultColors[result]}`}
+                  >
+                    {result}
+                  </span>
+                ))}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function FixturesPanel({
+  fixtures,
+  activeLeagueSlug,
+  standings,
+  currentDate,
+  onClickFixture,
+}: {
+  fixtures: Fixture[];
+  activeLeagueSlug: string;
+  standings: StandingRow[];
+  currentDate: string;
+  onClickFixture: (fixture: Fixture) => void;
+}) {
+  const leagueFixtures = fixtures.filter(f => f.competition === activeLeagueSlug);
+  const maxRound = leagueFixtures.reduce((m, f) => Math.max(m, f.round), 0);
+
+  // Default to the round that contains currentDate, or the first unplayed round
+  const initialRound = (() => {
+    if (!currentDate || leagueFixtures.length === 0) return 1;
+    const played = leagueFixtures.filter(f => f.date <= currentDate);
+    return played.length > 0 ? played[played.length - 1]!.round : 1;
+  })();
+
+  const [round, setRound] = useState(initialRound);
+
+  const roundFixtures = leagueFixtures
+    .filter(f => f.round === round)
+    .sort((a, b) => a.date.localeCompare(b.date));
+
+  const teamName = (squadId: string) =>
+    standings.find(s => s.squadId === squadId)?.name ??
+    squadId.split("_").slice(-1)[0]!.replace(/\b\w/g, c => c.toUpperCase());
+
+  const teamColors = (squadId: string) =>
+    standings.find(s => s.squadId === squadId)?.colors ?? ["#666", "#999"];
+
+  if (leagueFixtures.length === 0) {
+    return (
+      <p className="text-muted-foreground text-sm p-4">
+        No fixture data available for this league.
+      </p>
+    );
+  }
+
+  const roundDate = roundFixtures[0]?.date
+    ? new Date(roundFixtures[0].date + "T12:00:00").toLocaleDateString("en-GB", {
+        day: "numeric", month: "long", year: "numeric",
+      })
+    : "";
+
+  return (
+    <div className="space-y-4">
+      {/* Round navigator */}
+      <div className="flex items-center justify-between card-arcade rounded-xl px-4 py-3">
+        <button
+          onClick={() => setRound(r => Math.max(1, r - 1))}
+          disabled={round <= 1}
+          className="p-1.5 rounded-lg hover:bg-muted/50 transition-colors disabled:opacity-30 cursor-pointer bg-transparent border-0"
+        >
+          <ChevronLeft className="w-5 h-5 text-muted-foreground" />
+        </button>
+
+        <div className="text-center">
+          <p className="text-sm font-black font-display uppercase tracking-wider text-foreground">
+            Matchday {round}
+          </p>
+          {roundDate && (
+            <p className="text-xs text-muted-foreground mt-0.5">{roundDate}</p>
+          )}
+        </div>
+
+        <button
+          onClick={() => setRound(r => Math.min(maxRound, r + 1))}
+          disabled={round >= maxRound}
+          className="p-1.5 rounded-lg hover:bg-muted/50 transition-colors disabled:opacity-30 cursor-pointer bg-transparent border-0"
+        >
+          <ChevronRight className="w-5 h-5 text-muted-foreground" />
+        </button>
+      </div>
+
+      {/* Match list */}
+      <div className="card-arcade rounded-xl overflow-hidden border-glow divide-y divide-border/50">
+        {roundFixtures.map((f, i) => {
+          const homeColors = teamColors(f.home);
+          const awayColors = teamColors(f.away);
+          const isPlayed = f.played && !!f.result;
+          return (
+            <div
+              key={i}
+              onClick={() => isPlayed && onClickFixture(f)}
+              className={`grid grid-cols-[1fr_80px_1fr] items-center px-4 py-3 transition-colors ${
+                isPlayed
+                  ? "hover:bg-secondary/30 cursor-pointer"
+                  : "opacity-60"
+              }`}
+            >
+              {/* Home */}
+              <div className="flex items-center gap-3 justify-end">
+                <span className="font-semibold text-foreground text-sm">{teamName(f.home)}</span>
+                <span
+                  className="inline-block w-6 h-6 rounded-full border border-border shrink-0"
+                  style={{ background: `linear-gradient(135deg, ${homeColors[0]} 50%, ${homeColors[1]} 50%)` }}
+                />
+              </div>
+
+              {/* Score / vs */}
+              <div className="text-center">
+                {isPlayed ? (
+                  <span className="font-black font-display text-foreground">
+                    {f.result!.home} – {f.result!.away}
+                  </span>
+                ) : (
+                  <span className="text-xs font-bold text-muted-foreground uppercase tracking-widest">vs</span>
+                )}
+              </div>
+
+              {/* Away */}
+              <div className="flex items-center gap-3">
+                <span
+                  className="inline-block w-6 h-6 rounded-full border border-border shrink-0"
+                  style={{ background: `linear-gradient(135deg, ${awayColors[0]} 50%, ${awayColors[1]} 50%)` }}
+                />
+                <span className="font-semibold text-foreground text-sm">{teamName(f.away)}</span>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function StatBar({ homeVal, awayVal, label }: { homeVal: number; awayVal: number; label: string }) {
+  const total = homeVal + awayVal || 1;
+  const homePct = (homeVal / total) * 100;
+  return (
+    <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
+      <div className="flex items-center justify-end gap-2">
+        <span className="text-sm font-black text-foreground">{homeVal}</span>
+        <div className="flex-1 h-2 bg-muted/20 rounded-full overflow-hidden max-w-[120px]">
+          <div className="h-full bg-primary rounded-full ml-auto" style={{ width: `${homePct}%` }} />
+        </div>
+      </div>
+      <span className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground w-28 text-center shrink-0">{label}</span>
+      <div className="flex items-center gap-2">
+        <div className="flex-1 h-2 bg-muted/20 rounded-full overflow-hidden max-w-[120px]">
+          <div className="h-full bg-chart-2 rounded-full" style={{ width: `${100 - homePct}%` }} />
+        </div>
+        <span className="text-sm font-black text-foreground">{awayVal}</span>
+      </div>
+    </div>
+  );
+}
+
+function MatchStatsModal({
+  event,
+  standings,
+  onClose,
+}: {
+  event: MatchEvent;
+  standings: StandingRow[];
+  onClose: () => void;
+}) {
+  const teamName = (squadId: string) =>
+    standings.find(s => s.squadId === squadId)?.name ??
+    squadId.split("_").slice(-1)[0]!.replace(/\b\w/g, c => c.toUpperCase());
+  const teamColors = (squadId: string) =>
+    standings.find(s => s.squadId === squadId)?.colors ?? ["#666", "#999"];
+
+  const homeColors = teamColors(event.home);
+  const awayColors = teamColors(event.away);
+  const homeName = teamName(event.home);
+  const awayName = teamName(event.away);
+
+  type PlayerRow = { id: string; name: string; rating: number; goals: number; shots: number; passesCompleted: number; passesAttempted: number; tackles: number; interceptions: number; team: "home" | "away" };
+
+  const playerRows: PlayerRow[] = Object.entries(event.playerStats).map(([id, ps]) => ({
+    id,
+    name: event.playerNames?.[id] ?? id,
+    rating: event.playerRatings?.[id] ?? 0,
+    goals: ps.goals,
+    shots: ps.shots,
+    passesCompleted: ps.passesCompleted,
+    passesAttempted: ps.passesAttempted,
+    tackles: ps.tackles,
+    interceptions: ps.interceptions,
+    team: event.playerTeams?.[id] ?? "home",
+  })).sort((a, b) => b.rating - a.rating);
+
+  const homePlayers = playerRows.filter(p => p.team === "home");
+  const awayPlayers = playerRows.filter(p => p.team === "away");
+
+  const ratingColor = (r: number) =>
+    r >= 8 ? "text-primary" : r >= 7 ? "text-blue-400" : r >= 6 ? "text-foreground" : r >= 5 ? "text-chart-4" : "text-destructive";
+
+  const passAcc = (c: number, a: number) => a > 0 ? `${Math.round((c / a) * 100)}%` : "—";
+
+  function PlayerTable({ players, side }: { players: PlayerRow[]; side: "home" | "away" }) {
+    return (
+      <div className="overflow-x-auto">
+        <table className="w-full text-xs">
+          <thead>
+            <tr className="border-b border-border text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+              <th className={`py-2 font-bold ${side === "away" ? "text-right pr-3" : "text-left pl-3"}`}>Player</th>
+              <th className="px-2 text-center">Rating</th>
+              <th className="px-2 text-center">G</th>
+              <th className="px-2 text-center">Shots</th>
+              <th className="px-2 text-center">Pass%</th>
+              <th className="px-2 text-center">Tkl</th>
+              <th className="px-2 text-center">Int</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border/30">
+            {players.map(p => (
+              <tr key={p.id} className="hover:bg-muted/10">
+                <td className={`py-1.5 font-semibold text-foreground ${side === "away" ? "text-right pr-3" : "pl-3"}`}>{p.name}</td>
+                <td className="px-2 text-center">
+                  {p.rating > 0 ? (
+                    <span className={`inline-flex items-center gap-0.5 font-black ${ratingColor(p.rating)}`}>
+                      <Star className="w-2.5 h-2.5 fill-current" />{p.rating.toFixed(1)}
+                    </span>
+                  ) : <span className="text-muted-foreground/40">—</span>}
+                </td>
+                <td className="px-2 text-center font-bold text-foreground">{p.goals > 0 ? p.goals : "—"}</td>
+                <td className="px-2 text-center text-muted-foreground">{p.shots}</td>
+                <td className="px-2 text-center text-muted-foreground">{passAcc(p.passesCompleted, p.passesAttempted)}</td>
+                <td className="px-2 text-center text-muted-foreground">{p.tackles}</td>
+                <td className="px-2 text-center text-muted-foreground">{p.interceptions}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+  }
+
+  return (
+    <Modal open onClose={onClose} size="xl">
+        {/* Header */}
+        <div className="sticky top-0 z-10 card-arcade border-b border-border rounded-t-2xl px-6 py-4">
+          <button
+            onClick={onClose}
+            className="absolute top-4 right-4 p-1.5 rounded-lg hover:bg-muted/50 transition-colors cursor-pointer bg-transparent border-0"
+          >
+            <X className="w-4 h-4 text-muted-foreground" />
+          </button>
+          <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-3 text-center">
+            Matchday {event.round}
+          </p>
+          <div className="flex items-center justify-center gap-6">
+            <div className="flex items-center gap-3 flex-1 justify-end">
+              <span className="font-black text-lg text-foreground">{homeName}</span>
+              <span
+                className="inline-block w-8 h-8 rounded-full border border-border shrink-0"
+                style={{ background: `linear-gradient(135deg, ${homeColors[0]} 50%, ${homeColors[1]} 50%)` }}
+              />
+            </div>
+            <div className="text-center px-4">
+              <span className="font-black text-3xl font-display text-foreground tracking-wider">
+                {event.score.home} – {event.score.away}
+              </span>
+            </div>
+            <div className="flex items-center gap-3 flex-1 justify-start">
+              <span
+                className="inline-block w-8 h-8 rounded-full border border-border shrink-0"
+                style={{ background: `linear-gradient(135deg, ${awayColors[0]} 50%, ${awayColors[1]} 50%)` }}
+              />
+              <span className="font-black text-lg text-foreground">{awayName}</span>
+            </div>
+          </div>
+          {event.scorers.length > 0 && (
+            <p className="text-center text-xs text-muted-foreground mt-2">
+              {event.scorers.map(s => `${s.playerName}${s.goals > 1 ? ` ×${s.goals}` : ""}`).join(" · ")}
+            </p>
+          )}
+        </div>
+
+        <div className="px-6 py-4 space-y-6">
+          {/* Team stats */}
+          <div className="space-y-2">
+            <StatBar homeVal={event.teamStats.home.shots}           awayVal={event.teamStats.away.shots}           label="Shots" />
+            <StatBar homeVal={event.teamStats.home.passesCompleted} awayVal={event.teamStats.away.passesCompleted} label="Passes" />
+            <StatBar homeVal={event.teamStats.home.tackles}         awayVal={event.teamStats.away.tackles}         label="Tackles" />
+            <StatBar homeVal={event.teamStats.home.interceptions}   awayVal={event.teamStats.away.interceptions}   label="Interceptions" />
+          </div>
+
+          {/* Player stats */}
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-2 pl-3">{homeName}</p>
+              <PlayerTable players={homePlayers} side="home" />
+            </div>
+            <div>
+              <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-2 pl-3">{awayName}</p>
+              <PlayerTable players={awayPlayers} side="away" />
+            </div>
+          </div>
+        </div>
+    </Modal>
+  );
+}
+
+export function LeagueTableScreen({ leagueSlug }: { leagueSlug?: string }) {
+  const [leagues, setLeagues] = useState<LeagueData[]>([]);
+  const [activeSlug, setActiveSlug] = useState(leagueSlug ?? "premier_league");
+  const [loading, setLoading] = useState(true);
+  const [tab, setTab] = useState<"table" | "fixtures">("table");
+  const [fixtures, setFixtures] = useState<Fixture[]>([]);
+  const [currentDate, setCurrentDate] = useState("");
+  const [sessionLeagueSlug, setSessionLeagueSlug] = useState("");
+  const [matchEvent, setMatchEvent] = useState<MatchEvent | null>(null);
+
+  useEffect(() => {
+    fetch("/api/leagues")
+      .then((r) => r.json())
+      .then((data: LeagueData[]) => {
+        setLeagues(data);
+        if (leagueSlug && data.some((l) => l.slug === leagueSlug)) {
+          setActiveSlug(leagueSlug);
+        }
+        setLoading(false);
+      });
+
+    // Load session calendar (non-blocking — no session = no fixtures tab)
+    const session = loadSession();
+    if (session) {
+      setSessionLeagueSlug(session.leagueSlug);
+      fetch(`/api/saves/${session.saveId}`)
+        .then(r => r.json())
+        .then((save: { season?: { calendar: Fixture[] }; currentDate?: string }) => {
+          setFixtures(save.season?.calendar ?? []);
+          setCurrentDate(save.currentDate ?? "");
+        });
+    }
+  }, [leagueSlug]);
+
+  const active = leagues.find((l) => l.slug === activeSlug);
+  const hasFixtures = fixtures.length > 0 && sessionLeagueSlug === activeSlug;
+  const standings = active
+    ? computeStandings(active.standings, fixtures, activeSlug)
+    : [];
+
+  if (loading) {
+    return <p className="text-muted-foreground text-sm p-6">Loading leagues...</p>;
+  }
+
+  const handleClickFixture = (fixture: Fixture) => {
+    const session = loadSession();
+    if (!session) return;
+    fetch(`/api/saves/${session.saveId}/days/${fixture.date}`)
+      .then(r => r.ok ? r.json() as Promise<DayLog> : null)
+      .then(log => {
+        if (!log) return;
+        const ev = log.events.find(
+          e => e.kind === "match" && e.fixtureId === fixture.id,
+        ) as MatchEvent | undefined;
+        if (ev) setMatchEvent(ev);
+      });
+  };
+
+  const handleClickSquad = (squadId: string) => {
+    const parts = squadId.split("_");
+    const leaguePart = parts.slice(0, activeSlug.split("_").length).join("_");
+    const clubPart = parts.slice(activeSlug.split("_").length).join("_");
+    window.location.href = `/squad/${leaguePart}/${clubPart}`;
+  };
+
+  return (
+    <>
+    <div className="p-4 overflow-auto">
+      <div className="max-w-6xl mx-auto space-y-6">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-4">
+            <a
+              href="/dashboard"
+              className="flex items-center gap-2 px-3 py-2 rounded-lg text-muted-foreground hover:text-primary hover:bg-primary/10 transition-all font-semibold no-underline"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span className="text-sm uppercase tracking-wider">Back</span>
+            </a>
+            <h1 className="text-2xl font-black font-display text-foreground uppercase tracking-wider">
+              League <span className="text-primary glow-text">Table</span>
+            </h1>
+          </div>
+          {active && (
+            <div className="text-sm text-muted-foreground font-semibold">
+              Season {active.season}
+            </div>
+          )}
+        </div>
+
+        {/* League tabs */}
+        <div className="flex gap-1 p-1 card-arcade rounded-xl w-fit">
+          {leagues.map((l) => (
+            <button
+              key={l.slug}
+              type="button"
+              onClick={() => setActiveSlug(l.slug)}
+              className={`px-4 py-2 rounded-lg text-sm font-bold uppercase tracking-wide transition-all cursor-pointer border-0 ${
+                l.slug === activeSlug
+                  ? "bg-primary text-primary-foreground glow-primary-sm"
+                  : "text-muted-foreground hover:text-foreground hover:bg-secondary/50 bg-transparent"
+              }`}
+            >
+              {l.name}
+            </button>
+          ))}
+        </div>
+
+        {active && (
+          <>
+            {/* Table / Fixtures view toggle */}
+            <div className="flex gap-1 p-1 bg-secondary/20 rounded-lg w-fit border border-border">
+              <button
+                type="button"
+                onClick={() => setTab("table")}
+                className={`px-4 py-1.5 rounded-md text-xs font-bold uppercase tracking-wide transition-all cursor-pointer border-0 ${
+                  tab === "table"
+                    ? "bg-card text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground bg-transparent"
+                }`}
+              >
+                Table
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab("fixtures")}
+                disabled={!hasFixtures}
+                className={`px-4 py-1.5 rounded-md text-xs font-bold uppercase tracking-wide transition-all cursor-pointer border-0 disabled:opacity-40 disabled:cursor-not-allowed ${
+                  tab === "fixtures"
+                    ? "bg-card text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground bg-transparent"
+                }`}
+              >
+                Fixtures
+              </button>
+            </div>
+
+            {tab === "table" ? (
+              <>
+                <StandingsTable standings={standings} onClickSquad={handleClickSquad} />
+
+                <div className="flex items-center gap-6 text-xs text-muted-foreground">
+                  <div className="flex items-center gap-2">
+                    <div className="w-3 h-3 rounded-full bg-blue-500" />
+                    <span>Champions League</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <div className="w-3 h-3 rounded-full bg-orange-500" />
+                    <span>Europa League</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <div className="w-3 h-3 rounded-full bg-red-500" />
+                    <span>Relegation</span>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <FixturesPanel
+                fixtures={fixtures}
+                activeLeagueSlug={activeSlug}
+                standings={standings}
+                currentDate={currentDate}
+                onClickFixture={handleClickFixture}
+              />
+            )}
+          </>
+        )}
+      </div>
+    </div>
+
+      {matchEvent && (
+        <MatchStatsModal
+          event={matchEvent}
+          standings={standings}
+          onClose={() => setMatchEvent(null)}
+        />
+      )}
+    </>
+  );
+}

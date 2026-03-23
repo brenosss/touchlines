@@ -1,0 +1,70 @@
+import type { GameState, TeamId } from '@/GameEngine/types';
+
+/** All game events the engine can emit. Add new ones here as the engine grows. */
+export interface GameEvents {
+  /** Emitted whenever possession or pass state changes significantly. */
+  stateChanged: GameState;
+  /** Emitted the moment a goal is scored. */
+  goalScored: { team: TeamId; score: { A: number; B: number }; scorerId: number };
+
+  // ── Pass events ──────────────────────────────────────────────────────────
+  /** Emitted when the holder starts a pass. */
+  passAttempted: { player: number; toId: number };
+  /** Emitted when the receiver collects the pass successfully. */
+  passCompleted:  { player: number; toId: number };
+  /** Emitted when an opponent intercepts the pass in flight. */
+  passFailed:     { player: number; toId: number };
+
+  // ── Shot event ───────────────────────────────────────────────────────────
+  /** Emitted the moment a player takes a shot. */
+  shot: { player: number };
+
+  // ── Defensive events ─────────────────────────────────────────────────────
+  /** Emitted on every tackle attempt (success or failure). */
+  tackle: { player: number; targetId: number; success: boolean };
+  /** Emitted on every interception attempt (success or failure). */
+  interception: { player: number; success: boolean };
+
+  // ── Rating events ─────────────────────────────────────────────────────────
+  /** Emitted after any rating change. Payload is a full snapshot of all ratings. */
+  ratingsUpdated: Record<number, number>;
+
+  // ── Statistics events ─────────────────────────────────────────────────────
+  /** Emitted after any stat change. Payload is a full snapshot of all player stats. */
+  statsUpdated: Record<number, import('./Statistics').PlayerStats>;
+
+  // ── Offside event ─────────────────────────────────────────────────────────
+  /** Emitted when a pass completion is cancelled due to the receiver being offside. */
+  offsideCalled: { team: TeamId; receiverId: number };
+
+  // ── Match flow events ─────────────────────────────────────────────────────
+  /** Emitted once when the match clock starts (preMatch countdown ends). */
+  matchStart: { extraTime: number };
+  /** Emitted when the first half clock expires. Engine will auto-switch sides. */
+  halfTime: { score: { A: number; B: number }; extraTime: number };
+  /** Emitted when the second half clock expires. Simulation freezes. */
+  matchEnd: { score: { A: number; B: number } };
+}
+
+type Listener<T> = (payload: T) => void;
+type Unsubscribe = () => void;
+
+class TypedEventBus {
+  private listeners = new Map<string, Set<Listener<unknown>>>();
+
+  on<K extends keyof GameEvents>(event: K, fn: Listener<GameEvents[K]>): Unsubscribe {
+    if (!this.listeners.has(event)) this.listeners.set(event, new Set());
+    this.listeners.get(event)!.add(fn as Listener<unknown>);
+    return () => this.listeners.get(event)?.delete(fn as Listener<unknown>);
+  }
+
+  emit<K extends keyof GameEvents>(event: K, payload: GameEvents[K]): void {
+    this.listeners.get(event)?.forEach(fn => fn(payload));
+  }
+}
+
+/**
+ * Singleton bus shared across the entire app.
+ * No React, no Pixi — any layer can import and use this.
+ */
+export const gameBus = new TypedEventBus();

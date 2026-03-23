@@ -1,0 +1,185 @@
+/**
+ * PassLanes — evaluates and scores every possible pass from the ball holder.
+ *
+ * Each candidate (teammate) receives a total score composed of:
+ *   baseScore      = laneScore + progressScore + receiverSpaceScore − distancePenalty
+ *   playerModifier = passingSkill + vision + receiverControl
+ *   tacticalModifier = 0 (reserved for future tactics system)
+ *
+ * Source of truth: .claude/rules/game-engine/pass.md
+ *
+ * Used by:
+ *   - gameState.startPass()  → picks highest-scoring candidate
+ *   - PixiPitch.tsx          → debug overlay (green = open, red = below threshold)
+ */
+
+import type { GamePlayer, GameState } from '@/GameEngine/types';
+import { PASS_CONFIG } from '@/GameEngine/Configs/PassConfig';
+import { getTeamPassConfig } from '@/GameEngine/Configs/AttackConfig';
+
+export interface PassLaneInfo {
+  toId: number;
+  /** Receiver's position at evaluation time */
+  toX: number;
+  toY: number;
+  /** True when score ≥ MIN_PASS_SCORE — drives green/red debug overlay */
+  open: boolean;
+  /** 0..1 total pass score — higher is better */
+  score: number;
+}
+
+// ── Scoring components ────────────────────────────────────────────────────────
+
+/**
+ * Lane quality — 0..1 based on perpendicular clearance from opponents along the pass line.
+ * 0 = fully blocked, 1 = fully clear.
+ */
+function getLaneScore(
+  from: { x: number; y: number },
+  to:   { x: number; y: number },
+  opponents: GamePlayer[],
+): number {
+  const vx    = to.x - from.x;
+  const vy    = to.y - from.y;
+  const lenSq = vx * vx + vy * vy;
+  if (lenSq < 1) return 1; // same position
+
+  let minPerpDist = Infinity;
+  for (const opp of opponents) {
+    const ox = opp.x - from.x;
+    const oy = opp.y - from.y;
+    const t  = (ox * vx + oy * vy) / lenSq;
+    if (t < 0.1 || t > 1.0) continue; // outside the relevant corridor
+
+    const perpDist = Math.sqrt((ox - t * vx) ** 2 + (oy - t * vy) ** 2);
+    minPerpDist = Math.min(minPerpDist, perpDist);
+  }
+
+  if (minPerpDist === Infinity) return 1;
+  // Ramp from 0 (at BLOCK_RADIUS) to 1 (at CLEAR_RADIUS)
+  return Math.max(0, Math.min(1,
+    (minPerpDist - PASS_CONFIG.BLOCK_RADIUS) /
+    (PASS_CONFIG.CLEAR_RADIUS - PASS_CONFIG.BLOCK_RADIUS),
+  ));
+}
+
+/**
+ * Forward progress — 0..1 based on how much the pass advances toward the opponent's goal.
+ * Lateral passes score ~0.5; backward passes trend toward 0; forward passes toward 1.
+ *
+ * Uses holder.attackDir (not team) so this stays correct after half-time side-switching.
+ */
+function getProgressScore(holder: GamePlayer, receiver: GamePlayer): number {
+  const dx = (receiver.x - holder.x) * holder.attackDir;
+  // 30+ yds forward = 1.0 | lateral = 0.5 | 30+ yds backward = 0.0
+  return Math.max(0, Math.min(1, (dx + 30) / 60));
+}
+
+/**
+ * Receiver space — 0..1 based on how much room the receiver has.
+ * Combines nearest-opponent distance with crowding count.
+ */
+function getReceiverSpaceScore(receiver: GamePlayer, opponents: GamePlayer[]): number {
+  let count   = 0;
+  let minDist = Infinity;
+  for (const opp of opponents) {
+    const d = Math.sqrt((opp.x - receiver.x) ** 2 + (opp.y - receiver.y) ** 2);
+    if (d < PASS_CONFIG.RECEIVER_SPACE_RADIUS) count++;
+    minDist = Math.min(minDist, d);
+  }
+  const crowdingPenalty = Math.min(1, count / 3);
+  const nearestScore    = Math.min(1, minDist / PASS_CONFIG.RECEIVER_SPACE_RADIUS);
+  return (1 - crowdingPenalty) * 0.5 + nearestScore * 0.5;
+}
+
+/**
+ * Distance penalty — 0..1 penalty that grows with pass length.
+ * Longer passes are riskier and harder to execute.
+ */
+function getDistancePenalty(holder: GamePlayer, receiver: GamePlayer): number {
+  const dist = Math.sqrt((receiver.x - holder.x) ** 2 + (receiver.y - holder.y) ** 2);
+  return Math.min(1, dist / PASS_CONFIG.MAX_PASS_DISTANCE);
+}
+
+/**
+ * Width preference score — 0..1 based on lateral distance from pitch center.
+ * Reserved for future tactical use; currently returns 0 (neutral).
+ */
+function getWidthScore(_receiver: GamePlayer): number {
+  return 0;
+}
+
+// ── Public API ────────────────────────────────────────────────────────────────
+
+/**
+ * Score all pass candidates from `holder` to each teammate.
+ *
+ * Formula (per pass.md):
+ *   baseScore      = progress·W + lane·W + receiverSpace·W − distance·W
+ *   playerModifier = passingSkill·W + vision·W + receiverControl·W
+ *   tacticalModifier = widthScore × WIDTH_PREFERENCE_WEIGHT  (reserved)
+ *
+ * The scoring weights (PROGRESS_WEIGHT, LANE_WEIGHT, etc.) come from
+ * getTeamPassConfig(holder.team) which merges PASS_CONFIG defaults with
+ * per-team build_up overrides — see DefenseConfig.ts BUILD_UP_PASS.
+ */
+export function evaluatePassLanes(
+  holder:    GamePlayer,
+  teammates: GamePlayer[],
+  opponents: GamePlayer[],
+): PassLaneInfo[] {
+  const cfg = getTeamPassConfig(holder.team);
+
+  return teammates.map(receiver => {
+    const laneScore          = getLaneScore(holder, receiver, opponents);
+    const progressScore      = getProgressScore(holder, receiver);
+    const receiverSpaceScore = getReceiverSpaceScore(receiver, opponents);
+    const distancePenalty    = getDistancePenalty(holder, receiver);
+
+    const baseScore =
+      progressScore      * cfg.PROGRESS_WEIGHT        +
+      laneScore          * cfg.LANE_WEIGHT             +
+      receiverSpaceScore * cfg.RECEIVER_SPACE_WEIGHT   -
+      distancePenalty    * cfg.DISTANCE_PENALTY_WEIGHT;
+
+    const playerModifier =
+      holder.stats.withBall.passingSkill  * PASS_CONFIG.PASSING_SKILL_WEIGHT    +
+      holder.stats.withBall.vision        * PASS_CONFIG.VISION_WEIGHT           +
+      receiver.stats.withBall.firstTouch  * PASS_CONFIG.RECEIVER_CONTROL_WEIGHT;
+
+    const tacticalModifier =
+      getWidthScore(receiver) * PASS_CONFIG.WIDTH_PREFERENCE_WEIGHT;
+
+    const score = Math.max(0, baseScore + playerModifier + tacticalModifier);
+
+    return {
+      toId:  receiver.id,
+      toX:   receiver.x,
+      toY:   receiver.y,
+      open:  score >= cfg.MIN_PASS_SCORE,
+      score,
+    };
+  });
+}
+
+/** Convenience: derive pass lanes directly from a GameState. */
+export function getPassLanes(state: GameState): PassLaneInfo[] {
+  const holder = state.players.find(p => p.id === state.ballHolderId);
+  if (!holder) return [];
+  const teammates = state.players.filter(p => p.team === holder.team && p.id !== holder.id);
+  const opponents = state.players.filter(p => p.team !== holder.team);
+  return evaluatePassLanes(holder, teammates, opponents);
+}
+
+/**
+ * isLaneOpen — kept for external callers that only need a boolean check.
+ * Uses the existing BLOCK_RADIUS threshold (perpendicular distance).
+ */
+export function isLaneOpen(
+  from:      { x: number; y: number },
+  to:        { x: number; y: number },
+  opponents: GamePlayer[],
+): boolean {
+  return getLaneScore(from, to, opponents) > 0;
+}
+

@@ -1,0 +1,73 @@
+import { MessageSquare, Target } from "lucide-react";
+
+interface RoleFocus {
+  primary: string[];
+  secondary: string[];
+  limited: string[];
+}
+
+interface DevelopmentExplanationProps {
+  explanation: string;
+  roleFocus: RoleFocus;
+}
+
+export function DevelopmentExplanation({ explanation, roleFocus }: DevelopmentExplanationProps) {
+  return (
+    <div className="card-arcade rounded-xl p-5">
+      <div className="mb-6">
+        <div className="flex items-center gap-2 mb-3">
+          <MessageSquare className="w-5 h-5 text-primary" />
+          <h3 className="text-lg font-bold font-display uppercase tracking-wider m-0">
+            Development Summary
+          </h3>
+        </div>
+        <p className="text-foreground/90 leading-relaxed bg-background/30 rounded-lg p-4 border border-border/30 m-0">
+          {explanation}
+        </p>
+      </div>
+
+      <div>
+        <div className="flex items-center gap-2 mb-3">
+          <Target className="w-5 h-5 text-primary" />
+          <h3 className="text-lg font-bold font-display uppercase tracking-wider m-0">
+            Role Focus
+          </h3>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="bg-primary/10 border border-primary/30 rounded-lg p-3">
+            <p className="text-xs text-primary uppercase tracking-wider font-bold mb-2 m-0">Primary</p>
+            <div className="flex flex-wrap gap-1.5">
+              {roleFocus.primary.map((attr) => (
+                <span key={attr} className="text-sm px-2 py-1 rounded bg-primary/20 text-primary font-medium">
+                  {attr}
+                </span>
+              ))}
+            </div>
+          </div>
+
+          <div className="bg-blue-500/10 border border-blue-500/30 rounded-lg p-3">
+            <p className="text-xs text-blue-400 uppercase tracking-wider font-bold mb-2 m-0">Secondary</p>
+            <div className="flex flex-wrap gap-1.5">
+              {roleFocus.secondary.map((attr) => (
+                <span key={attr} className="text-sm px-2 py-1 rounded bg-blue-500/20 text-blue-400 font-medium">
+                  {attr}
+                </span>
+              ))}
+            </div>
+          </div>
+
+          <div className="bg-muted/30 border border-border/30 rounded-lg p-3">
+            <p className="text-xs text-muted-foreground uppercase tracking-wider font-bold mb-2 m-0">Limited</p>
+            <div className="flex flex-wrap gap-1.5">
+              {roleFocus.limited.map((attr) => (
+                <span key={attr} className="text-sm px-2 py-1 rounded bg-muted/50 text-muted-foreground font-medium">
+                  {attr}
+                </span>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

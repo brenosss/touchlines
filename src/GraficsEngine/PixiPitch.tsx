@@ -1,0 +1,435 @@
+import { useEffect, useRef } from "react";
+import { Application, Container, Graphics, Text, TextStyle } from "pixi.js";
+import { tickState, getBallPos } from "@/GameEngine/Domain/gameState";
+import { getPassLanes } from "@/GameEngine/Domain/PassLanes";
+import { playerInterceptionCorridor } from "@/GameEngine/Infrastructure/ActionOutcomes";
+import { gameBus } from "@/GameEngine/Infrastructure/EventBus";
+import { GOAL_Y_MIN, GOAL_Y_MAX } from "@/GameEngine/Infrastructure/ActionOutcomes";
+
+const PITCH_SPEC = {
+  lengthYds: 115,
+  widthYds: 74,
+  centreCircleRadiusYds: 10,
+  goalAreaDepthYds: 6,
+  goalAreaWidthYds: 18,
+  penaltyAreaDepthYds: 18,
+  penaltyAreaWidthYds: 44,
+  penaltySpotDistanceYds: 12,
+  cornerArcRadiusYds: 1,
+} as const;
+
+interface PitchMetrics {
+  scale: number;
+  width: number; height: number;
+  marginX: number; marginY: number;
+  centreCircleRadius: number;
+  goalAreaDepth: number; goalAreaWidth: number;
+  penaltyAreaDepth: number; penaltyAreaWidth: number;
+  penaltySpotDistance: number;
+  cornerArcRadius: number;
+  goalNetDepth: number;
+}
+
+function buildMetrics(canvasW: number, canvasH: number): PitchMetrics {
+  const goalNetDepthYds = 2;
+  const totalLengthYds = PITCH_SPEC.lengthYds + 2 * goalNetDepthYds;
+  const scale = Math.min(canvasW / totalLengthYds, canvasH / PITCH_SPEC.widthYds);
+
+  const netDepth = Math.round(goalNetDepthYds * scale);
+  const pitchW   = Math.round(PITCH_SPEC.lengthYds * scale);
+  const pitchH   = Math.round(PITCH_SPEC.widthYds  * scale);
+
+  const totalW      = pitchW + 2 * netDepth;
+  const outerMargin = Math.round((canvasW - totalW) / 2);
+
+  return {
+    scale,
+    width:  pitchW,
+    height: pitchH,
+    marginX: outerMargin + netDepth,
+    marginY: Math.round((canvasH - pitchH) / 2),
+    centreCircleRadius:  Math.round(PITCH_SPEC.centreCircleRadiusYds  * scale),
+    goalAreaDepth:       Math.round(PITCH_SPEC.goalAreaDepthYds        * scale),
+    goalAreaWidth:       Math.round(PITCH_SPEC.goalAreaWidthYds        * scale),
+    penaltyAreaDepth:    Math.round(PITCH_SPEC.penaltyAreaDepthYds     * scale),
+    penaltyAreaWidth:    Math.round(PITCH_SPEC.penaltyAreaWidthYds     * scale),
+    penaltySpotDistance: Math.round(PITCH_SPEC.penaltySpotDistanceYds  * scale),
+    cornerArcRadius:     Math.round(PITCH_SPEC.cornerArcRadiusYds      * scale),
+    goalNetDepth: netDepth,
+  };
+}
+
+function drawYardReferences(g: Graphics, labels: Container, m: PitchMetrics) {
+  const { marginX: ox, marginY: oy, scale, width, height } = m;
+
+  const GRID = { width: 1,   color: 0xffffff, alpha: 0.20 };
+  const TICK = { width: 1.5, color: 0xffffff, alpha: 0.80 };
+  const TICK_LEN = 4;
+  const PAD      = 3; // gap between touchline and label inside pitch
+
+  const numStyle = new TextStyle({
+    fontSize:   9,
+    fontFamily: 'monospace',
+    fontWeight: 'bold',
+    fill:       0xffffff,
+    dropShadow: { color: 0x000000, blur: 3, distance: 0, alpha: 1.0 },
+  });
+
+  // ── X axis: vertical grid lines + ticks + labels just INSIDE the top touchline ──
+  for (let xYd = 0; xYd <= 115; xYd += 10) {
+    const px = ox + xYd * scale;
+
+    if (xYd > 0 && xYd < 115) {
+      g.moveTo(px, oy).lineTo(px, oy + height).stroke(GRID);
+    }
+
+    // Short tick on the top touchline (always inside so it's never clipped)
+    g.moveTo(px, oy).lineTo(px, oy + TICK_LEN).stroke(TICK);
+
+    // Label just below the tick, inside the pitch
+    const t = new Text({ text: String(xYd), style: numStyle });
+    t.anchor.set(0.5, 0.0); // top-center
+    t.x = px;
+    t.y = oy + TICK_LEN + PAD;
+    labels.addChild(t);
+  }
+
+  // ── Y axis: horizontal grid lines + ticks + labels just INSIDE the left touchline ──
+  for (let yYd = 0; yYd <= 74; yYd += 10) {
+    const py = oy + yYd * scale;
+
+    if (yYd > 0 && yYd < 74) {
+      g.moveTo(ox, py).lineTo(ox + width, py).stroke(GRID);
+    }
+
+    // Short tick on the left touchline (inside the pitch)
+    g.moveTo(ox, py).lineTo(ox + TICK_LEN, py).stroke(TICK);
+
+    // Label just to the right of the tick, inside the pitch
+    const t = new Text({ text: String(yYd), style: numStyle });
+    t.anchor.set(0.0, 0.5); // left-center
+    t.x = ox + TICK_LEN + PAD;
+    t.y = py;
+    labels.addChild(t);
+  }
+}
+
+function drawPitch(g: Graphics, m: PitchMetrics) {
+  const LINE = { width: 2, color: 0xffffff, alpha: 0.9 };
+  const { marginX: x, marginY: y, width, height } = m;
+
+  g.rect(x, y, width, height).stroke(LINE);
+
+  const midX    = x + width / 2;
+  const centerY = y + height / 2;
+
+  g.moveTo(midX, y).lineTo(midX, y + height).stroke(LINE);
+  g.circle(midX, centerY, m.centreCircleRadius).stroke(LINE);
+
+  const hw  = m.goalAreaWidth    / 2;
+  const hpw = m.penaltyAreaWidth / 2;
+  const rx  = x + width;
+
+  // Left boxes + spot
+  g.rect(x, centerY - hw,  m.goalAreaDepth,    m.goalAreaWidth).stroke(LINE);
+  g.rect(x, centerY - hpw, m.penaltyAreaDepth, m.penaltyAreaWidth).stroke(LINE);
+  g.circle(x + m.penaltySpotDistance, centerY, 2).fill(0xffffff);
+
+  // Right boxes + spot
+  g.rect(rx - m.goalAreaDepth,    centerY - hw,  m.goalAreaDepth,    m.goalAreaWidth).stroke(LINE);
+  g.rect(rx - m.penaltyAreaDepth, centerY - hpw, m.penaltyAreaDepth, m.penaltyAreaWidth).stroke(LINE);
+  g.circle(rx - m.penaltySpotDistance, centerY, 2).fill(0xffffff);
+
+  // Corner arcs
+  const r = m.cornerArcRadius;
+  g.arc(x,  y,          r, 0,            Math.PI / 2)      .stroke(LINE);
+  g.arc(rx, y,          r, Math.PI / 2,  Math.PI)          .stroke(LINE);
+  g.arc(rx, y + height, r, Math.PI,      3 * Math.PI / 2)  .stroke(LINE);
+  g.arc(x,  y + height, r, 3 * Math.PI / 2, 2 * Math.PI)  .stroke(LINE);
+
+  // Goal nets
+  const goalYTop    = y + GOAL_Y_MIN * m.scale;
+  const goalYBot    = y + GOAL_Y_MAX * m.scale;
+  const goalHeight  = goalYBot - goalYTop;
+  const NET = { width: 2, color: 0xffffff, alpha: 0.7 };
+
+  g.rect(x - m.goalNetDepth, goalYTop, m.goalNetDepth, goalHeight).stroke(NET);
+  g.rect(rx, goalYTop, m.goalNetDepth, goalHeight).stroke(NET);
+}
+
+interface Props {
+  canvasWidth?: number;
+  canvasHeight?: number;
+  paused?: boolean;
+  debugMode?: boolean;
+  /** Show 10-yard grid lines and axis labels on the pitch for position reference. */
+  showYardRefs?: boolean;
+  /** Override the initial GameState (e.g. for test scenarios). Uses full match state if omitted. */
+  initialState?: import('../GameEngine/types').GameState;
+  /** Simulation speed multiplier — 0.25 / 0.5 / 1 / 2. Default: 1. */
+  gameSpeed?: number;
+  /** Called with the nearest GamePlayer when the user clicks on the pitch. */
+  onPlayerClick?: (player: import('../GameEngine/types').GamePlayer) => void;
+}
+
+export function PixiPitch({ canvasWidth = 900, canvasHeight = 520, paused = false, debugMode = false, showYardRefs = false, initialState, gameSpeed = 1, onPlayerClick }: Props) {
+  const hostRef          = useRef<HTMLDivElement | null>(null);
+  const appRef           = useRef<Application | null>(null);
+  const debugModeRef     = useRef(debugMode);
+  const gameSpeedRef     = useRef(gameSpeed);
+  const onPlayerClickRef = useRef(onPlayerClick);
+
+  useEffect(() => { onPlayerClickRef.current = onPlayerClick; }, [onPlayerClick]);
+
+  // Sync live props into refs so the ticker reads them without re-mounting
+  useEffect(() => { debugModeRef.current = debugMode; }, [debugMode]);
+  useEffect(() => { gameSpeedRef.current = gameSpeed; }, [gameSpeed]);
+
+  // Stop/start the ticker whenever paused changes
+  useEffect(() => {
+    const ticker = appRef.current?.ticker;
+    if (!ticker) return;
+    paused ? ticker.stop() : ticker.start();
+  }, [paused]);
+
+  useEffect(() => {
+    if (!hostRef.current) return;
+    let disposed = false;
+
+    const run = async () => {
+      const app = new Application();
+      appRef.current = app;
+
+      await app.init({
+        width: canvasWidth,
+        height: canvasHeight,
+        background: "#0b6b2f",
+        antialias: true,
+        resolution: window.devicePixelRatio || 1,
+      });
+
+      app.ticker.maxFPS = 60;
+
+      if (disposed) return;
+      hostRef.current!.appendChild(app.canvas);
+
+      const m = buildMetrics(canvasWidth, canvasHeight);
+
+      // Converts game yards → canvas pixels
+      const toPixel = (x: number, y: number) => ({
+        px: m.marginX + x * m.scale,
+        py: m.marginY + y * m.scale,
+      });
+
+      // Pitch lines
+      const pitchGraphics = new Graphics();
+      drawPitch(pitchGraphics, m);
+      app.stage.addChild(pitchGraphics);
+
+      // Yard reference grid (optional — always static, drawn once)
+      if (showYardRefs) {
+        const yardGridGfx   = new Graphics();
+        const yardLabelsCtr = new Container();
+        drawYardReferences(yardGridGfx, yardLabelsCtr, m);
+        app.stage.addChild(yardGridGfx);
+        app.stage.addChild(yardLabelsCtr);
+      }
+
+      // Pass-lane overlay (debug only — sits between pitch and players)
+      const passLinesGfx = new Graphics();
+      app.stage.addChild(passLinesGfx);
+
+      // Score labels for each lane — pool of 11 (max teammates), reused every tick
+      const laneScoreStyle = new TextStyle({
+        fontSize:   9,
+        fontFamily: 'monospace',
+        fontWeight: 'bold',
+        fill:       0xffffff,
+        dropShadow: { color: 0x000000, blur: 4, distance: 0, alpha: 1 },
+      });
+      const passLabelsCtr = new Container();
+      app.stage.addChild(passLabelsCtr);
+      const laneLabelPool: Text[] = Array.from({ length: 11 }, () => {
+        const t = new Text({ text: '', style: laneScoreStyle });
+        t.anchor.set(0.5, 0.5);
+        t.visible = false;
+        passLabelsCtr.addChild(t);
+        return t;
+      });
+
+      const world = new Container();
+      app.stage.addChild(world);
+
+      // ── Game state ──
+      const stateRef = { current: initialState! };
+
+      // ── Player graphics ──
+      const playerGraphics = new Map<number, Graphics>();
+      const playerLabels   = new Map<number, Text>();
+
+      const labelStyle = new TextStyle({
+        fontSize:   9,
+        fontFamily: 'sans-serif',
+        fontWeight: '600',
+        fill:       0xffffff,
+        dropShadow: { color: 0x000000, blur: 3, distance: 0, alpha: 0.8 },
+      });
+
+      for (const player of stateRef.current.players) {
+        const color = player.team === 'A' ? 0x2d6cdf : 0xdf3b2d;
+        const g = new Graphics();
+        g.circle(0, 0, 10).fill(color);
+        g.circle(0, 0, 10).stroke({ width: 2, color: 0x000000, alpha: 0.35 });
+
+        const { px, py } = toPixel(player.x, player.y);
+        g.x = px;
+        g.y = py;
+        world.addChild(g);
+        playerGraphics.set(player.id, g);
+
+        // Name label — centered horizontally, sits just above the circle
+        const label = new Text({ text: player.name, style: labelStyle });
+        label.anchor.set(0.5, 1); // bottom-center anchored at label.x/y
+        label.x = px;
+        label.y = py - 12;
+        world.addChild(label);
+        playerLabels.set(player.id, label);
+      }
+
+      // ── Ball ──
+      const ball = new Graphics();
+      ball.circle(0, 0, 6).fill(0xffffff);
+      ball.circle(0, 0, 6).stroke({ width: 2, color: 0x000000, alpha: 0.25 });
+      world.addChild(ball);
+
+      // ── Player click handler ──
+      const handleCanvasClick = (e: MouseEvent) => {
+        const cb = onPlayerClickRef.current;
+        if (!cb) return;
+        const rect = (app.canvas as HTMLCanvasElement).getBoundingClientRect();
+        const cssX  = e.clientX - rect.left;
+        const cssY  = e.clientY - rect.top;
+        // m is built from logical canvas dims — CSS coords map directly
+        const gameX = (cssX - m.marginX) / m.scale;
+        const gameY = (cssY - m.marginY) / m.scale;
+        let nearest: (typeof stateRef.current.players)[0] | null = null;
+        let nearestDist = Infinity;
+        for (const p of stateRef.current.players) {
+          const d = Math.hypot(p.x - gameX, p.y - gameY);
+          if (d < nearestDist && d < 6) { nearest = p; nearestDist = d; }
+        }
+        if (nearest) cb(nearest);
+      };
+      (app.canvas as HTMLCanvasElement).style.cursor = 'pointer';
+      app.canvas.addEventListener('click', handleCanvasClick);
+
+      // ── Animation loop ──
+      app.ticker.add((ticker) => {
+        const dt = ticker.deltaMS / 1000;
+
+        const { state: nextState } = tickState(stateRef.current, dt * gameSpeedRef.current);
+        stateRef.current = nextState;
+        gameBus.emit('stateChanged', stateRef.current);
+
+        // Players: game pos → pixels (exact position)
+        for (const player of stateRef.current.players) {
+          const g     = playerGraphics.get(player.id);
+          const label = playerLabels.get(player.id);
+          if (!g) continue;
+          const { px, py } = toPixel(player.x, player.y);
+          g.x = px;
+          g.y = py;
+          if (label) { label.x = px; label.y = py - 12; }
+        }
+
+        // Debug overlays
+        passLinesGfx.clear();
+        for (const lbl of laneLabelPool) lbl.visible = false;
+        if (debugModeRef.current) {
+          const ballHolder = stateRef.current.players.find(p => p.id === stateRef.current.ballHolderId);
+
+          // ── Interception corridors — rings around each defending player ──
+          // Shown whenever debug is on (including while a pass is in flight,
+          // which is exactly when interceptions can occur).
+          if (ballHolder) {
+            for (const player of stateRef.current.players) {
+              if (player.team === ballHolder.team) continue; // only defenders
+              const corridorYds = playerInterceptionCorridor(player);
+              const corridorPx  = corridorYds * m.scale;
+              const { px: ppx, py: ppy } = toPixel(player.x, player.y);
+              passLinesGfx
+                .circle(ppx, ppy, corridorPx)
+                .stroke({ width: 1, color: 0x44ffff, alpha: 0.35 });
+            }
+          }
+
+          // ── Pass-lane overlay + carry arrow — only while ball is held ───
+          if (!stateRef.current.pass && !stateRef.current.shot && ballHolder) {
+            const { px: hx, py: hy } = toPixel(ballHolder.x, ballHolder.y);
+            const holderDecision = stateRef.current.decisions[ballHolder.id];
+
+            // Pass lane lines (green / red) + score labels
+            const lanes = getPassLanes(stateRef.current);
+            for (let i = 0; i < lanes.length; i++) {
+              const lane = lanes[i]!;
+              const { px: tx, py: ty } = toPixel(lane.toX, lane.toY);
+              const color = lane.open ? 0x22ff88 : 0xff4444;
+              const alpha = lane.open ? 0.55 : 0.28;
+              passLinesGfx.moveTo(hx, hy).lineTo(tx, ty).stroke({ width: 1.5, color, alpha });
+              passLinesGfx.circle(tx, ty, 3).fill({ color, alpha });
+
+              const lbl = laneLabelPool[i];
+              if (lbl) {
+                lbl.text    = lane.score.toFixed(2);
+                lbl.x       = (hx + tx) / 2;
+                lbl.y       = (hy + ty) / 2 - 6;
+                lbl.tint    = color;
+                lbl.alpha   = lane.open ? 0.95 : 0.65;
+                lbl.visible = true;
+              }
+            }
+
+            // Carry intention arrow (yellow)
+            if (holderDecision?.type === 'carry') {
+              const ARROW_YDS = 10;
+              const { px: ex, py: ey } = toPixel(
+                ballHolder.x + holderDecision.dx * ARROW_YDS,
+                ballHolder.y + holderDecision.dy * ARROW_YDS,
+              );
+              passLinesGfx.moveTo(hx, hy).lineTo(ex, ey).stroke({ width: 2.5, color: 0xffcc00, alpha: 0.75 });
+              const ang = Math.atan2(ey - hy, ex - hx);
+              const H   = 9;
+              passLinesGfx.moveTo(ex, ey).lineTo(ex - H * Math.cos(ang - 0.45), ey - H * Math.sin(ang - 0.45)).stroke({ width: 2, color: 0xffcc00, alpha: 0.75 });
+              passLinesGfx.moveTo(ex, ey).lineTo(ex - H * Math.cos(ang + 0.45), ey - H * Math.sin(ang + 0.45)).stroke({ width: 2, color: 0xffcc00, alpha: 0.75 });
+            }
+          }
+        }
+
+        // Ball: game coords → pixels
+        const ballPos = getBallPos(stateRef.current);
+        const { px: bx, py: by } = toPixel(ballPos.x, ballPos.y);
+        ball.x = bx;
+        ball.y = by;
+      });
+    };
+
+    let cleanup: (() => void) | null = null;
+    run().then(c => { cleanup = c ?? null; });
+
+    return () => {
+      disposed = true;
+      cleanup?.();
+      const app = appRef.current;
+      appRef.current = null;
+      if (app?.canvas?.parentNode) app.canvas.parentNode.removeChild(app.canvas);
+      app?.destroy(true);
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  return (
+    <div
+      ref={hostRef}
+      style={{ borderRadius: 12, border: "1px solid rgba(255,255,255,0.15)", flexShrink: 0 }}
+    />
+  );
+}

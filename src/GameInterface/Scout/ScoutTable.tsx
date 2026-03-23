@@ -1,0 +1,198 @@
+import { useState, useMemo } from "react";
+import { ChevronUp, ChevronDown, UserPlus } from "lucide-react";
+import type { ScoutFilterState } from "@/GameInterface/Scout/ScoutFilters";
+import type { DisplayPlayer, StatusLevel } from "@/GameInterface/playerHelpers";
+import { getPositionColor, getMainRole, MAIN_ROLE_ABBR } from "@/GameInterface/positionHelpers";
+
+const columns = [
+  { key: "pos", label: "Pos", width: "w-14" },
+  { key: "name", label: "Name", width: "flex-1 min-w-[140px]" },
+  { key: "age", label: "Age", width: "w-12" },
+  { key: "club", label: "Club", width: "w-32" },
+  { key: "avg", label: "Avg", width: "w-14" },
+  { key: "phase", label: "Phase", width: "w-16" },
+  { key: "training", label: "Train", width: "w-16" },
+  { key: "moral", label: "Moral", width: "w-16" },
+  { key: "salary", label: "Salary", width: "w-20" },
+  { key: "value", label: "Value", width: "w-16" },
+];
+
+interface Props {
+  filters: ScoutFilterState;
+  players: DisplayPlayer[];
+  loading: boolean;
+  mySquadId?: string;
+  onOffer?: (player: DisplayPlayer) => void;
+}
+
+export function ScoutTable({ filters, players, loading, mySquadId, onOffer }: Props) {
+  const [sortKey, setSortKey] = useState<string>("avg");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+
+  const handleSort = (key: string) => {
+    if (sortKey === key) {
+      setSortDir(sortDir === "asc" ? "desc" : "asc");
+    } else {
+      setSortKey(key);
+      setSortDir("desc");
+    }
+  };
+
+  const filteredPlayers = useMemo(() => {
+    return players.filter((player) => {
+      if (filters.name && !player.name.toLowerCase().includes(filters.name.toLowerCase())) return false;
+      if (filters.position !== "all" && player.pos !== filters.position) return false;
+      if (player.age < filters.minAge || player.age > filters.maxAge) return false;
+      if (player.avg < filters.minAvg || player.avg > filters.maxAvg) return false;
+      if (filters.phase !== "all" && player.phase !== parseInt(filters.phase)) return false;
+      if (filters.training !== "all" && player.training !== parseInt(filters.training)) return false;
+      if (filters.moral !== "all" && player.moral !== parseInt(filters.moral)) return false;
+      return true;
+    });
+  }, [filters, players]);
+
+  const sortedPlayers = useMemo(() => {
+    return [...filteredPlayers].sort((a, b) => {
+      const aVal = a[sortKey as keyof DisplayPlayer];
+      const bVal = b[sortKey as keyof DisplayPlayer];
+      if (typeof aVal === "string" && typeof bVal === "string") {
+        return sortDir === "asc" ? aVal.localeCompare(bVal) : bVal.localeCompare(aVal);
+      }
+      if (typeof aVal === "number" && typeof bVal === "number") {
+        return sortDir === "asc" ? aVal - bVal : bVal - aVal;
+      }
+      return 0;
+    });
+  }, [filteredPlayers, sortKey, sortDir]);
+
+  if (loading) {
+    return (
+      <div className="flex-1 card-arcade rounded-xl flex items-center justify-center p-12">
+        <p className="text-muted-foreground text-sm m-0">Loading players...</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex-1 card-arcade rounded-xl overflow-hidden flex flex-col">
+      <div className="px-4 py-3 bg-muted/20 border-b border-border flex items-center justify-between">
+        <span className="text-xs text-muted-foreground font-semibold uppercase tracking-wider">
+          Found <span className="text-primary font-black font-display">{filteredPlayers.length}</span> players
+        </span>
+      </div>
+
+      <div className="flex items-center bg-muted/30 border-b border-border text-[11px] font-bold text-muted-foreground uppercase tracking-wider">
+        {columns.map((col) => (
+          <button
+            key={col.key}
+            onClick={() => handleSort(col.key)}
+            className={`px-3 py-3 text-left hover:text-primary transition-colors flex items-center gap-1 cursor-pointer bg-transparent border-0 ${col.width}`}
+          >
+            {col.label}
+            {sortKey === col.key &&
+              (sortDir === "asc" ? (
+                <ChevronUp className="w-3 h-3 text-primary" />
+              ) : (
+                <ChevronDown className="w-3 h-3 text-primary" />
+              ))}
+          </button>
+        ))}
+        <div className="w-20 px-3 py-3 text-center">Action</div>
+      </div>
+
+      <div className="flex-1 overflow-y-auto">
+        {sortedPlayers.length === 0 ? (
+          <div className="flex items-center justify-center h-32 text-muted-foreground text-sm font-medium">
+            No players found matching your criteria
+          </div>
+        ) : (
+          sortedPlayers.map((player, index) => (
+            <div
+              key={player.id}
+              className={`flex items-center text-xs border-b border-border/30 transition-all ${
+                index % 2 === 0
+                  ? "bg-transparent hover:bg-muted/20"
+                  : "bg-muted/5 hover:bg-muted/20"
+              }`}
+            >
+              {/** Disable offer for your own squad */ }
+              {/** (we still show your players in the scout DB) */ }
+              <div className={`px-3 py-2.5 font-black ${getPositionColor(player.pos)} w-14`}>
+                {MAIN_ROLE_ABBR[getMainRole(player.pos)]}
+              </div>
+              <div className="px-3 py-2.5 flex-1 min-w-[140px] font-semibold text-foreground truncate">
+                {player.name}
+              </div>
+              <div className="px-3 py-2.5 w-12 text-muted-foreground font-medium">{player.age}</div>
+              <div className="px-3 py-2.5 w-32 text-muted-foreground truncate font-medium">{player.club}</div>
+              <div className="px-3 py-2.5 w-14">
+                <AvgBadge value={player.avg} />
+              </div>
+              <div className="px-3 py-2.5 w-16">
+                <StatusBadge level={player.phase} />
+              </div>
+              <div className="px-3 py-2.5 w-16">
+                <StatusBadge level={player.training} />
+              </div>
+              <div className="px-3 py-2.5 w-16">
+                <StatusBadge level={player.moral} />
+              </div>
+              <div className="px-3 py-2.5 w-20 text-muted-foreground font-medium">
+                {player.salary}
+              </div>
+              <div className="px-3 py-2.5 w-16 text-primary font-bold">{player.value}</div>
+              <div className="w-20 px-3 py-2.5 flex justify-center">
+                <button
+                  disabled={!!mySquadId && player.squadId === mySquadId}
+                  onClick={() => onOffer?.(player)}
+                  title={!!mySquadId && player.squadId === mySquadId ? "Your player" : "Make an offer"}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider border rounded-lg transition-all ${
+                    !!mySquadId && player.squadId === mySquadId
+                      ? "bg-muted/30 text-muted-foreground border-border cursor-not-allowed opacity-60"
+                      : "bg-primary/20 text-primary border-primary/40 hover:bg-primary hover:text-primary-foreground cursor-pointer"
+                  }`}
+                >
+                  <UserPlus className="w-3 h-3" />
+                  Offer
+                </button>
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+    </div>
+  );
+}
+
+function AvgBadge({ value }: { value: number }) {
+  const getColor = () => {
+    if (value >= 9) return "bg-primary/20 text-primary border-primary/50";
+    if (value >= 8) return "bg-blue-500/20 text-blue-400 border-blue-500/50";
+    if (value >= 7) return "bg-muted text-foreground border-border";
+    if (value >= 6) return "bg-chart-4/20 text-chart-4 border-chart-4/50";
+    return "bg-destructive/20 text-destructive border-destructive/50";
+  };
+  return (
+    <span className={`inline-flex items-center justify-center px-2 py-1 rounded-md text-[11px] font-black border ${getColor()}`}>
+      {value.toFixed(1)}
+    </span>
+  );
+}
+
+const statusLabels: Record<StatusLevel, string> = { 1: "Bad", 2: "Poor", 3: "OK", 4: "Good", 5: "Top" };
+const statusColors: Record<StatusLevel, string> = {
+  1: "bg-destructive/20 text-destructive border-destructive/40",
+  2: "bg-orange-500/20 text-orange-400 border-orange-500/40",
+  3: "bg-chart-4/20 text-chart-4 border-chart-4/40",
+  4: "bg-blue-500/20 text-blue-400 border-blue-500/40",
+  5: "bg-primary/20 text-primary border-primary/40",
+};
+
+function StatusBadge({ level }: { level: StatusLevel }) {
+  return (
+    <span className={`inline-flex items-center justify-center w-full px-1 py-0.5 rounded text-[9px] font-bold border uppercase tracking-wide ${statusColors[level]}`}>
+      {statusLabels[level]}
+    </span>
+  );
+}
+

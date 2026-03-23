@@ -1,0 +1,27 @@
+{
+  "name": "bun-react-template",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun --hot src/index.ts",
+    "start": "NODE_ENV=production bun src/index.ts",
+    "build": "bun run build.ts"
+  },
+  "dependencies": {
+    "@headlessui/react": "^2.2.9",
+    "bun-plugin-tailwind": "^0.1.2",
+    "iconoir-react": "^7.11.0",
+    "lucide-react": "^0.577.0",
+    "pixi.js": "^8.16.0",
+    "react": "^19",
+    "react-dom": "^19",
+    "react-json-view-lite": "^2.5.0",
+    "tailwindcss": "^4.1.11"
+  },
+  "devDependencies": {
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@types/bun": "latest"
+  }
+}

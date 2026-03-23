@@ -1,0 +1,821 @@
+import type { GamePlayer, GameState, Formation, MovementBounds, PlayerRole, TeamId } from '@/GameEngine/types';
+import { decide } from './DecisionTree';
+import { gameBus } from '@/GameEngine/Infrastructure/EventBus';
+import rolesJson from '@/Data/roles.json';
+import { resolveBasePosition } from '@/GameEngine/FormationSlots';
+import { computeTargetPosition } from '@/GameEngine/Domain/Positioning';
+import { assignMarkTargets } from '@/GameEngine/Domain/DefensivePositioning';
+import { teamLineup } from '@/GameEngine/Domain/TeamLineup';
+import { evaluatePassLanes } from '@/GameEngine/Domain/PassLanes';
+import type { RosterPlayer } from '@/Data/playerTypes';
+import {
+  PITCH_LENGTH, PITCH_WIDTH, GOAL_Y_MIN, GOAL_Y_MAX,
+  SHOT_SPEED, TACKLE_COOLDOWN, TACKLE_RANGE,
+  TACKLE_RECOVERY_WINNER_DURATION, TACKLE_RECOVERY_LOSER_DURATION,
+  TACKLE_RECOVERY_FAILED_DURATION, TACKLE_RECOVERY_SPEED_FACTOR,
+  MAX_INTERCEPTION_CORRIDOR, playerInterceptionCorridor,
+  computeShotAim, resolveGKSave, resolveTackle, resolveInterception,
+} from '@/GameEngine/Infrastructure/ActionOutcomes';
+import { getInterceptionPerpDist } from './PositionalAwareness';
+import { getDefenseConfig } from '@/GameEngine/Configs/DefenseConfig';
+import { computeOffsideLine } from '@/GameEngine/Domain/Offside';
+import { evaluateOffBall, getOffBallBias } from '@/GameEngine/Domain/OffBallMovement';
+import { OFF_BALL_CONFIG } from '@/GameEngine/Configs/OffBallConfig';
+import { ATTACK_CONFIG } from '@/GameEngine/Configs/AttackConfig';
+import { getFormationSetPieces, generateKickoffLayout } from '@/GameEngine/Domain/SetPieceLayouts';
+import { applySetPieceToTeam, enforceKickoffCircleRule } from '@/GameEngine/Domain/SetPiecePositioning';
+
+export { PITCH_LENGTH, PITCH_WIDTH, GOAL_Y_MIN, GOAL_Y_MAX };
+
+// ── Offside config ────────────────────────────────────────────────────────────
+
+export const OFFSIDE_CONFIG = {
+  /** Set to false to disable offside enforcement (useful for testing). */
+  ENABLED: true,
+} as const;
+
+// ── Match clock constants ─────────────────────────────────────────────────────
+
+// ── Tune match duration here ──────────────────────────────────────────────────
+/** Real-world seconds per half. 150 = 2.5 min/half → 5 min total match. */
+const REAL_HALF_DURATION = 150;
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Game-seconds per real-second: 45 game-minutes / REAL_HALF_DURATION. */
+const TIME_SCALE = 2700 / REAL_HALF_DURATION;
+/** Duration of one half in game-seconds (45 minutes). */
+const HALF_DURATION = 2700;
+/** Real-seconds the pre-match / half-time presentation freeze lasts. */
+const PRESENTATION_DURATION = 4;
+
+// ── Team factory ─────────────────────────────────────────────────────────────
+
+function mirrorBounds(b: MovementBounds): MovementBounds {
+  return { minX: PITCH_LENGTH - b.maxX, maxX: PITCH_LENGTH - b.minX, minY: b.minY, maxY: b.maxY };
+}
+
+/** Preferred positions for each engine role, used when picking from a squad roster. */
+const ROLE_POSITIONS: Partial<Record<PlayerRole, string[]>> = {
+  GK:  ['GK'],
+  LB:  ['LB', 'LWB', 'CB', 'RB'],
+  RB:  ['RB', 'RWB', 'CB', 'LB'],
+  CB:  ['CB', 'LB', 'RB'],
+  LWB: ['LWB', 'LB', 'LM', 'CB'],
+  RWB: ['RWB', 'RB', 'RM', 'CB'],
+  CDM: ['CDM', 'CM', 'DM'],
+  CM:  ['CM', 'CAM', 'AM', 'CDM'],
+  CAM: ['CAM', 'AM', 'CM', 'LM', 'RM'],
+  LM:  ['LM', 'LW', 'CM'],
+  RM:  ['RM', 'RW', 'CM'],
+  LW:  ['LW', 'LM', 'CM', 'ST'],
+  RW:  ['RW', 'RM', 'CM', 'ST'],
+  ST:  ['ST', 'CF', 'CAM', 'LW', 'RW'],
+};
+
+function pickForRole(players: RosterPlayer[], role: PlayerRole, used: Set<string>): RosterPlayer {
+  const preferences = ROLE_POSITIONS[role] ?? [role];
+  for (const pos of preferences) {
+    const found = players.find(p => !used.has(p.id) && p.positions.includes(pos));
+    if (found) return found;
+  }
+  return players.find(p => !used.has(p.id)) ?? players[0]!;
+}
+
+function buildTeam(
+  players: RosterPlayer[],
+  formation: Formation,
+  team: TeamId,
+  idOffset: number,
+  lineup?: string[],
+): GamePlayer[] {
+  const attackDir = (team === 'A' ? 1 : -1) as 1 | -1;
+  const used  = new Set<string>();
+  const byId  = new Map(players.map(p => [p.id, p]));
+  return formation.attacking.map((slotDef, i) => {
+    // Use explicit lineup slot if valid, otherwise fall back to role-based pick
+    const lineupId = lineup?.[i];
+    const rp = (lineupId && byId.has(lineupId) && !used.has(lineupId))
+      ? byId.get(lineupId)!
+      : pickForRole(players, slotDef.role, used);
+    used.add(rp.id);
+    const roleEng  = (rolesJson as Record<string, { engine: { ballSupportScale: number; yRange: number; bounds: { minX: number; maxX: number } } }>)[slotDef.role]!.engine;
+    // Starting position = attacking slot (used for kickoff reset via basePosition)
+    const startPos = resolveBasePosition(i, attackDir, formation, 'attacking');
+    // Y bounds: slot-level yRange takes precedence over role default.
+    // This is a purely tactical value — nothing to do with player speed.
+    const yRange   = slotDef.yRange ?? roleEng.yRange;
+    const slotY    = startPos.y;
+    const xBoundsA = roleEng.bounds;
+    const xBounds  = team === 'A' ? xBoundsA : mirrorBounds({ ...xBoundsA, minY: 0, maxY: 74 });
+    const bounds   = {
+      minX: xBounds.minX,
+      maxX: xBounds.maxX,
+      minY: Math.max(0,           slotY - yRange),
+      maxY: Math.min(PITCH_WIDTH, slotY + yRange),
+    };
+    return {
+      id:               idOffset + i + 1,
+      name:             rp.name,
+      team,
+      role:             slotDef.role,
+      attackDir,
+      x:                startPos.x,
+      y:                startPos.y,
+      stats:            teamLineup(rp.stats, slotDef.role),
+      ballSupportScale: roleEng.ballSupportScale,
+      slotIndex:        i,
+      basePosition:     startPos,
+      targetPosition:   startPos,
+      bounds,
+      recoveryTime:     0,
+    };
+  });
+}
+
+/**
+ * Create a live-match GameState from two squads and their formations.
+ *
+ * @param playersA    Roster of Team A (the user's club).
+ * @param formationA  Formation object for Team A.
+ * @param playersB    Roster of Team B (the opponent).
+ * @param formationB  Formation object for Team B.
+ * @param lineupA     Optional ordered player IDs for Team A (index = slot index).
+ */
+export function createMatchState(
+  playersA:   RosterPlayer[],
+  formationA: Formation,
+  playersB:   RosterPlayer[],
+  formationB: Formation,
+  lineupA?:   string[],
+): GameState {
+  const teamA   = buildTeam(playersA, formationA, 'A', 0, lineupA);
+  const teamB   = buildTeam(playersB, formationB, 'B', 11);
+
+  // Team A kicks off — apply kickOff to A, kickOffDefend to B
+  const spA = getFormationSetPieces(formationA.id);
+  const spB = getFormationSetPieces(formationB.id);
+  const kickoffLayoutA     = spA?.kickOff        ?? generateKickoffLayout(formationA);
+  const kickoffDefendLayoutB = spB?.kickOffDefend ?? generateKickoffLayout(formationB);
+  let players = [...teamA, ...teamB];
+  players = applySetPieceToTeam(players, 'A', kickoffLayoutA);
+  players = applySetPieceToTeam(players, 'B', kickoffDefendLayoutB);
+  players = enforceKickoffCircleRule(players, 'B');
+
+  const kickoffHolder = players.find(p => p.team === 'A' && p.role === 'ST') ?? teamA[teamA.length - 1]!;
+
+  return {
+    players,
+    formationA,
+    formationB,
+    ballHolderId:          kickoffHolder.id,
+    pass:                  null,
+    shot:                  null,
+    score:                 { A: 0, B: 0 },
+    tackleCooldown:        0,
+    kickoffCountdown:      0,
+    decisions:             {},
+    matchPhase:            'preMatch',
+    matchTime:             0,
+    extraTimeFirst:        Math.floor(Math.random() * 6) * 60,
+    extraTimeSecond:       Math.floor(Math.random() * 6) * 60,
+    presentationCountdown: PRESENTATION_DURATION,
+  };
+}
+
+// ── Helpers ──────────────────────────────────────────────────────────────────
+
+function distSq(a: { x: number; y: number }, b: { x: number; y: number }): number {
+  return (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
+}
+
+function teamHasBall(state: GameState, teamId: GamePlayer['team']): boolean {
+  const holder = state.players.find(p => p.id === state.ballHolderId);
+  if (!holder) return false;
+  if (state.pass) {
+    const receiver = state.players.find(p => p.id === state.pass!.toId);
+    return receiver?.team === teamId;
+  }
+  return holder.team === teamId;
+}
+
+function getTeammates(state: GameState, playerId: number): GamePlayer[] {
+  const player = state.players.find(p => p.id === playerId)!;
+  return state.players.filter(p => p.team === player.team && p.id !== playerId);
+}
+
+function resetToKickoff(state: GameState, kickoffTeam: import('../types').TeamId): GameState {
+  const resetPlayers = state.players.map(p => ({
+    ...p,
+    x: p.basePosition.x,
+    y: p.basePosition.y,
+    targetPosition: { ...p.basePosition },
+  }));
+
+  // Kicking team uses kickOff layout; defending team uses kickOffDefend layout.
+  // Falls back to generating positions from defending slots for unsupported formations.
+  let positioned = resetPlayers;
+  const defendingTeam: import('../types').TeamId = kickoffTeam === 'A' ? 'B' : 'A';
+  const spA = getFormationSetPieces(state.formationA.id);
+  const spB = getFormationSetPieces(state.formationB.id);
+  const attackLayoutA  = spA?.kickOff        ?? generateKickoffLayout(state.formationA);
+  const attackLayoutB  = spB?.kickOff        ?? generateKickoffLayout(state.formationB);
+  const defendLayoutA  = spA?.kickOffDefend  ?? generateKickoffLayout(state.formationA);
+  const defendLayoutB  = spB?.kickOffDefend  ?? generateKickoffLayout(state.formationB);
+  positioned = applySetPieceToTeam(positioned, 'A', kickoffTeam === 'A' ? attackLayoutA : defendLayoutA);
+  positioned = applySetPieceToTeam(positioned, 'B', kickoffTeam === 'B' ? attackLayoutB : defendLayoutB);
+  // Defending team must stay outside the centre circle
+  positioned = enforceKickoffCircleRule(positioned, defendingTeam);
+
+  const kickoffHolder =
+    positioned.find(p => p.team === kickoffTeam && p.role === 'ST') ??
+    positioned.find(p => p.team === kickoffTeam) ??
+    positioned[0]!; // fallback: test scenarios may only have one team
+  return { ...state, players: positioned, ballHolderId: kickoffHolder.id, pass: null, shot: null, kickoffCountdown: 2 };
+}
+
+/**
+ * Mirror all player positions/bounds across the centre line and flip attackDir.
+ * Called at the end of the half-time presentation freeze.
+ * Team B kicks off the second half (Team A kicked off the first).
+ */
+function switchSides(state: GameState): GameState {
+  const switched = state.players.map(p => ({
+    ...p,
+    attackDir: (-p.attackDir) as 1 | -1,
+    x:           PITCH_LENGTH - p.x,
+    basePosition:   { x: PITCH_LENGTH - p.basePosition.x, y: p.basePosition.y },
+    targetPosition: { x: PITCH_LENGTH - p.targetPosition.x, y: p.targetPosition.y },
+    bounds: {
+      minX: PITCH_LENGTH - p.bounds.maxX,
+      maxX: PITCH_LENGTH - p.bounds.minX,
+      minY: p.bounds.minY,
+      maxY: p.bounds.maxY,
+    },
+  }));
+
+  // Team B kicks off second half — B uses kickOff, A uses kickOffDefend.
+  // attackDir is already flipped above, so applySetPieceToTeam mirrors correctly.
+  let positioned = switched;
+  const spA2 = getFormationSetPieces(state.formationA.id);
+  const spB2 = getFormationSetPieces(state.formationB.id);
+  positioned = applySetPieceToTeam(positioned, 'A', spA2?.kickOffDefend ?? generateKickoffLayout(state.formationA));
+  positioned = applySetPieceToTeam(positioned, 'B', spB2?.kickOff       ?? generateKickoffLayout(state.formationB));
+  // Team A must stay outside the centre circle
+  positioned = enforceKickoffCircleRule(positioned, 'A');
+
+  const kickoffHolder =
+    positioned.find(p => p.team === 'B' && p.role === 'ST') ??
+    positioned.find(p => p.team === 'B')!;
+
+  return {
+    ...state,
+    players:               positioned,
+    ballHolderId:          kickoffHolder.id,
+    pass:                  null,
+    shot:                  null,
+    matchPhase:            'secondHalf',
+    matchTime:             0,
+    presentationCountdown: 0,
+    kickoffCountdown:      2,
+  };
+}
+
+function startShot(state: GameState): GameState {
+  const shooter = state.players.find(p => p.id === state.ballHolderId)!;
+  const { toX, toY } = computeShotAim(shooter);
+
+  gameBus.emit('shot', { player: shooter.id });
+
+  return {
+    ...state,
+    shot: { shooterId: shooter.id, fromX: shooter.x, fromY: shooter.y, toX, toY, t: 0 },
+  };
+}
+
+/**
+ * Determine whether a pass receiver is in an offside position at the instant
+ * the pass is played. All conditions (opponent half, ahead of ball, ahead of
+ * second-last defender) are encoded in the effective offside line.
+ */
+function checkReceiverOffside(
+  holder:     GamePlayer,
+  receiver:   GamePlayer,
+  allPlayers: GamePlayer[],
+): boolean {
+  if (!OFFSIDE_CONFIG.ENABLED) return false;
+
+  const fwd  = holder.attackDir;
+  const line = computeOffsideLine(fwd, allPlayers, holder.team, holder.x);
+  if (line === null) return false;
+
+  return fwd === 1 ? receiver.x > line : receiver.x < line;
+}
+
+function startPass(state: GameState): GameState {
+  const holder    = state.players.find(p => p.id === state.ballHolderId)!;
+  const teammates = getTeammates(state, holder.id);
+  if (teammates.length === 0) return state;
+
+  const opponents = state.players.filter(p => p.team !== holder.team);
+  const lanes     = evaluatePassLanes(holder, teammates, opponents);
+
+  // Pick the highest-scoring candidate; if all are below threshold, still pick best
+  const chosen = lanes.reduce((best, lane) => lane.score > best.score ? lane : best);
+  const to     = state.players.find(p => p.id === chosen.toId)!;
+
+  // Snapshot offside position at the moment the pass is played (not at arrival)
+  const receiverOffside = checkReceiverOffside(holder, to, state.players);
+
+  const distance = Math.sqrt((to.x - holder.x) ** 2 + (to.y - holder.y) ** 2);
+
+  gameBus.emit('passAttempted', { player: holder.id, toId: to.id });
+  return { ...state, pass: { fromId: state.ballHolderId, toId: to.id, t: 0, distance, receiverOffside } };
+}
+
+// ── Tick ─────────────────────────────────────────────────────────────────────
+
+export type TickResult = {
+  state:         GameState;
+  passCompleted: boolean;
+  tackled:       boolean;
+  goalScored:    import('../types').TeamId | null;
+};
+
+/**
+ * Advance the simulation by `dt` seconds.
+ *
+ * Order of operations each tick (ball-held frame only):
+ *   1. Apply formation/press movement — GK sprints to intercept during a shot
+ *   2. Tackle check — closest opponent within tackleRange gets a 50 % attempt
+ *   3. Shoot or pass decision — holder decides based on distance to goal
+ *
+ * During a pass or shot in flight, only ball advancement runs (no pressing/tackling).
+ */
+export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickResult {
+  const noop = (s: GameState): TickResult =>
+    ({ state: s, passCompleted: false, tackled: false, goalScored: null });
+
+  // ── Match phase gating ────────────────────────────────────────────────────
+  if (state.matchPhase === 'preMatch') {
+    const countdown = state.presentationCountdown - dt;
+    if (countdown <= 0) {
+      gameBus.emit('matchStart', { extraTime: Math.round(state.extraTimeFirst / 60) });
+      return noop({ ...state, matchPhase: 'firstHalf', presentationCountdown: 0 });
+    }
+    return noop({ ...state, presentationCountdown: countdown });
+  }
+
+  if (state.matchPhase === 'halfTime') {
+    const countdown = state.presentationCountdown - dt;
+    if (countdown <= 0) {
+      return noop(switchSides(state));
+    }
+    return noop({ ...state, presentationCountdown: countdown });
+  }
+
+  if (state.matchPhase === 'matchEnd') {
+    return noop(state); // frozen — no further simulation
+  }
+
+  // ── Clock advancement (firstHalf / secondHalf only) ───────────────────────
+  const newMatchTime  = state.matchTime + dt * TIME_SCALE;
+  const extraTime     = state.matchPhase === 'firstHalf' ? state.extraTimeFirst : state.extraTimeSecond;
+  const halfEnd       = HALF_DURATION + extraTime;
+
+  if (newMatchTime >= halfEnd) {
+    if (state.matchPhase === 'firstHalf') {
+      gameBus.emit('halfTime', {
+        score:     state.score,
+        extraTime: Math.round(state.extraTimeSecond / 60),
+      });
+      return noop({
+        ...state, matchTime: newMatchTime,
+        matchPhase: 'halfTime', presentationCountdown: PRESENTATION_DURATION,
+        pass: null, shot: null,
+      });
+    } else {
+      // Second half over → match end
+      gameBus.emit('matchEnd', { score: state.score });
+      return noop({ ...state, matchTime: newMatchTime, matchPhase: 'matchEnd' });
+    }
+  }
+
+  // Post-goal freeze — drain countdown, hold all state
+  if (state.kickoffCountdown > 0) {
+    return noop({ ...state, matchTime: newMatchTime, kickoffCountdown: Math.max(0, state.kickoffCountdown - dt) });
+  }
+
+  let s: GameState = {
+    ...state,
+    matchTime:      newMatchTime,
+    tackleCooldown: Math.max(0, state.tackleCooldown - dt),
+    // Drain per-player recovery debuffs
+    players: state.players.map(p =>
+      p.recoveryTime > 0 ? { ...p, recoveryTime: Math.max(0, p.recoveryTime - dt) } : p,
+    ),
+  };
+
+  const holder  = s.players.find(p => p.id === s.ballHolderId)!;
+  const inFlight = s.pass !== null || s.shot !== null;
+
+  // ── Pre-compute shared values ──────────────────────────────────────────
+  const ballPos       = getBallPos(s);
+  const attackingTeam: TeamId = holder.team;
+  const defendingTeam: TeamId = attackingTeam === 'A' ? 'B' : 'A';
+  const offsideLine   = computeOffsideLine(
+    holder.attackDir, s.players, attackingTeam, ballPos.x,
+  );
+
+  // ── Compute all decisions once per tick ────────────────────────────────
+  const decisions: Record<number, import('./DecisionTree').PlayerDecision> = {};
+  for (const p of s.players) {
+    decisions[p.id] = decide(p, holder, p.id === s.ballHolderId, inFlight, s.players);
+  }
+
+  // Inject off-ball runs for attacking teammates who would otherwise idle.
+  // - Ball held: full re-evaluation every tick.
+  // - Pass in flight: inherit the previous tick's off-ball decision so players
+  //   continue their runs without shaking (re-evaluating every tick while the
+  //   ball moves shifts the offside line and flips lane choices each frame).
+  // - Shot in flight: skip entirely — no point repositioning during a shot.
+  if (s.shot === null) {
+    for (const p of s.players) {
+      if (decisions[p.id]?.type === 'idle'
+          && p.team === holder.team
+          && p.id !== s.ballHolderId
+          && p.role !== 'GK') {
+        if (s.pass !== null) {
+          // Pass in flight: keep the run decision from the previous tick if there was one
+          const prev = s.decisions[p.id];
+          if (prev?.type === 'support_run' || prev?.type === 'create_space') {
+            decisions[p.id] = prev;
+          }
+        } else {
+          decisions[p.id] = evaluateOffBall(p, holder, s.players, offsideLine);
+        }
+      }
+    }
+  }
+
+  s = { ...s, decisions };
+
+  // ── 1. Formation movement — runs every tick, including during passes/shots ──
+  {
+    const markAssignments = assignMarkTargets(s.players, defendingTeam);
+
+    const movedPlayers = s.players.map(player => {
+      if (player.id === s.ballHolderId) return player;
+
+      // GK override: sprint to intercept the shot target
+      if (s.shot !== null && player.role === 'GK') {
+        const shooter = s.players.find(p => p.id === s.shot!.shooterId);
+        if (shooter && player.team !== shooter.team) {
+          const gkTarget = { x: s.shot.toX, y: s.shot.toY };
+          const dx = gkTarget.x - player.x;
+          const dy = gkTarget.y - player.y;
+          const dist = Math.sqrt(dx * dx + dy * dy);
+          if (dist < 0.01) return { ...player, targetPosition: gkTarget };
+          const recoveryMult = player.recoveryTime > 0 ? TACKLE_RECOVERY_SPEED_FACTOR : 1;
+          const step = Math.min(player.stats.withoutBall.pressSpeed * recoveryMult * dt, dist);
+          return {
+            ...player,
+            x: player.x + (dx / dist) * step,
+            y: player.y + (dy / dist) * step,
+            targetPosition: gkTarget,
+          };
+        }
+      }
+
+      // Pass interception pursuit — opponent near the pass trajectory sprints to intercept
+      if (s.pass !== null && player.team !== holder.team) {
+        const receiver = s.players.find(p => p.id === s.pass!.toId)!;
+        const vx = receiver.x - ballPos.x;
+        const vy = receiver.y - ballPos.y;
+        const lenSq = vx * vx + vy * vy;
+        if (lenSq > 1) {
+          const ox    = player.x - ballPos.x;
+          const oy    = player.y - ballPos.y;
+          const tProj = Math.max(0, Math.min(1, (ox * vx + oy * vy) / lenSq));
+          const cx    = ballPos.x + tProj * vx;
+          const cy    = ballPos.y + tProj * vy;
+          const distToLine = Math.sqrt((player.x - cx) ** 2 + (player.y - cy) ** 2);
+          if (distToLine < player.stats.withoutBall.pressRange) {
+            const dx   = cx - player.x;
+            const dy   = cy - player.y;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+            if (dist < 0.01) return { ...player, targetPosition: { x: cx, y: cy } };
+            const recoveryMult = player.recoveryTime > 0 ? TACKLE_RECOVERY_SPEED_FACTOR : 1;
+            const step = Math.min(player.stats.withoutBall.pressSpeed * recoveryMult * dt, dist);
+            return {
+              ...player,
+              x: player.x + (dx / dist) * step,
+              y: player.y + (dy / dist) * step,
+              targetPosition: { x: cx, y: cy },
+            };
+          }
+        }
+      }
+
+      const decision = decisions[player.id];
+      const phase = teamHasBall(s, player.team) ? 'attacking' : 'defending';
+      const isPressing = decision?.type === 'press';
+      const isOffBallRun = phase === 'attacking'
+        && (decision?.type === 'support_run' || decision?.type === 'create_space');
+      const formation = player.team === 'A' ? s.formationA : s.formationB;
+
+      let target: { x: number; y: number };
+      if (isPressing) {
+        target = { x: holder.x, y: holder.y };
+      } else if (isOffBallRun && (decision?.type === 'support_run' || decision?.type === 'create_space')) {
+        const visionNorm = Math.min(1, player.stats.withBall.carryVision / 18);
+        const roleBias   = getOffBallBias(player.role);
+        const baseLookahead = OFF_BALL_CONFIG.BASE_LOOKAHEAD
+          + (OFF_BALL_CONFIG.MAX_LOOKAHEAD - OFF_BALL_CONFIG.BASE_LOOKAHEAD) * visionNorm;
+        const lookahead  = baseLookahead * roleBias;
+        const rawX = player.x + decision.dx * lookahead;
+        const rawY = player.y + decision.dy * lookahead;
+        const base = resolveBasePosition(player.slotIndex, player.attackDir, formation, 'attacking');
+        const pull = 1 - OFF_BALL_CONFIG.FORMATION_PULL;
+        let tx = base.x + (rawX - base.x) * pull;
+        const ty = base.y + (rawY - base.y) * pull;
+
+        // Clamp to stay onside
+        if (offsideLine !== null) {
+          const fwd   = player.attackDir;
+          const safeX = offsideLine - fwd * ATTACK_CONFIG.OFFSIDE_MARGIN;
+          if ((tx - safeX) * fwd > 0) {
+            tx = safeX;
+          }
+        }
+
+        target = {
+          x: Math.max(player.bounds.minX, Math.min(player.bounds.maxX, tx)),
+          y: Math.max(player.bounds.minY, Math.min(player.bounds.maxY, ty)),
+        };
+      } else {
+        target = computeTargetPosition(player, phase, ballPos, s.players, formation, s.ballHolderId, decision?.type, offsideLine, markAssignments.get(player.id));
+      }
+
+      const dx   = target.x - player.x;
+      const dy   = target.y - player.y;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist < 0.01) return { ...player, targetPosition: target };
+
+      const baseSpeed    = player.stats.withoutBall.pressSpeed;
+      const accelBurst   = isPressing
+        ? player.stats.withoutBall.acceleration * getDefenseConfig(player.team).PRESS_ACCEL_SPEED_BOOST
+        : 0;
+      const recoveryMult = player.recoveryTime > 0 ? TACKLE_RECOVERY_SPEED_FACTOR : 1;
+      const step = Math.min((baseSpeed + accelBurst) * recoveryMult * dt, dist);
+      return {
+        ...player,
+        x: player.x + (dx / dist) * step,
+        y: player.y + (dy / dist) * step,
+        targetPosition: target,
+      };
+    });
+
+    s = { ...s, players: movedPlayers };
+  }
+
+  // ── Shot in flight ─────────────────────────────────────────────────────────
+  if (s.shot) {
+    const newT = s.shot.t + dt * SHOT_SPEED;
+
+    if (newT >= 1) {
+      const { toY, shooterId } = s.shot;
+      const shooter     = s.players.find(p => p.id === shooterId)!;
+      const defendingGK = s.players.find(p => p.team !== shooter.team && p.role === 'GK') ?? null;
+
+      // No GK present (e.g. test scenarios) — shot on target is always a goal
+      if (!defendingGK) {
+        const inPosts = toY >= GOAL_Y_MIN && toY <= GOAL_Y_MAX;
+        if (inPosts) {
+          const newScore = { ...s.score, [shooter.team]: s.score[shooter.team] + 1 };
+          gameBus.emit('goalScored', { team: shooter.team, score: newScore, scorerId: shooter.id });
+          const concedingTeam = shooter.team === 'A' ? 'B' : 'A';
+          return {
+            state: resetToKickoff({ ...s, score: newScore }, concedingTeam),
+            passCompleted: false, tackled: false, goalScored: shooter.team,
+          };
+        }
+        // Off target — give ball back to shooter
+        return {
+          state: { ...s, shot: null, ballHolderId: shooter.id },
+          passCompleted: false, tackled: false, goalScored: null,
+        };
+      }
+
+      const { saved, saveChance, gkDist, inPosts } = resolveGKSave(defendingGK, toY);
+
+      if (inPosts && !saved) {
+        const newScore = { ...s.score, [shooter.team]: s.score[shooter.team] + 1 };
+        gameBus.emit('goalScored', { team: shooter.team, score: newScore, scorerId: shooter.id });
+        const concedingTeam = shooter.team === 'A' ? 'B' : 'A';
+        return {
+          state: resetToKickoff({ ...s, score: newScore }, concedingTeam),
+          passCompleted: false, tackled: false, goalScored: shooter.team,
+        };
+      } else {
+        // GK save or shot off target — apply goal kick positioning for GK's team
+        const gkFormation = defendingGK.team === 'A' ? s.formationA : s.formationB;
+        const goalKickLayout = getFormationSetPieces(gkFormation.id)?.goalKick;
+        let gkPlayers = s.players;
+        if (goalKickLayout) gkPlayers = applySetPieceToTeam(gkPlayers, defendingGK.team, goalKickLayout);
+        return {
+          state: { ...s, shot: null, ballHolderId: defendingGK.id, players: gkPlayers, kickoffCountdown: 1 },
+          passCompleted: false, tackled: false, goalScored: null,
+        };
+      }
+    }
+
+    return {
+      state: { ...s, shot: { ...s.shot, t: newT } },
+      passCompleted: false, tackled: false, goalScored: null,
+    };
+  }
+
+  // Only evaluate press/tackle while the ball is held (not in flight)
+  if (!s.pass) {
+    // ── 2. Tackle check ───────────────────────────────────────────────────
+    if (s.tackleCooldown === 0) {
+      const updatedHolder = s.players.find(p => p.id === s.ballHolderId)!;
+
+      let tackler: GamePlayer | null = null;
+      let closestDist = Infinity;
+
+      for (const player of s.players) {
+        if (player.team === updatedHolder.team) continue;
+        const d = distSq(player, updatedHolder);
+        if (decisions[player.id]?.type === 'tackle' && d < closestDist) {
+          tackler = player;
+          closestDist = d;
+        }
+      }
+
+      if (tackler !== null) {
+        s = { ...s, tackleCooldown: TACKLE_COOLDOWN };
+        const { success, chance } = resolveTackle(tackler, updatedHolder);
+        gameBus.emit('tackle', { player: tackler.id, targetId: updatedHolder.id, success });
+        if (success) {
+          // Both players enter recovery: winner regains composure, loser stumbles
+          s = {
+            ...s,
+            ballHolderId: tackler.id,
+            players: s.players.map(p => {
+              if (p.id === tackler!.id)      return { ...p, recoveryTime: TACKLE_RECOVERY_WINNER_DURATION };
+              if (p.id === updatedHolder.id) return { ...p, recoveryTime: TACKLE_RECOVERY_LOSER_DURATION };
+              return p;
+            }),
+          };
+          return { state: s, passCompleted: false, tackled: true, goalScored: null };
+        } else {
+          // Failed tackle — tackler lunged and missed, briefly off balance
+          s = {
+            ...s,
+            players: s.players.map(p =>
+              p.id === tackler!.id ? { ...p, recoveryTime: TACKLE_RECOVERY_FAILED_DURATION } : p,
+            ),
+          };
+        }
+      }
+    }
+  }
+
+  // ── 3. Execute holder decision (carry / shoot / pass) ────────────────────
+  if (!s.pass) {
+    const holderDecision = decisions[s.ballHolderId];
+
+    if (holderDecision?.type === 'shoot') {
+      return { state: startShot(s), passCompleted: false, tackled: false, goalScored: null };
+    }
+
+    if (holderDecision?.type === 'carry') {
+      const carrier = s.players.find(p => p.id === s.ballHolderId)!;
+      const wb      = carrier.stats.withBall;
+
+      // Stochastic stop: reconsider ~3 times per second; lower carryChance → stops sooner
+      const RECONSIDER_RATE = 3;
+      if (Math.random() < (1 - wb.carryChance) * dt * RECONSIDER_RATE) {
+        return { state: startPass(s), passCompleted: false, tackled: false, goalScored: null };
+      }
+
+      const recoveryMult = carrier.recoveryTime > 0 ? TACKLE_RECOVERY_SPEED_FACTOR : 1;
+      const step = wb.carrySpeed * recoveryMult * dt;
+      const newX = Math.max(carrier.bounds.minX, Math.min(carrier.bounds.maxX, carrier.x + holderDecision.dx * step));
+      const newY = Math.max(carrier.bounds.minY, Math.min(carrier.bounds.maxY, carrier.y + holderDecision.dy * step));
+
+      // Bounds prevented any meaningful movement — pass instead of freezing
+      if (Math.sqrt((newX - carrier.x) ** 2 + (newY - carrier.y) ** 2) < 0.01) {
+        return { state: startPass(s), passCompleted: false, tackled: false, goalScored: null };
+      }
+
+      const updatedCarrier = { ...carrier, x: newX, y: newY, targetPosition: { x: newX, y: newY } };
+      s = { ...s, players: s.players.map(p => p.id === updatedCarrier.id ? updatedCarrier : p) };
+      return { state: s, passCompleted: false, tackled: false, goalScored: null };
+    }
+
+    return { state: startPass(s), passCompleted: false, tackled: false, goalScored: null };
+  }
+
+  // ── Pass in flight ─────────────────────────────────────────────────────────
+  // (Control flow guarantees s.pass is non-null here — capture it once for TS)
+  // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+  const activePass = s.pass!;
+
+  // Speed scales with distance so longer passes take proportionally more time.
+  const PASS_YARDS_PER_SEC = 28;
+  const distanceSpeed = activePass.distance > 0
+    ? PASS_YARDS_PER_SEC / activePass.distance
+    : passSpeed;
+
+  // Interception check — defender geometrically between ball and receiver gets a chance
+  // scaled by how close they are to the passing lane (perpDist) and pass speed.
+  if (s.tackleCooldown === 0) {
+    const ballPos      = getBallPos(s);
+    const passReceiver = s.players.find(p => p.id === activePass.toId)!;
+    for (const player of s.players) {
+      if (player.team === holder.team) continue;
+      // Pre-filter: must be within the maximum possible corridor of the ball
+      const d = Math.sqrt((player.x - ballPos.x) ** 2 + (player.y - ballPos.y) ** 2);
+      if (d > MAX_INTERCEPTION_CORRIDOR) continue;
+
+      const corridor = playerInterceptionCorridor(player);
+      const perpDist = getInterceptionPerpDist(player, ballPos, passReceiver, corridor);
+      if (perpDist === null) continue; // outside this player's corridor or not on the pass line
+
+      s = { ...s, tackleCooldown: TACKLE_COOLDOWN };
+      const { success, chance } = resolveInterception(player, perpDist, corridor);
+      gameBus.emit('interception', { player: player.id, success });
+      if (success) {
+        gameBus.emit('passFailed', { player: activePass.fromId, toId: activePass.toId });
+        return {
+          state: { ...s, pass: null, ballHolderId: player.id },
+          passCompleted: false, tackled: true, goalScored: null,
+        };
+      }
+      break; // one attempt per cooldown window
+    }
+  }
+
+  const newT = activePass.t + dt * distanceSpeed;
+  if (newT >= 1) {
+    const receiver = s.players.find(p => p.id === activePass.toId)!;
+
+    // ── Offside enforcement ─────────────────────────────────────────────────
+    // The offside position was determined when the pass was played (at t=0).
+    // Enforce only at the moment the receiver would touch the ball (t=1).
+    if (activePass.receiverOffside) {
+      gameBus.emit('offsideCalled', { team: receiver.team, receiverId: receiver.id });
+      gameBus.emit('passFailed', { player: activePass.fromId, toId: activePass.toId });
+      // Award possession to the defending team's player nearest to the receiver
+      const defenders = s.players.filter(p => p.team !== receiver.team);
+      const nearestDefender = defenders.reduce((best, p) => {
+        const d = (p.x - receiver.x) ** 2 + (p.y - receiver.y) ** 2;
+        const bd = (best.x - receiver.x) ** 2 + (best.y - receiver.y) ** 2;
+        return d < bd ? p : best;
+      });
+      return {
+        state: { ...s, pass: null, ballHolderId: nearestDefender.id, kickoffCountdown: 1 },
+        passCompleted: false, tackled: false, goalScored: null,
+      };
+    }
+
+    gameBus.emit('passCompleted', { player: activePass.fromId, toId: activePass.toId });
+    return {
+      state: { ...s, ballHolderId: activePass.toId, pass: null },
+      passCompleted: true, tackled: false, goalScored: null,
+    };
+  }
+
+  return {
+    state: { ...s, pass: { ...activePass, t: newT } },
+    passCompleted: false, tackled: false, goalScored: null,
+  };
+}
+
+// ── Ball position ─────────────────────────────────────────────────────────────
+
+/** Current ball position in yards. */
+export function getBallPos(state: GameState): { x: number; y: number } {
+  if (state.shot) {
+    const { fromX, fromY, toX, toY, t } = state.shot;
+    const eased = t * t * (3 - 2 * t);
+    return {
+      x: fromX + (toX - fromX) * eased,
+      y: fromY + (toY - fromY) * eased,
+    };
+  }
+  if (!state.pass) {
+    const holder = state.players.find(p => p.id === state.ballHolderId);
+    return holder ? { x: holder.x, y: holder.y } : { x: PITCH_LENGTH / 2, y: PITCH_WIDTH / 2 };
+  }
+  const from  = state.players.find(p => p.id === state.pass!.fromId)!;
+  const to    = state.players.find(p => p.id === state.pass!.toId)!;
+  const t     = state.pass.t;
+  const eased = t * t * (3 - 2 * t);
+  return {
+    x: from.x + (to.x - from.x) * eased,
+    y: from.y + (to.y - from.y) * eased,
+  };
+}

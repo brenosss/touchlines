@@ -1,0 +1,195 @@
+export type TeamId = 'A' | 'B';
+export type PlayerRole = 'GK' | 'LB' | 'CB' | 'RB' | 'LWB' | 'RWB' | 'CDM' | 'CM' | 'CAM' | 'LM' | 'RM' | 'LW' | 'RW' | 'ST';
+export type Phase = 'attacking' | 'defending';
+
+// ── Formation types ───────────────────────────────────────────────────────────
+
+/** One slot in a formation shape: the role that occupies it, with absolute field position. */
+export interface FormationSlotDef {
+  role: PlayerRole;
+  /** Absolute X in yards (Team A reference; Team B is mirrored). */
+  x: number;
+  /** Absolute Y in yards from top touchline. */
+  y: number;
+  /**
+   * Optional tactical Y range override (half-width of lateral corridor from slot Y).
+   * Falls back to the role's yRange from roles.json engine block when omitted.
+   */
+  yRange?: number;
+}
+
+/** A full formation with separate attacking and defending shapes. Each array has exactly 11 entries. */
+export interface Formation {
+  id: string;
+  attacking: FormationSlotDef[];
+  defending: FormationSlotDef[];
+}
+
+/** High-level match state machine. Controls simulation gating and clock display. */
+export type MatchPhase = 'preMatch' | 'firstHalf' | 'halfTime' | 'secondHalf' | 'matchEnd';
+
+// ── Player stats ────────────────────────────────────────────────────────────
+
+/** Stats that govern decisions when this player has the ball. */
+export interface WithBallStats {
+  /** Max yards from opponent goal at which this player considers shooting. */
+  shootRange: number;
+  /** 0..1 — shot accuracy spread factor (1 = tight, 0 = wild). */
+  shootAccuracy: number;
+  /** Yards/second when carrying the ball forward. */
+  carrySpeed: number;
+  /** Yards ahead scanned when evaluating forward carry lanes. */
+  carryVision: number;
+  /** 0..1 — per-reconsider probability of continuing a carry vs switching to pass. */
+  carryChance: number;
+  /** 0..1 normalised speed — improves value of open forward carry lanes. */
+  speed: number;
+  /** 0..1 normalised acceleration — helps beat close defenders in short bursts. */
+  acceleration: number;
+  /** 0..1 normalised passing skill — execution quality and range. */
+  passingSkill: number;
+  /** 0..1 normalised vision — ability to identify the best passing option. */
+  vision: number;
+  /** 0..1 normalised first touch — ball control quality when receiving. */
+  firstTouch: number;
+}
+
+/** Carry lane score breakdown — returned by evaluateCarryLane for debugging / tuning. */
+export interface CarryLaneScore {
+  dirX: number; dirY: number;
+  targetX: number; targetY: number;
+  clearanceScore: number;
+  progressScore: number;
+  angleScore: number;
+  crowdPenalty: number;
+  roleBias: number;
+  speedBonus: number;
+  accelerationBonus: number;
+  visionBonus: number;
+  pressurePenalty: number;
+  baseScore: number;
+  totalScore: number;
+}
+
+/** Stats that govern decisions when this player does NOT have the ball. */
+export interface WithoutBallStats {
+  /** Yards from the ball holder at which this player starts sprinting toward them. */
+  pressRange: number;
+  /** Base sprint speed in yards/second while pressing (before acceleration burst). */
+  pressSpeed: number;
+  /** 0..1 normalised speed — raw top speed off the ball. */
+  speed: number;
+  /** 0..1 normalised acceleration — burst ability when closing on the ball holder. */
+  acceleration: number;
+  /** 0..1 probability that a tackle attempt succeeds. */
+  tackleChance: number;
+  /** 0..1 probability of intercepting a pass in flight (driven by pressing + vision). */
+  interceptionChance: number;
+}
+
+export interface PlayerStats {
+  withBall: WithBallStats;
+  withoutBall: WithoutBallStats;
+}
+
+// ── Movement bounds ───────────────────────────────────────────────────────────
+
+export interface MovementBounds {
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+}
+
+// ── Core entities ────────────────────────────────────────────────────────────
+
+export interface GamePlayer {
+  id: number;
+  name: string;
+  team: TeamId;
+  role: PlayerRole;
+  /**
+   * Attack direction: +1 = toward x=PITCH_LENGTH (right goal), -1 = toward x=0 (left goal).
+   * Flips at half-time when sides switch — do NOT use `team` for direction logic.
+   */
+  attackDir: 1 | -1;
+  /** Yards from the left goal line (0 = left goal line, 115 = right goal line) */
+  x: number;
+  /** Yards from the top touchline (0 = top, 74 = bottom) */
+  y: number;
+  stats: PlayerStats;
+  /** 0..1 — how much this role tracks the ball's Y position (from roles.json engine block). */
+  ballSupportScale: number;
+  /** Index into the formation's slot arrays — stable for the entire match. */
+  slotIndex: number;
+  /** Attacking slot position in absolute coords (used for kickoff reset only). Mirrored for Team B. */
+  basePosition: { x: number; y: number };
+  /** Computed each tick — where this player is trying to reach */
+  targetPosition: { x: number; y: number };
+  /** Movement bounds set once at creation (already mirrored for Team B) */
+  bounds: MovementBounds;
+  /**
+   * Seconds remaining on post-tackle recovery debuff.
+   * Movement speed is multiplied by TACKLE_RECOVERY_SPEED_FACTOR while > 0.
+   * Set on both the tackler (winner / failed) and the tackled player (loser).
+   */
+  recoveryTime: number;
+}
+
+export interface PassState {
+  fromId: number;
+  toId: number;
+  /** 0..1 interpolation progress */
+  t: number;
+  /** Straight-line distance in yards from passer to receiver at kick moment. */
+  distance: number;
+  /**
+   * Whether the receiver was in an offside position at the moment the pass was played.
+   * Checked at completion; enforcement occurs only when the player receives the ball.
+   */
+  receiverOffside: boolean;
+}
+
+export interface ShotState {
+  shooterId: number;
+  fromX: number;
+  fromY: number;
+  /** Target x on the goal line */
+  toX: number;
+  /** Target y — where the ball aims between the posts */
+  toY: number;
+  /** 0..1 flight progress */
+  t: number;
+}
+
+export interface GameState {
+  players: GamePlayer[];
+  /** Formation used by Team A — kept on state so Positioning can access slot data each tick. */
+  formationA: Formation;
+  /** Formation used by Team B. */
+  formationB: Formation;
+  /** ID of the player currently holding the ball (or who last held it during a pass) */
+  ballHolderId: number;
+  /** Active pass in flight; null when ball is held */
+  pass: PassState | null;
+  /** Active shot in flight; null when not shooting */
+  shot: ShotState | null;
+  score: { A: number; B: number };
+  /** Seconds until the next tackle window opens (global cooldown) */
+  tackleCooldown: number;
+  /** Seconds remaining in the post-goal freeze before kickoff resumes. 0 = live. */
+  kickoffCountdown: number;
+  /** Per-player decisions computed by the game loop each tick */
+  decisions: Record<number, import('./Domain/DecisionTree').PlayerDecision>;
+
+  // ── Match flow ─────────────────────────────────────────────────────────────
+  matchPhase: MatchPhase;
+  /** Game-seconds elapsed this half (advances at TIME_SCALE × real-time). */
+  matchTime: number;
+  /** Extra game-seconds (stoppage time) for first half — set once at match start. */
+  extraTimeFirst: number;
+  /** Extra game-seconds (stoppage time) for second half — set once at match start. */
+  extraTimeSecond: number;
+  /** Real-seconds remaining in a presentation freeze (preMatch / halfTime). */
+  presentationCountdown: number;
+}

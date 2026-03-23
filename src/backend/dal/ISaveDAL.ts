@@ -1,0 +1,38 @@
+import type { SaveMeta } from "@/backend/SaveService";
+import type { Squad } from "@/Data/playerTypes";
+import type { SeasonData } from "@/Data/calendarTypes";
+import type { TransferRecord } from "@/Data/transferTypes";
+import type { StoredDayLog } from "@/Data/dayLogTypes";
+import type { TacticsSave } from "@/Data/tacticsTypes";
+
+export interface ISaveDAL {
+  // ── Save meta ─────────────────────────────────────────────────────────────
+  listSaves(): Promise<SaveMeta[]>;
+  readMeta(saveId: string): Promise<SaveMeta | null>;
+  writeMeta(meta: SaveMeta): Promise<void>;
+  deleteSave(saveId: string): Promise<void>;
+
+  // ── Season ────────────────────────────────────────────────────────────────
+  readSeason(saveId: string): Promise<SeasonData | null>;
+  writeSeason(saveId: string, season: SeasonData): Promise<void>;
+
+  // ── Transfers ─────────────────────────────────────────────────────────────
+  readTransfers(saveId: string): Promise<TransferRecord[]>;
+  writeTransfers(saveId: string, transfers: TransferRecord[]): Promise<void>;
+
+  // ── Squads ────────────────────────────────────────────────────────────────
+  readSquad(saveId: string, leagueSlug: string, clubSlug: string): Promise<Squad | null>;
+  writeSquad(saveId: string, leagueSlug: string, clubSlug: string, squad: Squad): Promise<void>;
+  squadExists(saveId: string, leagueSlug: string, clubSlug: string): Promise<boolean>;
+  listLeagues(saveId: string): Promise<string[]>;
+  listSquadsInLeague(saveId: string, leagueSlug: string): Promise<Squad[]>;
+  listAllSquads(saveId: string): Promise<Squad[]>;
+
+  // ── Tactics ───────────────────────────────────────────────────────────────
+  readTactics(saveId: string): Promise<TacticsSave | null>;
+  writeTactics(saveId: string, tactics: TacticsSave): Promise<void>;
+
+  // ── Day logs ──────────────────────────────────────────────────────────────
+  readDayLog(saveId: string, date: string): Promise<StoredDayLog | null>;
+  writeDayLog(saveId: string, date: string, log: StoredDayLog): Promise<void>;
+}

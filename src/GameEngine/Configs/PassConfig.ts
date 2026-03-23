@@ -1,0 +1,39 @@
+/**
+ * PassConfig — all tunable weights and thresholds for pass scoring.
+ *
+ * Edit only here to tune passing behaviour — no weights are hardcoded in
+ * PassLanes.ts or anywhere else in the engine.
+ *
+ * Source of truth: .claude/rules/game-engine/pass.md
+ */
+
+export const PASS_CONFIG = {
+  /** Minimum total score a candidate must reach to be considered a good pass. */
+  MIN_PASS_SCORE: 0.45,
+
+  // ── Base score weights ───────────────────────────────────────────────────
+  PROGRESS_WEIGHT:        0.35,
+  LANE_WEIGHT:            0.30,
+  RECEIVER_SPACE_WEIGHT:  0.20,
+  DISTANCE_PENALTY_WEIGHT: 0.15,
+
+  // ── Player modifier weights ──────────────────────────────────────────────
+  PASSING_SKILL_WEIGHT:    0.15,
+  VISION_WEIGHT:           0.15,
+  RECEIVER_CONTROL_WEIGHT: 0.10,
+
+  // ── Spatial preference (width) ───────────────────────────────────────────
+  WIDTH_PREFERENCE_WEIGHT: 0.15,
+
+  // ── Internal scoring constants ───────────────────────────────────────────
+  /** Yards — a pass this far or longer gets the maximum distance penalty. */
+  MAX_PASS_DISTANCE: 50,
+  /**
+   * Yards — perpendicular clearance at which a lane is fully open.
+   * Below BLOCK_RADIUS → blocked; above CLEAR_RADIUS → fully open.
+   */
+  BLOCK_RADIUS: 3.0,
+  CLEAR_RADIUS: 7.0,
+  /** Yards — opponents within this radius around the receiver count as pressure. */
+  RECEIVER_SPACE_RADIUS: 8,
+} as const;

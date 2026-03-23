@@ -1,0 +1,528 @@
+import { useState, useEffect } from "react";
+import { Cloud, MapPin, Clock, User, ChevronRight, Settings, Search, Gauge, Shield, ArrowLeftRight, TrendingUp } from "lucide-react";
+import { loadSession } from "@/GameInterface/gameSession";
+import type { GameSession } from "@/GameInterface/gameSession";
+import type { Squad, RosterPlayer, PlayerStatsRecord } from "@/Data/playerTypes";
+import type { Fixture } from "@/Data/calendarTypes";
+import {
+  PRESSING_OPTIONS,
+  DEFENSIVE_LINE_OPTIONS,
+  WIDTH_OPTIONS,
+  BUILD_UP_OPTIONS,
+  DEFAULT_TACTICS,
+} from "@/Data/tacticsTypes";
+import type { TacticsConfig } from "@/Data/tacticsTypes";
+import { getMainRole, MAIN_ROLE_ABBR, getPositionColor } from "@/GameInterface/positionHelpers";
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+
+function computeAvg(stats: PlayerStatsRecord): number {
+  const values = Object.values(stats);
+  return values.length === 0 ? 5.0 : values.reduce((a, b) => a + b, 0) / values.length;
+}
+
+function toDisplayRating(avg: number): number {
+  return Math.round(avg * 10);
+}
+
+function getRatingColor(r: number) {
+  if (r >= 85) return "text-emerald-400";
+  if (r >= 75) return "text-primary";
+  if (r >= 65) return "text-amber-400";
+  return "text-red-400";
+}
+
+function getLabelFor(options: { value: string; label: string }[], value: string): string {
+  return options.find((o) => o.value === value)?.label ?? value;
+}
+
+function squadIdToName(squadId: string, leagueSlug: string): string {
+  const clubSlug = squadId.startsWith(leagueSlug + "_")
+    ? squadId.slice(leagueSlug.length + 1)
+    : squadId;
+  return clubSlug
+    .split("_")
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(" ");
+}
+
+function formatCompetition(s: string): string {
+  return s
+    .replace(/_/g, " ")
+    .split(" ")
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(" ");
+}
+
+function getOrderedPlayers(players: RosterPlayer[], lineup: string[]): RosterPlayer[] {
+  const byId = new Map(players.map((p) => [p.id, p]));
+  const slotCount = Math.max(lineup.length, 11);
+  const ordered: (RosterPlayer | undefined)[] = new Array(slotCount).fill(undefined);
+  const used = new Set<string>();
+
+  for (let i = 0; i < lineup.length; i++) {
+    const id = lineup[i];
+    if (id) {
+      const p = byId.get(id);
+      if (p) { ordered[i] = p; used.add(id); }
+    }
+  }
+
+  const remaining = players.filter((p) => !used.has(p.id));
+  let ri = 0;
+  for (let i = 0; i < slotCount; i++) {
+    if (!ordered[i] && ri < remaining.length) {
+      ordered[i] = remaining[ri];
+      used.add(remaining[ri]!.id);
+      ri++;
+    }
+  }
+
+  const result = ordered.filter((p): p is RosterPlayer => p !== undefined);
+  for (const p of players) {
+    if (!used.has(p.id)) result.push(p);
+  }
+  return result;
+}
+
+const WEATHER_OPTIONS = [
+  { icon: "☀", label: "Clear" },
+  { icon: "⛅", label: "Partly Cloudy" },
+  { icon: "🌧", label: "Light Rain" },
+  { icon: "🌫", label: "Foggy" },
+  { icon: "❄", label: "Cold" },
+];
+
+const REFEREES = ["M. Oliver", "A. Taylor", "S. Attwell", "P. Tierney", "C. Kavanagh"];
+
+function getMatchMeta(date: string, clubName: string, isHome: boolean) {
+  const seed = parseInt(date.replace(/-/g, ""), 10);
+  return {
+    weather: WEATHER_OPTIONS[seed % WEATHER_OPTIONS.length]!,
+    referee: REFEREES[seed % REFEREES.length]!,
+    venue: isHome ? `${clubName} Stadium` : "Away Ground",
+  };
+}
+
+// ── Sub-components ────────────────────────────────────────────────────────────
+
+interface FormationSlotDef { role: string; }
+
+function RoleBadge({ role, align }: { role: string; align: "left" | "right" }) {
+  const mainRole = getMainRole(role);
+  const color = getPositionColor(role);
+  return (
+    <span
+      className={`text-[9px] font-black uppercase tracking-wider shrink-0 w-7 ${align === "right" ? "text-right" : ""} ${color}`}
+    >
+      {MAIN_ROLE_ABBR[mainRole]}
+    </span>
+  );
+}
+
+function HomePlayerRow({ player, slotRole }: { player: RosterPlayer; slotRole?: string }) {
+  const avg = computeAvg(player.stats);
+  const rating = toDisplayRating(avg);
+  const role = slotRole ?? player.positions[0] ?? "CM";
+  const lastName = player.name.split(" ").pop() ?? player.name;
+  return (
+    <div className="flex items-center gap-2 py-[3px]">
+      <RoleBadge role={role} align="left" />
+      <span className="flex-1 text-[13px] text-foreground font-medium truncate">{lastName}</span>
+      <span className={`text-[13px] font-bold tabular-nums shrink-0 ${getRatingColor(rating)}`}>
+        {rating}
+      </span>
+    </div>
+  );
+}
+
+function AwayPlayerRow({ player, slotRole }: { player: RosterPlayer; slotRole?: string }) {
+  const avg = computeAvg(player.stats);
+  const rating = toDisplayRating(avg);
+  const role = slotRole ?? player.positions[0] ?? "CM";
+  const lastName = player.name.split(" ").pop() ?? player.name;
+  return (
+    <div className="flex items-center gap-2 py-[3px]">
+      <span className={`text-[13px] font-bold tabular-nums shrink-0 ${getRatingColor(rating)}`}>
+        {rating}
+      </span>
+      <span className="flex-1 text-[13px] text-foreground font-medium truncate text-right">{lastName}</span>
+      <RoleBadge role={role} align="right" />
+    </div>
+  );
+}
+
+const TACTIC_DEFS = [
+  { key: "pressing_style" as keyof TacticsConfig, label: "Pressing",   icon: Gauge,          options: PRESSING_OPTIONS },
+  { key: "defensive_line" as keyof TacticsConfig, label: "Def. Line",  icon: Shield,         options: DEFENSIVE_LINE_OPTIONS },
+  { key: "width"          as keyof TacticsConfig, label: "Width",      icon: ArrowLeftRight, options: WIDTH_OPTIONS },
+  { key: "build_up"       as keyof TacticsConfig, label: "Build-up",   icon: TrendingUp,     options: BUILD_UP_OPTIONS },
+] as const;
+
+function TacticsRow({ tactics, side }: { tactics: TacticsConfig; side: "home" | "away" }) {
+  const isHome = side === "home";
+  const accentClass = isHome ? "text-primary bg-primary/10 border-primary/30" : "text-blue-400 bg-blue-500/10 border-blue-500/30";
+
+  return (
+    <div className={`grid grid-cols-2 gap-x-4 gap-y-2 pt-3 border-t border-border/30 ${isHome ? "" : ""}`}>
+      {TACTIC_DEFS.map(({ key, label, icon: Icon, options }) => {
+        const value = tactics[key] as string;
+        const displayLabel = getLabelFor(options as { value: string; label: string }[], value);
+        return (
+          <div key={key} className={`flex items-center gap-2 ${isHome ? "" : "flex-row-reverse"}`}>
+            <Icon className="w-3 h-3 text-muted-foreground shrink-0" />
+            <div className={`flex-1 flex items-center gap-1.5 ${isHome ? "" : "justify-end"}`}>
+              <span className="text-[10px] text-muted-foreground">{label}</span>
+              <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${accentClass}`}>
+                {displayLabel}
+              </span>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function TeamCard({
+  side,
+  squadName,
+  squad,
+  lineup,
+  formation,
+  formationSlots,
+  tactics,
+}: {
+  side: "home" | "away";
+  squadName: string;
+  squad: Squad | null;
+  lineup: string[];
+  formation: string;
+  formationSlots: FormationSlotDef[];
+  tactics: TacticsConfig;
+}) {
+  const allOrdered = squad ? getOrderedPlayers(squad.players, lineup) : [];
+  const starting = allOrdered.slice(0, 11);
+  const benchCount = Math.max(0, allOrdered.length - 11);
+  const isHome = side === "home";
+
+  const borderClass = isHome
+    ? "border-l-2 border-l-primary/60 border-r border-t border-b border-border"
+    : "border-r-2 border-r-blue-500/60 border-l border-t border-b border-border";
+  const accentText = isHome ? "text-primary" : "text-blue-400";
+
+  return (
+    <div className={`flex-1 rounded-xl bg-card/60 backdrop-blur-sm p-5 flex flex-col gap-3 ${borderClass}`}>
+      {/* Club header */}
+      <div className={`flex items-center gap-3 ${isHome ? "" : "flex-row-reverse"}`}>
+        <div className="w-10 h-10 rounded-full bg-muted/40 border border-border/50 flex items-center justify-center shrink-0">
+          <Shield className="w-5 h-5 text-muted-foreground" />
+        </div>
+        <div className={`min-w-0 ${isHome ? "" : "text-right"}`}>
+          <h2 className="text-base font-black font-display text-foreground uppercase tracking-wider m-0 leading-tight truncate">
+            {squadName}
+          </h2>
+          <p className={`text-[10px] font-bold uppercase tracking-widest m-0 ${accentText}`}>
+            {formation}
+          </p>
+        </div>
+        <div className="flex-1" />
+      </div>
+
+      <div className="border-t border-border/30" />
+
+      {/* Starting XI — all 11 */}
+      <div className="flex-1">
+        <p className="text-[9px] font-black text-muted-foreground uppercase tracking-widest mb-1.5">
+          Starting XI
+        </p>
+        <div>
+          {starting.length === 0 ? (
+            <p className="text-[11px] text-muted-foreground italic">No lineup set</p>
+          ) : (
+            starting.map((player, idx) => {
+              const slotRole = formationSlots[idx]?.role;
+              return isHome ? (
+                <HomePlayerRow key={player.id} player={player} slotRole={slotRole} />
+              ) : (
+                <AwayPlayerRow key={player.id} player={player} slotRole={slotRole} />
+              );
+            })
+          )}
+        </div>
+
+        {benchCount > 0 && (
+          <p className={`text-[10px] text-muted-foreground mt-2 m-0 ${isHome ? "" : "text-right"}`}>
+            + {benchCount} Substitute{benchCount !== 1 ? "s" : ""}
+          </p>
+        )}
+      </div>
+
+      {/* Tactics */}
+      <TacticsRow tactics={tactics} side={side} />
+    </div>
+  );
+}
+
+// ── Main Screen ───────────────────────────────────────────────────────────────
+
+interface MatchSetupData {
+  mySquad: Squad;
+  opponentSquad: Squad | null;
+  myFormation: { id: string; attacking: FormationSlotDef[] };
+  oppFormation: { id: string; attacking: FormationSlotDef[] };
+  myLineup: string[];
+}
+
+interface SaveData {
+  currentDate?: string;
+  season?: { calendar: Fixture[] };
+}
+
+export function MatchPreviewScreen() {
+  const [session, setSession] = useState<GameSession | null>(null);
+  const [matchSetup, setMatchSetup] = useState<MatchSetupData | null>(null);
+  const [fixture, setFixture] = useState<Fixture | null>(null);
+  const [mySquadId, setMySquadId] = useState<string>("");
+  const [opponentSquad, setOpponentSquad] = useState<Squad | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [noMatchDay, setNoMatchDay] = useState(false);
+  const [commencing, setCommencing] = useState(false);
+
+  useEffect(() => {
+    const s = loadSession();
+    if (!s) { window.location.href = "/new-game"; return; }
+    setSession(s);
+
+    const squadId = `${s.leagueSlug}_${s.clubSlug}`;
+    setMySquadId(squadId);
+
+    Promise.all([
+      fetch("/api/match-setup").then((r) => r.json() as Promise<MatchSetupData>),
+      fetch(`/api/saves/${s.saveId}`).then((r) => r.json() as Promise<SaveData>),
+    ])
+      .then(([setup, saveData]) => {
+        setMatchSetup(setup);
+
+        const calendar = saveData.season?.calendar ?? [];
+        const currentDate = saveData.currentDate ?? s.currentDate ?? "";
+        const todayFixture = calendar.find(
+          (f) =>
+            f.date === currentDate &&
+            (f.home === squadId || f.away === squadId) &&
+            !f.played,
+        ) ?? null;
+
+        if (!todayFixture) {
+          // Not a match day — redirect back to dashboard
+          setNoMatchDay(true);
+          setTimeout(() => { window.location.href = "/dashboard"; }, 1500);
+          return;
+        }
+
+        setFixture(todayFixture);
+
+        const isHome = todayFixture.home === squadId;
+        const oppId = isHome ? todayFixture.away : todayFixture.home;
+        const oppSlug = oppId.startsWith(s.leagueSlug + "_")
+          ? oppId.slice(s.leagueSlug.length + 1)
+          : oppId;
+
+        fetch(`/api/saves/${s.saveId}/squad/${s.leagueSlug}/${oppSlug}`)
+          .then((r) => r.json() as Promise<Squad>)
+          .then(setOpponentSquad)
+          .catch(() => setOpponentSquad(setup.opponentSquad));
+      })
+      .finally(() => setLoading(false));
+  }, []);
+
+  async function handleCommenceMatch() {
+    if (!session || commencing) return;
+    setCommencing(true);
+    try {
+      await fetch(`/api/advance-day/${session.saveId}`, { method: "POST" });
+    } catch {
+      // continue even on error — dashboard will handle it
+    }
+    window.location.href = "/dashboard";
+  }
+
+  // ── Loading / guard states ────────────────────────────────────────────────
+
+  if (loading || !session) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center">
+        <div className="text-center space-y-3">
+          <div className="w-8 h-8 border-2 border-primary border-t-transparent rounded-full animate-spin mx-auto" />
+          <p className="text-muted-foreground text-sm">Loading match preview…</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (noMatchDay) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center">
+        <div className="text-center space-y-3">
+          <p className="text-foreground font-bold text-lg">No match today</p>
+          <p className="text-muted-foreground text-sm">Redirecting to dashboard…</p>
+        </div>
+      </div>
+    );
+  }
+
+  // ── Derived data ──────────────────────────────────────────────────────────
+
+  const isHome = fixture ? fixture.home === mySquadId : true;
+  const opponentId = fixture ? (isHome ? fixture.away : fixture.home) : "";
+  const opponentName = opponentId
+    ? squadIdToName(opponentId, session.leagueSlug)
+    : (opponentSquad?.name ?? "Opponent");
+
+  const myFormationId = matchSetup?.myFormation?.id ?? session.formation;
+  const oppFormationId = matchSetup?.oppFormation?.id ?? "4-3-3";
+  const myFormationSlots = matchSetup?.myFormation?.attacking ?? [];
+  const oppFormationSlots = matchSetup?.oppFormation?.attacking ?? [];
+  const myLineup = matchSetup?.myLineup ?? [];
+
+  const myTactics: TacticsConfig = {
+    pressing_style: session.pressing_style,
+    defensive_line: session.defensive_line,
+    width: session.width,
+    build_up: session.build_up,
+    offside_trap: session.offside_trap,
+  };
+  const oppTactics: TacticsConfig = DEFAULT_TACTICS;
+
+  const currentDate = session.currentDate ?? "";
+  const { weather, referee, venue } = getMatchMeta(currentDate, session.clubName, isHome);
+  const competition = fixture ? formatCompetition(fixture.competition) : "Premier Division";
+  const matchday = fixture?.round ?? 1;
+
+  // Assign home/away
+  const homeSquadName    = isHome ? session.clubName       : opponentName;
+  const awaySquadName    = isHome ? opponentName           : session.clubName;
+  const homeSquad        = isHome ? matchSetup?.mySquad ?? null : opponentSquad;
+  const awaySquad        = isHome ? opponentSquad          : matchSetup?.mySquad ?? null;
+  const homeLineup       = isHome ? myLineup               : [];
+  const awayLineup       = isHome ? []                     : myLineup;
+  const homeFormationId  = isHome ? myFormationId          : oppFormationId;
+  const awayFormationId  = isHome ? oppFormationId         : myFormationId;
+  const homeSlots        = isHome ? myFormationSlots       : oppFormationSlots;
+  const awaySlots        = isHome ? oppFormationSlots      : myFormationSlots;
+  const homeTactics      = isHome ? myTactics              : oppTactics;
+  const awayTactics      = isHome ? oppTactics             : myTactics;
+
+  // ── Render ────────────────────────────────────────────────────────────────
+
+  return (
+    <div className="min-h-screen bg-background flex flex-col items-center px-6 py-8 gap-7 overflow-y-auto">
+
+      {/* Match title */}
+      <div className="text-center space-y-1 shrink-0">
+        <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-primary m-0">
+          Matchday {matchday} &bull; {competition}
+        </p>
+        <h1 className="text-4xl font-black font-display text-foreground uppercase tracking-wider m-0">
+          Match Preview
+        </h1>
+        <div className="w-16 h-0.5 bg-primary mx-auto rounded-full opacity-60" />
+      </div>
+
+      {/* Team cards */}
+      <div className="w-full max-w-5xl flex items-stretch gap-5">
+        <TeamCard
+          side="home"
+          squadName={homeSquadName}
+          squad={homeSquad}
+          lineup={homeLineup}
+          formation={homeFormationId}
+          formationSlots={homeSlots}
+          tactics={homeTactics}
+        />
+
+        {/* VS separator */}
+        <div className="flex flex-col items-center justify-center shrink-0 gap-3 py-4">
+          <div className="w-px flex-1 bg-border/30" />
+          <div className="w-11 h-11 rounded-full border border-border/50 bg-card/40 flex items-center justify-center">
+            <span className="text-xs font-black text-muted-foreground/50 uppercase tracking-wider">
+              vs
+            </span>
+          </div>
+          <div className="w-px flex-1 bg-border/30" />
+        </div>
+
+        <TeamCard
+          side="away"
+          squadName={awaySquadName}
+          squad={awaySquad}
+          lineup={awayLineup}
+          formation={awayFormationId}
+          formationSlots={awaySlots}
+          tactics={awayTactics}
+        />
+      </div>
+
+      {/* Match info */}
+      <div className="w-full max-w-5xl shrink-0">
+        <div className="card-arcade rounded-xl px-6 py-4">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-6">
+            <InfoCell icon={MapPin} label="Venue" value={venue} />
+            <InfoCell icon={Cloud} label="Weather" value={`${weather.icon} ${weather.label}`} />
+            <InfoCell icon={Clock} label="Kickoff" value="20:00 GMT" />
+            <InfoCell icon={User} label="Officials" value={referee} />
+          </div>
+        </div>
+      </div>
+
+      {/* Action buttons */}
+      <div className="flex items-center gap-4 shrink-0 pb-2">
+        <a
+          href="/formation"
+          className="flex items-center gap-2 px-6 py-3 rounded-xl border border-border bg-card/60 text-foreground font-bold text-sm uppercase tracking-wider hover:bg-card hover:border-border/80 transition-all no-underline"
+        >
+          <Settings className="w-4 h-4" />
+          Edit Tactics
+        </a>
+
+        <button
+          type="button"
+          onClick={handleCommenceMatch}
+          disabled={commencing}
+          className="flex items-center gap-2 px-8 py-3 rounded-xl bg-primary text-primary-foreground font-bold text-sm uppercase tracking-wider glow-primary hover:scale-[1.02] active:scale-[0.98] transition-all cursor-pointer border-0 disabled:opacity-60 disabled:cursor-not-allowed disabled:scale-100"
+        >
+          {commencing ? "Simulating…" : "Commence Match"}
+          {!commencing && <ChevronRight className="w-4 h-4" />}
+        </button>
+
+        <a
+          href="/scout"
+          className="flex items-center gap-2 px-6 py-3 rounded-xl border border-border bg-card/60 text-foreground font-bold text-sm uppercase tracking-wider hover:bg-card hover:border-border/80 transition-all no-underline"
+        >
+          <Search className="w-4 h-4" />
+          Scout Report
+        </a>
+      </div>
+    </div>
+  );
+}
+
+function InfoCell({
+  icon: Icon,
+  label,
+  value,
+}: {
+  icon: typeof MapPin;
+  label: string;
+  value: string;
+}) {
+  return (
+    <div className="space-y-1">
+      <div className="flex items-center gap-1.5 text-muted-foreground">
+        <Icon className="w-3.5 h-3.5" />
+        <span className="text-[10px] font-bold uppercase tracking-widest">{label}</span>
+      </div>
+      <p className="text-sm font-semibold text-foreground m-0">{value}</p>
+    </div>
+  );
+}

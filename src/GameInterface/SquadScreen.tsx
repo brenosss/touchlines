@@ -1,0 +1,157 @@
+import { useState, useEffect } from "react";
+import { ArrowLeft } from "lucide-react";
+import type { RosterPlayer, Squad } from "@/Data/playerTypes";
+import { loadSession } from "@/GameInterface/gameSession";
+import { getPositionColor, getPositionGroup, getMainRole, MAIN_ROLE_ABBR, POSITION_GROUP_ORDER } from "@/GameInterface/positionHelpers";
+
+function groupByPosition(players: RosterPlayer[]): Map<string, RosterPlayer[]> {
+  const map = new Map<string, RosterPlayer[]>();
+  for (const p of players) {
+    const group = getPositionGroup(p.positions[0] ?? "");
+    const list = map.get(group) ?? [];
+    list.push(p);
+    map.set(group, list);
+  }
+  const ordered = new Map<string, RosterPlayer[]>();
+  for (const g of POSITION_GROUP_ORDER) {
+    const list = map.get(g);
+    if (list) ordered.set(g, list);
+  }
+  return ordered;
+}
+
+function avgStat(player: RosterPlayer): number {
+  const vals = Object.values(player.stats);
+  return Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 10) / 10;
+}
+
+function getAvgColor(avg: number): string {
+  if (avg >= 8) return "bg-primary/20 text-primary border-primary/50";
+  if (avg >= 7) return "bg-blue-500/20 text-blue-400 border-blue-500/50";
+  if (avg >= 6) return "bg-muted text-foreground border-border";
+  if (avg >= 5) return "bg-chart-4/20 text-chart-4 border-chart-4/50";
+  return "bg-destructive/20 text-destructive border-destructive/50";
+}
+
+export function SquadScreen({ league, club }: { league: string; club: string }) {
+  const [squad, setSquad] = useState<Squad | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
+
+  useEffect(() => {
+    setLoading(true);
+    setError(false);
+    const session = loadSession();
+    if (!session) {
+      window.location.href = "/new-game";
+      return;
+    }
+    fetch(`/api/saves/${session.saveId}/squad/${league}/${club}`)
+      .then((r) => {
+        if (!r.ok) throw new Error("not found");
+        return r.json();
+      })
+      .then((data: Squad) => {
+        setSquad(data);
+        setLoading(false);
+      })
+      .catch(() => {
+        setError(true);
+        setLoading(false);
+      });
+  }, [league, club]);
+
+  if (loading) {
+    return <p className="text-muted-foreground text-sm p-6">Loading squad...</p>;
+  }
+
+  if (error || !squad) {
+    return (
+      <div className="p-6 space-y-4">
+        <a
+          href={`/leagues/${league}`}
+          className="flex items-center gap-2 px-3 py-2 rounded-lg text-muted-foreground hover:text-primary hover:bg-primary/10 transition-all font-semibold no-underline w-fit"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          <span className="text-sm uppercase tracking-wider">Back</span>
+        </a>
+        <p className="text-muted-foreground text-sm">Squad not found.</p>
+      </div>
+    );
+  }
+
+  const byPosition = groupByPosition(squad.players);
+
+  return (
+    <div className="p-4 overflow-auto">
+      <div className="max-w-4xl mx-auto space-y-6">
+
+        {/* Header */}
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-4">
+            <a
+              href={`/leagues/${league}`}
+              className="flex items-center gap-2 px-3 py-2 rounded-lg text-muted-foreground hover:text-primary hover:bg-primary/10 transition-all font-semibold no-underline"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span className="text-sm uppercase tracking-wider">Back</span>
+            </a>
+            <div className="flex items-center gap-3">
+              <span
+                className="inline-block w-10 h-10 rounded-full border-2 border-border shrink-0"
+                style={{ background: `linear-gradient(135deg, ${squad.colors[0]} 50%, ${squad.colors[1]} 50%)` }}
+              />
+              <h1 className="text-2xl font-black font-display text-foreground uppercase tracking-wider">
+                {squad.name}
+              </h1>
+            </div>
+          </div>
+          <div className="text-sm text-muted-foreground font-semibold">
+            {squad.players.length} players
+          </div>
+        </div>
+
+        {/* Players by group */}
+        <div className="space-y-4">
+          {Array.from(byPosition.entries()).map(([group, players]) => (
+            <div key={group} className="card-arcade rounded-xl overflow-hidden">
+              <div className="px-4 py-2.5 bg-muted/30 border-b border-border">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                  {group}
+                </span>
+              </div>
+              <div className="divide-y divide-border/40">
+                {players.map((player) => {
+                  const avg = avgStat(player);
+                  return (
+                    <div
+                      key={player.id}
+                      className="flex items-center px-4 py-2.5 hover:bg-muted/20 transition-colors text-sm"
+                    >
+                      <div className={`w-12 text-[11px] font-black ${getPositionColor(player.positions[0] ?? "")}`}>
+                        {MAIN_ROLE_ABBR[getMainRole(player.positions[0] ?? "")]}
+                      </div>
+                      <div className="flex-1 font-semibold text-foreground truncate">
+                        {player.name}
+                      </div>
+                      <div className="w-8 text-center text-muted-foreground text-xs font-medium">
+                        {player.age}
+                      </div>
+                      <div className="w-28 text-xs text-muted-foreground truncate text-right pr-4">
+                        {player.profile.archetype}
+                      </div>
+                      <div className={`inline-flex items-center justify-center px-2 py-0.5 rounded-md text-[11px] font-black border ${getAvgColor(avg)}`}>
+                        {avg.toFixed(1)}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+
+      </div>
+    </div>
+  );
+}
