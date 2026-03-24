@@ -21,7 +21,7 @@ import { roleEngine } from '@/GameEngine/Domain/roleEngineData';
 import { CARRY_CONFIG } from '@/GameEngine/Configs/CarryConfig';
 import { getDefenseConfig } from '@/GameEngine/Configs/DefenseConfig';
 import { getTeamCarryConfig } from '@/GameEngine/Configs/AttackConfig';
-import { TACKLE_RANGE } from '@/GameEngine/Infrastructure/ActionOutcomes';
+import { TACKLE_RANGE, DRIBBLE_ATTEMPT_RANGE, DRIBBLE_MIN_BIAS } from '@/GameEngine/Infrastructure/ActionOutcomes';
 
 const PITCH_LENGTH = 115;
 const GOAL_Y_MIN   = 33;  // top post
@@ -31,6 +31,7 @@ export type PlayerDecision =
   | { type: 'carry'; dx: number; dy: number }          // withBall  → advancing with the ball
   | { type: 'shoot' }                                   // withBall  → will shoot
   | { type: 'pass' }                                    // withBall  → will pass to a teammate
+  | { type: 'dribble'; targetId: number }               // withBall  → attempt to beat a close defender 1v1
   | { type: 'tackle'; targetId: number }                // withoutBall → close enough to attempt a tackle
   | { type: 'press';  targetId: number }                // withoutBall → sprinting toward the ball holder
   | { type: 'support_run';  dx: number; dy: number }   // offBall   → move into receiving position
@@ -300,7 +301,7 @@ export function decide(
 
     const opponents = allPlayers.filter(p => p.team !== player.team);
 
-    // 2. Clear run on goal — only GK ahead, pressure from behind → always carry
+    // 2. Clear run on goal — only GK ahead → always carry forward
     if (isClearRunOnGoal(player, opponents)) {
       const goalX       = player.attackDir === 1 ? PITCH_LENGTH : 0;
       const goalTargetY = Math.max(GOAL_Y_MIN, Math.min(GOAL_Y_MAX, player.y));
@@ -312,13 +313,28 @@ export function decide(
       }
     }
 
-    // 3. Carry if a forward lane scores above the threshold
+    // 3. Dribble — defender is close; attempt 1v1 before evaluating carry lanes.
+    //    Dribbling stat does NOT affect the attempt decision, only resolution.
+    const carryBias = roleEngine(player.role).carryBias;
+    if (carryBias >= DRIBBLE_MIN_BIAS) {
+      let closestDist = Infinity;
+      let closestId   = -1;
+      for (const opp of opponents) {
+        const d = Math.sqrt((opp.x - player.x) ** 2 + (opp.y - player.y) ** 2);
+        if (d < closestDist) { closestDist = d; closestId = opp.id; }
+      }
+      if (closestDist <= DRIBBLE_ATTEMPT_RANGE) {
+        return { type: 'dribble', targetId: closestId };
+      }
+    }
+
+    // 4. Carry if a forward lane scores above the threshold (no defender in range)
     const lane = getBestCarryLane(player, opponents);
     if (lane) {
       return { type: 'carry', dx: lane.dx, dy: lane.dy };
     }
 
-    // 4. Pass — no lane qualifies
+    // 5. Pass — no lane qualifies and no dribble opportunity
     return { type: 'pass' };
   }
 

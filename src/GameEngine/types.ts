@@ -52,6 +52,8 @@ export interface WithBallStats {
   vision: number;
   /** 0..1 normalised first touch — ball control quality when receiving. */
   firstTouch: number;
+  /** 0..1 normalised dribbling — used in 1v1 dribble resolution. */
+  dribbling: number;
 }
 
 /** Carry lane score breakdown — returned by evaluateCarryLane for debugging / tuning. */

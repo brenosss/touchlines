@@ -13,6 +13,7 @@ const CATEGORY_CLASS: Record<DebugEntry["category"], string> = {
   shot:         "text-red-400",
   possession:   "text-emerald-400",
   offside:      "text-purple-400",
+  dribble:      "text-fuchsia-400",
 };
 
 interface Props {

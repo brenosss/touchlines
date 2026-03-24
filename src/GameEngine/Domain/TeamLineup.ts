@@ -43,9 +43,10 @@ export function teamLineup(raw: RawAttrs, role: PlayerRole): PlayerStats {
       acceleration: raw.acceleration / 10,  // 0..1 normalised
 
       // ── Passing ──────────────────────────────────────────────────────
-      passingSkill: raw.passing   / 10,  // 0..1 — execution quality
+      passingSkill: raw.passing    / 10,  // 0..1 — execution quality
       vision:       raw.vision    / 10,  // 0..1 — spot best options
       firstTouch:   raw.firstTouch / 10, // 0..1 — receiver ball control
+      dribbling:    raw.dribbling  / 10, // 0..1 — 1v1 dribble resolution
     },
     withoutBall: {
       // ── Pressing ────────────────────────────────────────────────────

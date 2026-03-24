@@ -18,7 +18,8 @@ export type DebugCategory =
   | 'pass'          // pass start and completion
   | 'shot'          // shot attempts and outcomes (goal / save / miss)
   | 'possession'    // ball ownership changes
-  | 'offside';      // offside violations
+  | 'offside'       // offside violations
+  | 'dribble';      // dribble attempt outcomes
 
 export interface DebugEntry {
   id:        number;

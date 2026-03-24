@@ -11,11 +11,12 @@ import type { RosterPlayer } from '@/types/playerTypes';
 import {
   PITCH_LENGTH, PITCH_WIDTH, GOAL_Y_MIN, GOAL_Y_MAX,
   SHOT_SPEED, TACKLE_COOLDOWN, TACKLE_RANGE,
-  TACKLE_RECOVERY_WINNER_DURATION, TACKLE_RECOVERY_LOSER_DURATION,
-  TACKLE_RECOVERY_FAILED_DURATION, TACKLE_RECOVERY_SPEED_FACTOR,
+  DUEL_RECOVERY_SPEED_FACTOR,
+  DUEL_TACKLE_WIN_RECOVERY, DUEL_TACKLE_LOSS_RECOVERY, DUEL_TACKLE_FAILED_RECOVERY,
+  DUEL_DRIBBLE_LOSS_RECOVERY,
   CARRY_ACCEL_SPEED_BOOST,
   MAX_INTERCEPTION_CORRIDOR, playerInterceptionCorridor,
-  computeShotAim, computeXG, resolveShot, resolveTackle, resolveInterception,
+  computeShotAim, computeXG, resolveShot, resolveTackle, resolveInterception, resolveDribble,
 } from '@/GameEngine/Infrastructure/ActionOutcomes';
 import { getInterceptionPerpDist } from './PositionalAwareness';
 import { getDefenseConfig } from '@/GameEngine/Configs/DefenseConfig';
@@ -495,7 +496,7 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
           const dy = gkTarget.y - player.y;
           const dist = Math.sqrt(dx * dx + dy * dy);
           if (dist < 0.01) return { ...player, targetPosition: gkTarget };
-          const recoveryMult = player.recoveryTime > 0 ? TACKLE_RECOVERY_SPEED_FACTOR : 1;
+          const recoveryMult = player.recoveryTime > 0 ? DUEL_RECOVERY_SPEED_FACTOR : 1;
           const step = Math.min(player.stats.withoutBall.pressSpeed * recoveryMult * dt, dist);
           return {
             ...player,
@@ -524,7 +525,7 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
             const dy   = cy - player.y;
             const dist = Math.sqrt(dx * dx + dy * dy);
             if (dist < 0.01) return { ...player, targetPosition: { x: cx, y: cy } };
-            const recoveryMult = player.recoveryTime > 0 ? TACKLE_RECOVERY_SPEED_FACTOR : 1;
+            const recoveryMult = player.recoveryTime > 0 ? DUEL_RECOVERY_SPEED_FACTOR : 1;
             const step = Math.min(player.stats.withoutBall.pressSpeed * recoveryMult * dt, dist);
             return {
               ...player,
@@ -585,7 +586,7 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
       const accelBurst   = isPressing
         ? player.stats.withoutBall.acceleration * getDefenseConfig(player.team).PRESS_ACCEL_SPEED_BOOST
         : 0;
-      const recoveryMult = player.recoveryTime > 0 ? TACKLE_RECOVERY_SPEED_FACTOR : 1;
+      const recoveryMult = player.recoveryTime > 0 ? DUEL_RECOVERY_SPEED_FACTOR : 1;
       const step = Math.min((baseSpeed + accelBurst) * recoveryMult * dt, dist);
       return {
         ...player,
@@ -607,7 +608,8 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
       const shooter     = s.players.find(p => p.id === shooterId)!;
       const defendingGK = s.players.find(p => p.team !== shooter.team && p.role === 'GK') ?? null;
 
-      const { isGoal, inPosts } = resolveShot(shooter, defendingGK, s.shot);
+      const { isGoal, inPosts, goalChance } = resolveShot(shooter, defendingGK, s.shot);
+      gameBus.emit('shotResolved', { player: shooter.id, xg: s.shot.xg, goalChance, isGoal, inPosts });
 
       if (inPosts && isGoal) {
         const newScore = { ...s.score, [shooter.team]: s.score[shooter.team] + 1 };
@@ -665,25 +667,23 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
       if (tackler !== null) {
         s = { ...s, tackleCooldown: TACKLE_COOLDOWN };
         const { success, chance } = resolveTackle(tackler, updatedHolder);
-        gameBus.emit('tackle', { player: tackler.id, targetId: updatedHolder.id, success });
+        gameBus.emit('tackle', { player: tackler.id, targetId: updatedHolder.id, success, chance });
         if (success) {
-          // Both players enter recovery: winner regains composure, loser stumbles
           s = {
             ...s,
             ballHolderId: tackler.id,
             players: s.players.map(p => {
-              if (p.id === tackler!.id)      return { ...p, recoveryTime: TACKLE_RECOVERY_WINNER_DURATION };
-              if (p.id === updatedHolder.id) return { ...p, recoveryTime: TACKLE_RECOVERY_LOSER_DURATION };
+              if (p.id === tackler!.id)      return { ...p, recoveryTime: DUEL_TACKLE_WIN_RECOVERY };
+              if (p.id === updatedHolder.id) return { ...p, recoveryTime: DUEL_TACKLE_LOSS_RECOVERY };
               return p;
             }),
           };
           return { state: s, passCompleted: false, tackled: true, goalScored: null };
         } else {
-          // Failed tackle — tackler lunged and missed, briefly off balance
           s = {
             ...s,
             players: s.players.map(p =>
-              p.id === tackler!.id ? { ...p, recoveryTime: TACKLE_RECOVERY_FAILED_DURATION } : p,
+              p.id === tackler!.id ? { ...p, recoveryTime: DUEL_TACKLE_FAILED_RECOVERY } : p,
             ),
           };
         }
@@ -714,7 +714,7 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
         (decisions[p.id]?.type === 'press' || decisions[p.id]?.type === 'tackle'),
       );
       const accelBurst   = isUnderPressure ? wb.acceleration * CARRY_ACCEL_SPEED_BOOST : 0;
-      const recoveryMult = carrier.recoveryTime > 0 ? TACKLE_RECOVERY_SPEED_FACTOR : 1;
+      const recoveryMult = carrier.recoveryTime > 0 ? DUEL_RECOVERY_SPEED_FACTOR : 1;
       const step = (wb.carrySpeed + accelBurst) * recoveryMult * dt;
       const newX = Math.max(carrier.bounds.minX, Math.min(carrier.bounds.maxX, carrier.x + holderDecision.dx * step));
       const newY = Math.max(carrier.bounds.minY, Math.min(carrier.bounds.maxY, carrier.y + holderDecision.dy * step));
@@ -727,6 +727,36 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
       const updatedCarrier = { ...carrier, x: newX, y: newY, targetPosition: { x: newX, y: newY } };
       s = { ...s, players: s.players.map(p => p.id === updatedCarrier.id ? updatedCarrier : p) };
       return { state: s, passCompleted: false, tackled: false, goalScored: null };
+    }
+
+    // ── Dribble ───────────────────────────────────────────────────────────────
+    if (holderDecision?.type === 'dribble') {
+      const attacker = s.players.find(p => p.id === s.ballHolderId)!;
+      const defender = s.players.find(p => p.id === holderDecision.targetId) ?? null;
+
+      if (defender) {
+        const { attackerWins, winProb } = resolveDribble(attacker, defender);
+        gameBus.emit('dribble', { player: attacker.id, targetId: defender.id, success: attackerWins, chance: winProb });
+        if (attackerWins) {
+          // Attacker beats the defender — defender is briefly frozen
+          s = {
+            ...s,
+            players: s.players.map(p =>
+              p.id === defender.id ? { ...p, recoveryTime: DUEL_DRIBBLE_LOSS_RECOVERY } : p,
+            ),
+          };
+        } else {
+          // Defender wins — attacker stumbles and loses possession
+          s = {
+            ...s,
+            ballHolderId: defender.id,
+            players: s.players.map(p =>
+              p.id === attacker.id ? { ...p, recoveryTime: DUEL_DRIBBLE_LOSS_RECOVERY } : p,
+            ),
+          };
+          return { state: s, passCompleted: false, tackled: true, goalScored: null };
+        }
+      }
     }
 
     return { state: startPass(s), passCompleted: false, tackled: false, goalScored: null };
@@ -760,7 +790,7 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
 
       s = { ...s, tackleCooldown: TACKLE_COOLDOWN };
       const { success, chance } = resolveInterception(player, perpDist, corridor);
-      gameBus.emit('interception', { player: player.id, success });
+      gameBus.emit('interception', { player: player.id, success, chance });
       if (success) {
         gameBus.emit('passFailed', { player: activePass.fromId, toId: activePass.toId });
         return {

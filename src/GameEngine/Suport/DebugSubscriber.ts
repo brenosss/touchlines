@@ -18,6 +18,9 @@ import type { GameState } from '@/GameEngine/types';
 
 const PITCH_LENGTH = 115;
 
+/** Format a 0..1 probability as a percentage string, e.g. 0.347 → "35%" */
+function pct(v: number): string { return `${Math.round(v * 100)}%`; }
+
 let lastState: GameState | null = null;
 
 /** Resolve a player by ID from the last known state. */
@@ -64,7 +67,16 @@ gameBus.on('shot', e => {
     ? (shooter.team === 'A' ? PITCH_LENGTH - shooter.x : shooter.x).toFixed(1)
     : '?';
   debugLog('shot',
-    `${shooter?.name ?? e.player} shoots (dist ${dist} yds)`,
+    `${shooter?.name ?? e.player} shoots (dist ${dist} yds, xG ${pct(e.xg)})`,
+    { playerId: e.player },
+  );
+});
+
+gameBus.on('shotResolved', e => {
+  const shooter = p(e.player);
+  const outcome = !e.inPosts ? 'off target' : e.isGoal ? 'GOAL' : 'saved';
+  debugLog('shot',
+    `${shooter?.name ?? e.player} → ${outcome} (xG ${pct(e.xg)} × effects = ${pct(e.goalChance)})`,
     { playerId: e.player },
   );
 });
@@ -83,7 +95,7 @@ gameBus.on('tackle', e => {
   const tackler = p(e.player);
   const target  = p(e.targetId);
   debugLog('tackle',
-    `${tackler?.name ?? e.player} ${e.success ? 'wins' : 'loses'} tackle vs ${target?.name ?? e.targetId}`,
+    `${tackler?.name ?? e.player} ${e.success ? 'wins' : 'loses'} tackle vs ${target?.name ?? e.targetId} (${pct(e.chance)})`,
     { playerId: e.player, data: { success: e.success } },
   );
   if (e.success) {
@@ -97,13 +109,30 @@ gameBus.on('tackle', e => {
 gameBus.on('interception', e => {
   const interceptor = p(e.player);
   debugLog('interception',
-    `${interceptor?.name ?? e.player} ${e.success ? 'intercepts' : 'fails to intercept'}`,
+    `${interceptor?.name ?? e.player} ${e.success ? 'intercepts' : 'fails to intercept'} (${pct(e.chance)})`,
     { playerId: e.player, data: { success: e.success } },
   );
   if (e.success) {
     debugLog('possession',
       `${interceptor?.name ?? e.player} (${interceptor?.team ?? '?'}) takes possession via interception`,
       { playerId: e.player },
+    );
+  }
+});
+
+// ── Dribble events ────────────────────────────────────────────────────────────
+
+gameBus.on('dribble', e => {
+  const attacker = p(e.player);
+  const defender = p(e.targetId);
+  debugLog('dribble',
+    `${attacker?.name ?? e.player} ${e.success ? 'dribbles' : 'fails to dribble'} ${defender?.name ?? e.targetId} (${pct(e.chance)})`,
+    { playerId: e.player, data: { success: e.success } },
+  );
+  if (!e.success) {
+    debugLog('possession',
+      `${defender?.name ?? e.targetId} (${defender?.team ?? '?'}) takes possession via dribble win`,
+      { playerId: e.targetId },
     );
   }
 });

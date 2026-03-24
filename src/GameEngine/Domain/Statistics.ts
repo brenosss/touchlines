@@ -26,6 +26,8 @@ export interface PlayerStats {
   tackles:         number;
   /** Accumulated expected goals from all shots taken. */
   xg:              number;
+  dribblesWon:     number;
+  dribblesLost:    number;
 }
 
 export interface TeamStats {
@@ -37,6 +39,8 @@ export interface TeamStats {
   interceptions:   number;
   tackles:         number;
   xg:              number;
+  dribblesWon:     number;
+  dribblesLost:    number;
 }
 
 function emptyStats(): PlayerStats {
@@ -49,6 +53,8 @@ function emptyStats(): PlayerStats {
     interceptions:   0,
     tackles:         0,
     xg:              0,
+    dribblesWon:     0,
+    dribblesLost:    0,
   };
 }
 
@@ -79,6 +85,11 @@ gameBus.on('goalScored',    e => { get(e.scorerId).goals++;         notify(); })
 
 gameBus.on('tackle',       e => { if (e.success) { get(e.player).tackles++;       notify(); } });
 gameBus.on('interception', e => { if (e.success) { get(e.player).interceptions++; notify(); } });
+gameBus.on('dribble',      e => {
+  if (e.success) { get(e.player).dribblesWon++;          }
+  else           { get(e.player).dribblesLost++;         }
+  notify();
+});
 
 // ── Public API ────────────────────────────────────────────────────────────────
 
@@ -105,6 +116,7 @@ export function getTeamStats(team: TeamId): TeamStats {
   const result: TeamStats = {
     passesAttempted: 0, passesCompleted: 0, passesFailed: 0,
     shots: 0, goals: 0, interceptions: 0, tackles: 0, xg: 0,
+    dribblesWon: 0, dribblesLost: 0,
   };
   for (const [id, stats] of store) {
     if (playerTeam.get(id) !== team) continue;
@@ -116,6 +128,8 @@ export function getTeamStats(team: TeamId): TeamStats {
     result.interceptions   += stats.interceptions;
     result.tackles         += stats.tackles;
     result.xg              += stats.xg;
+    result.dribblesWon     += stats.dribblesWon;
+    result.dribblesLost    += stats.dribblesLost;
   }
   return result;
 }

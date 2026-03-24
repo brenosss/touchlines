@@ -10,6 +10,7 @@ const DECISION_BADGE: Record<PlayerDecision["type"], { label: string; className:
   carry:        { label: "CARRY",   className: "text-emerald-400 border-emerald-400" },
   shoot:        { label: "SHOOT",   className: "text-red-400 border-red-400" },
   pass:         { label: "PASS",    className: "text-blue-400 border-blue-400" },
+  dribble:      { label: "DRIBBLE", className: "text-fuchsia-400 border-fuchsia-400" },
   tackle:       { label: "TACKLE",  className: "text-orange-400 border-orange-400" },
   press:        { label: "PRESS",   className: "text-yellow-400 border-yellow-400" },
   support_run:  { label: "RUN",     className: "text-purple-400 border-purple-400" },

@@ -6,6 +6,8 @@ export interface GameEvents {
   stateChanged: GameState;
   /** Emitted the moment a goal is scored. */
   goalScored: { team: TeamId; score: { A: number; B: number }; scorerId: number };
+  /** Emitted when a shot resolves (goal or save/miss), with full probability breakdown. */
+  shotResolved: { player: number; xg: number; goalChance: number; isGoal: boolean; inPosts: boolean };
 
   // ── Pass events ──────────────────────────────────────────────────────────
   /** Emitted when the holder starts a pass. */
@@ -21,9 +23,11 @@ export interface GameEvents {
 
   // ── Defensive events ─────────────────────────────────────────────────────
   /** Emitted on every tackle attempt (success or failure). */
-  tackle: { player: number; targetId: number; success: boolean };
+  tackle: { player: number; targetId: number; success: boolean; chance: number };
   /** Emitted on every interception attempt (success or failure). */
-  interception: { player: number; success: boolean };
+  interception: { player: number; success: boolean; chance: number };
+  /** Emitted on every dribble attempt (success = attacker beats defender). */
+  dribble: { player: number; targetId: number; success: boolean; chance: number };
 
   // ── Rating events ─────────────────────────────────────────────────────────
   /** Emitted after any rating change. Payload is a full snapshot of all ratings. */

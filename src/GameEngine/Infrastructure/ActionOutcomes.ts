@@ -49,12 +49,27 @@ export function playerInterceptionCorridor(player: GamePlayer): number {
   return BASE_INTERCEPTION_CORRIDOR + speed * SPEED_CORRIDOR_FACTOR + acceleration * ACCEL_CORRIDOR_FACTOR;
 }
 
-/** Post-tackle recovery debuff — duration in seconds for each party. */
-export const TACKLE_RECOVERY_WINNER_DURATION = 0.3;  // tackler wins — regain composure
-export const TACKLE_RECOVERY_LOSER_DURATION  = 1.5;  // tackled player stumbles
-export const TACKLE_RECOVERY_FAILED_DURATION = 1;  // failed lunge — off balance
-/** Speed multiplier applied while a player is in recovery. */
-export const TACKLE_RECOVERY_SPEED_FACTOR    = 0.35;
+// ── Duel recovery (shared by tackle and dribble outcomes) ────────────────────
+/** Speed multiplier applied while a player is in recovery from any duel. */
+export const DUEL_RECOVERY_SPEED_FACTOR  = 0.35;
+
+// Tackle outcomes
+export const DUEL_TACKLE_WIN_RECOVERY    = 0.3;   // tackler regains composure
+export const DUEL_TACKLE_LOSS_RECOVERY   = 1.5;   // dispossessed player stumbles
+export const DUEL_TACKLE_FAILED_RECOVERY = 1.0;   // missed lunge — off balance
+
+// Dribble outcomes
+export const DUEL_DRIBBLE_LOSS_RECOVERY  = 1;   // loser of 1v1 dribble duel is briefly frozen
+
+// Backwards-compat aliases used in gameState.ts (remove once references are updated)
+/** @deprecated Use DUEL_TACKLE_WIN_RECOVERY */
+export const TACKLE_RECOVERY_WINNER_DURATION = DUEL_TACKLE_WIN_RECOVERY;
+/** @deprecated Use DUEL_TACKLE_LOSS_RECOVERY */
+export const TACKLE_RECOVERY_LOSER_DURATION  = DUEL_TACKLE_LOSS_RECOVERY;
+/** @deprecated Use DUEL_TACKLE_FAILED_RECOVERY */
+export const TACKLE_RECOVERY_FAILED_DURATION = DUEL_TACKLE_FAILED_RECOVERY;
+/** @deprecated Use DUEL_RECOVERY_SPEED_FACTOR */
+export const TACKLE_RECOVERY_SPEED_FACTOR    = DUEL_RECOVERY_SPEED_FACTOR;
 
 // ── Shot aim ─────────────────────────────────────────────────────────────────
 
@@ -162,6 +177,32 @@ export interface TackleResult {
   chance: number;
 }
 
+// ── Dribble ───────────────────────────────────────────────────────────────────
+
+/** Max yards between attacker and defender for a dribble attempt to trigger. */
+export const DRIBBLE_ATTEMPT_RANGE = 4.0;
+/** Minimum carryBias (from roleEngine) needed for a player to attempt dribbling. */
+export const DRIBBLE_MIN_BIAS = 0.25;
+
+export interface DribbleResult {
+  attackerWins: boolean;
+  winProb: number;
+}
+
+/**
+ * Resolve a 1v1 dribble contest.
+ * Attacker has a slight initiative advantage (defender tackling scaled by 0.85).
+ * Dribbling stat affects resolution, NOT the decision to attempt.
+ */
+export function resolveDribble(attacker: GamePlayer, defender: GamePlayer): DribbleResult {
+  const attackerScore = attacker.stats.withBall.dribbling;
+  const defenderScore = defender.stats.withoutBall.tackleChance * 0.85;
+  const winProb = attackerScore / (attackerScore + defenderScore + 0.001); // guard div/0
+  return { attackerWins: Math.random() < winProb, winProb };
+}
+
+// ── Tackle ───────────────────────────────────────────────────────────────────
+
 /**
  * Roll whether a tackle attempt succeeds based on the tackler's tackling stat,
  * modified by their positional angle relative to the holder's direction of travel.
@@ -177,7 +218,9 @@ export interface TackleResult {
 export function resolveTackle(tackler: GamePlayer, holder: GamePlayer): TackleResult {
   const base    = tackler.stats.withoutBall.tackleChance;
   const angleMod = tackleAngleModifier(tackler, holder);
-  const chance  = Math.max(0, Math.min(1, base + angleMod));
+  // Good dribblers are harder to tackle: dribbling 1.0 reduces tackle chance by 40%
+  const dribbleReduction = 1 - holder.stats.withBall.dribbling * 0.4;
+  const chance  = Math.max(0, Math.min(1, (base + angleMod) * dribbleReduction));
   const success = Math.random() < chance;
   return { success, chance };
 }
