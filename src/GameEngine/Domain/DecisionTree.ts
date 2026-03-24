@@ -38,6 +38,36 @@ export type PlayerDecision =
   | { type: 'create_space'; dx: number; dy: number }   // offBall   → move away from pressure
   | { type: 'idle' }                                    // withoutBall → out of range, no action
 
+// ── Decision short-term memory ────────────────────────────────────────────────
+
+/** Which high-level role a player is playing this tick. */
+export type DecisionPath = 'BALL_HOLDER' | 'TEAM_WITH_BALL' | 'TEAM_WITHOUT_BALL';
+
+/** Per-player memory: the path and decision made last tick, plus remaining commitment ticks. */
+export interface DecisionMemory {
+  path:        DecisionPath | null;
+  decision:    PlayerDecision | null;
+  commitTicks: number;
+}
+
+export const EMPTY_DECISION_MEMORY: DecisionMemory = { path: null, decision: null, commitTicks: 0 };
+
+/**
+ * How many additional ticks a decision is held after it is made.
+ * 0 = re-decide every tick. Higher values prevent flickering between decisions.
+ */
+export const COMMIT_TICKS: Record<PlayerDecision['type'], number> = {
+  shoot:        0,
+  carry:        5,
+  pass:         0,
+  dribble:      0,
+  tackle:       0,
+  press:        8,  // prevents presser from abandoning pursuit each tick
+  support_run:  5,
+  create_space: 5,
+  idle:         0,
+};
+
 // ── Carry lane scoring ────────────────────────────────────────────────────────
 
 /**
@@ -114,15 +144,9 @@ function getSpeedBonus(player: GamePlayer, progressScore: number): number {
   return player.stats.withBall.speed * progressScore * CARRY_CONFIG.SPEED_WEIGHT;
 }
 
-/** Acceleration bonus — short-burst ability helps when defenders are close. */
-function getAccelerationBonus(player: GamePlayer, opponents: GamePlayer[]): number {
-  let nearestDist = Infinity;
-  for (const opp of opponents) {
-    const d = Math.sqrt((opp.x - player.x) ** 2 + (opp.y - player.y) ** 2);
-    if (d < nearestDist) nearestDist = d;
-  }
-  const proximity = Math.max(0, 1 - nearestDist / CARRY_CONFIG.MEDIUM_PRESSURE_DISTANCE);
-  return player.stats.withBall.acceleration * proximity * CARRY_CONFIG.ACCELERATION_WEIGHT;
+/** Acceleration bonus — flat contribution from the player's burst ability, regardless of proximity. */
+function getAccelerationBonus(player: GamePlayer): number {
+  return player.stats.withBall.acceleration * CARRY_CONFIG.ACCELERATION_WEIGHT;
 }
 
 /** Vision bonus — better vision improves recognition of productive angles. */
@@ -181,7 +205,7 @@ export function evaluateCarryLane(
 
   const roleBias          = roleEngine(player.role).carryBias;
   const speedBonus        = getSpeedBonus(player, progressScore);
-  const accelerationBonus = getAccelerationBonus(player, opponents);
+  const accelerationBonus = getAccelerationBonus(player);
   const visionBonus       = getVisionBonus(player, progressScore, angleScore);
   const pressurePenalty   = getPressurePenalty(player, opponents);
 

@@ -1,5 +1,6 @@
 import type { GamePlayer, GameState, Formation, MovementBounds, PlayerRole, TeamId } from '@/GameEngine/types';
-import { decide } from './DecisionTree';
+import { decide, COMMIT_TICKS, EMPTY_DECISION_MEMORY } from './DecisionTree';
+import type { PlayerDecision, DecisionPath } from './DecisionTree';
 import { gameBus } from '@/GameEngine/Infrastructure/EventBus';
 import { roleEngine } from '@/GameEngine/Domain/roleEngineData';
 import { resolveBasePosition } from '@/GameEngine/FormationSlots';
@@ -130,6 +131,7 @@ function buildTeam(
       targetPosition:   startPos,
       bounds,
       recoveryTime:     0,
+      decisionMemory:   EMPTY_DECISION_MEMORY,
     };
   });
 }
@@ -447,10 +449,36 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
     holder.attackDir, s.players, attackingTeam, ballPos.x,
   );
 
-  // ── Compute all decisions once per tick ────────────────────────────────
-  const decisions: Record<number, import('./DecisionTree').PlayerDecision> = {};
+  // ── Compute decisions with short-term memory ───────────────────────────
+  // Each player has a DecisionPath (BALL_HOLDER | TEAM_WITH_BALL | TEAM_WITHOUT_BALL).
+  // When the path is unchanged and commitTicks > 0, the previous decision is reused.
+  // Path changes (e.g. possession switch) always force a fresh decision immediately.
+  const newDecisions: Record<number, PlayerDecision> = {};
+  const updatedMemory: Record<number, import('./DecisionTree').DecisionMemory> = {};
+
   for (const p of s.players) {
-    decisions[p.id] = decide(p, holder, p.id === s.ballHolderId, inFlight, s.players);
+    const isBallHolder = p.id === s.ballHolderId;
+    const currentPath: DecisionPath = isBallHolder
+      ? 'BALL_HOLDER'
+      : p.team === holder.team
+        ? 'TEAM_WITH_BALL'
+        : 'TEAM_WITHOUT_BALL';
+
+    const mem = p.decisionMemory;
+    const pathChanged = mem.path !== currentPath;
+
+    // Reuse committed decision if path is stable and ticks remain.
+    // Ball holder is always re-evaluated (carries, shoots, passes change quickly).
+    if (!isBallHolder && !pathChanged && mem.commitTicks > 0 && mem.decision !== null) {
+      newDecisions[p.id] = mem.decision;
+      updatedMemory[p.id] = { ...mem, commitTicks: mem.commitTicks - 1 };
+      continue;
+    }
+
+    // Fresh decision
+    const fresh = decide(p, holder, isBallHolder, inFlight, s.players);
+    newDecisions[p.id] = fresh;
+    updatedMemory[p.id] = { path: currentPath, decision: fresh, commitTicks: COMMIT_TICKS[fresh.type] };
   }
 
   // Inject off-ball runs for attacking teammates who would otherwise idle.
@@ -461,24 +489,39 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
   // - Shot in flight: skip entirely — no point repositioning during a shot.
   if (s.shot === null) {
     for (const p of s.players) {
-      if (decisions[p.id]?.type === 'idle'
+      if (newDecisions[p.id]?.type === 'idle'
           && p.team === holder.team
           && p.id !== s.ballHolderId
           && p.role !== 'GK') {
+        let offBall: PlayerDecision;
         if (s.pass !== null) {
           // Pass in flight: keep the run decision from the previous tick if there was one
           const prev = s.decisions[p.id];
           if (prev?.type === 'support_run' || prev?.type === 'create_space') {
-            decisions[p.id] = prev;
+            offBall = prev;
+          } else {
+            continue;
           }
         } else {
-          decisions[p.id] = evaluateOffBall(p, holder, s.players, offsideLine);
+          offBall = evaluateOffBall(p, holder, s.players, offsideLine);
         }
+        newDecisions[p.id] = offBall;
+        updatedMemory[p.id] = {
+          path: 'TEAM_WITH_BALL',
+          decision: offBall,
+          commitTicks: COMMIT_TICKS[offBall.type],
+        };
       }
     }
   }
 
-  s = { ...s, decisions };
+  // Apply new memory to player objects
+  const playersWithMemory = s.players.map(p => ({
+    ...p,
+    decisionMemory: updatedMemory[p.id] ?? p.decisionMemory,
+  }));
+
+  s = { ...s, decisions: newDecisions, players: playersWithMemory };
 
   // ── 1. Formation movement — runs every tick, including during passes/shots ──
   {
@@ -537,7 +580,7 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
         }
       }
 
-      const decision = decisions[player.id];
+      const decision = s.decisions[player.id];
       const phase = teamHasBall(s, player.team) ? 'attacking' : 'defending';
       const isPressing = decision?.type === 'press';
       const isOffBallRun = phase === 'attacking'
@@ -658,7 +701,7 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
       for (const player of s.players) {
         if (player.team === updatedHolder.team) continue;
         const d = distSq(player, updatedHolder);
-        if (decisions[player.id]?.type === 'tackle' && d < closestDist) {
+        if (s.decisions[player.id]?.type === 'tackle' && d < closestDist) {
           tackler = player;
           closestDist = d;
         }
@@ -693,7 +736,7 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
 
   // ── 3. Execute holder decision (carry / shoot / pass) ────────────────────
   if (!s.pass) {
-    const holderDecision = decisions[s.ballHolderId];
+    const holderDecision = s.decisions[s.ballHolderId];
 
     if (holderDecision?.type === 'shoot') {
       return { state: startShot(s), passCompleted: false, tackled: false, goalScored: null };
@@ -711,7 +754,7 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
 
       const isUnderPressure = s.players.some(p =>
         p.team !== carrier.team &&
-        (decisions[p.id]?.type === 'press' || decisions[p.id]?.type === 'tackle'),
+        (s.decisions[p.id]?.type === 'press' || s.decisions[p.id]?.type === 'tackle'),
       );
       const accelBurst   = isUnderPressure ? wb.acceleration * CARRY_ACCEL_SPEED_BOOST : 0;
       const recoveryMult = carrier.recoveryTime > 0 ? DUEL_RECOVERY_SPEED_FACTOR : 1;

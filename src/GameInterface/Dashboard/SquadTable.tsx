@@ -5,6 +5,8 @@ import { comparePositions } from "@/types/positionOrder";
 import { toDisplayPlayer } from "@/GameInterface/playerHelpers";
 import type { DisplayPlayer, StatusLevel } from "@/GameInterface/playerHelpers";
 import { getPositionColor, getMainRole, MAIN_ROLE_ABBR } from "@/GameInterface/positionHelpers";
+import { AvgBadge } from "@/GameInterface/Components/AvgBadge";
+import { ratingTextClass10 } from "@/GameInterface/scoreColors";
 
 const columns = [
   { key: "pos", label: "Pos", width: "w-24 min-w-[4.5rem]" },
@@ -133,7 +135,7 @@ export function SquadTable({
             <div className="px-3 py-2.5 w-20 text-muted-foreground font-medium">
               {player.salary}
             </div>
-            <div className="px-3 py-2.5 w-16 text-primary font-bold">{player.value}</div>
+            <div className={`px-3 py-2.5 w-16 font-bold ${ratingTextClass10(player.avg)}`}>{player.value}</div>
             <div className="px-3 py-2.5 w-10 text-foreground font-bold">{player.goals}</div>
             <div className="px-3 py-2.5 w-20">
               <RatingBadge value={player.avgRating} />
@@ -148,33 +150,12 @@ export function SquadTable({
   );
 }
 
-function AvgBadge({ value }: { value: number }) {
-  const getColor = () => {
-    if (value >= 8) return "bg-primary/20 text-primary border-primary/50";
-    if (value >= 7) return "bg-blue-500/20 text-blue-400 border-blue-500/50";
-    if (value >= 6) return "bg-muted text-foreground border-border";
-    if (value >= 5) return "bg-chart-4/20 text-chart-4 border-chart-4/50";
-    return "bg-destructive/20 text-destructive border-destructive/50";
-  };
-  return (
-    <span className={`inline-flex items-center justify-center px-2 py-1 rounded-md text-[11px] font-black border ${getColor()}`}>
-      {value.toFixed(1)}
-    </span>
-  );
-}
-
 function RatingBadge({ value }: { value: number }) {
   if (value === 0) {
     return <span className="text-[11px] text-muted-foreground/40 font-medium">—</span>;
   }
-  const color =
-    value >= 8 ? "text-primary" :
-    value >= 7 ? "text-blue-400" :
-    value >= 6 ? "text-foreground" :
-    value >= 5 ? "text-chart-4" :
-    "text-destructive";
   return (
-    <span className={`inline-flex items-center gap-1 text-[11px] font-black ${color}`}>
+    <span className={`inline-flex items-center gap-1 text-[11px] font-black ${ratingTextClass10(value)}`}>
       <Star className="w-3 h-3 fill-current" />
       {value.toFixed(1)}
     </span>

@@ -4,8 +4,9 @@ import { Modal } from "@/GameInterface/Components/Modal";
 import type { LeagueData, LeagueTeam, StandingRow } from "@/types/playerTypes";
 import type { Fixture } from "@/types/calendarTypes";
 import type { DayLog, MatchEvent } from "@/types/dayLogTypes";
-import { loadSession } from "@/GameInterface/gameSession";
+import { useGameSave } from "@/GameInterface/GameSaveProvider";
 import { ClubLogo, squadLogoUrl } from "@/GameInterface/Components/ClubLogo";
+import { ratingTextClass10 } from "@/GameInterface/scoreColors";
 
 /** Derive W/D/L/GF/GA/GD/PTS/form from played fixtures. Always starts from zeros — no mock data. */
 function computeStandings(
@@ -339,9 +340,6 @@ function MatchStatsModal({
   const homePlayers = playerRows.filter(p => p.team === "home");
   const awayPlayers = playerRows.filter(p => p.team === "away");
 
-  const ratingColor = (r: number) =>
-    r >= 8 ? "text-primary" : r >= 7 ? "text-blue-400" : r >= 6 ? "text-foreground" : r >= 5 ? "text-chart-4" : "text-destructive";
-
   const passAcc = (c: number, a: number) => a > 0 ? `${Math.round((c / a) * 100)}%` : "—";
 
   function PlayerTable({ players, side }: { players: PlayerRow[]; side: "home" | "away" }) {
@@ -365,7 +363,7 @@ function MatchStatsModal({
                 <td className={`py-1.5 font-semibold text-foreground ${side === "away" ? "text-right pr-3" : "pl-3"}`}>{p.name}</td>
                 <td className="px-2 text-center">
                   {p.rating > 0 ? (
-                    <span className={`inline-flex items-center gap-0.5 font-black ${ratingColor(p.rating)}`}>
+                    <span className={`inline-flex items-center gap-0.5 font-black ${ratingTextClass10(p.rating)}`}>
                       <Star className="w-2.5 h-2.5 fill-current" />{p.rating.toFixed(1)}
                     </span>
                   ) : <span className="text-muted-foreground/40">—</span>}
@@ -460,9 +458,8 @@ export function LeagueTableScreen({ leagueSlug }: { leagueSlug?: string }) {
   const [activeSlug, setActiveSlug] = useState(leagueSlug ?? "premier_league");
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<"table" | "fixtures">("table");
-  const [fixtures, setFixtures] = useState<Fixture[]>([]);
-  const [currentDate, setCurrentDate] = useState("");
-  const [sessionLeagueSlug, setSessionLeagueSlug] = useState("");
+  const { session, fixtures, currentDate } = useGameSave();
+  const sessionLeagueSlug = session?.leagueSlug ?? "";
   const [matchEvent, setMatchEvent] = useState<MatchEvent | null>(null);
 
   useEffect(() => {
@@ -476,17 +473,6 @@ export function LeagueTableScreen({ leagueSlug }: { leagueSlug?: string }) {
         setLoading(false);
       });
 
-    // Load session calendar (non-blocking — no session = no fixtures tab)
-    const session = loadSession();
-    if (session) {
-      setSessionLeagueSlug(session.leagueSlug);
-      fetch(`/api/saves/${session.saveId}`)
-        .then(r => r.json())
-        .then((save: { season?: { calendar: Fixture[] }; currentDate?: string }) => {
-          setFixtures(save.season?.calendar ?? []);
-          setCurrentDate(save.currentDate ?? "");
-        });
-    }
   }, [leagueSlug]);
 
   const active = leagues.find((l) => l.slug === activeSlug);
@@ -500,7 +486,6 @@ export function LeagueTableScreen({ leagueSlug }: { leagueSlug?: string }) {
   }
 
   const handleClickFixture = (fixture: Fixture) => {
-    const session = loadSession();
     if (!session) return;
     fetch(`/api/saves/${session.saveId}/days/${fixture.date}`)
       .then(r => r.ok ? r.json() as Promise<DayLog> : null)

@@ -3,6 +3,8 @@ import { ChevronUp, ChevronDown, UserPlus } from "lucide-react";
 import type { ScoutFilterState } from "@/GameInterface/Scout/ScoutFilters";
 import type { DisplayPlayer, StatusLevel } from "@/GameInterface/playerHelpers";
 import { getPositionColor, getMainRole, MAIN_ROLE_ABBR } from "@/GameInterface/positionHelpers";
+import { AvgBadge } from "@/GameInterface/Components/AvgBadge";
+import { ratingTextClass10 } from "@/GameInterface/scoreColors";
 
 const columns = [
   { key: "pos", label: "Pos", width: "w-14" },
@@ -120,8 +122,17 @@ export function ScoutTable({ filters, players, loading, mySquadId, onOffer }: Pr
               <div className={`px-3 py-2.5 font-black ${getPositionColor(player.pos)} w-14`}>
                 {MAIN_ROLE_ABBR[getMainRole(player.pos)]}
               </div>
-              <div className="px-3 py-2.5 flex-1 min-w-[140px] font-semibold text-foreground truncate">
-                {player.name}
+              <div className="px-3 py-2.5 flex-1 min-w-[140px] font-semibold truncate">
+                {player.leagueSlug && player.clubSlug ? (
+                  <a
+                    href={`/player/${encodeURIComponent(player.leagueSlug)}/${encodeURIComponent(player.clubSlug)}/${encodeURIComponent(player.id)}`}
+                    className="text-foreground hover:text-primary hover:underline no-underline"
+                  >
+                    {player.name}
+                  </a>
+                ) : (
+                  <span className="text-foreground">{player.name}</span>
+                )}
               </div>
               <div className="px-3 py-2.5 w-12 text-muted-foreground font-medium">{player.age}</div>
               <div className="px-3 py-2.5 w-32 text-muted-foreground truncate font-medium">{player.club}</div>
@@ -140,11 +151,15 @@ export function ScoutTable({ filters, players, loading, mySquadId, onOffer }: Pr
               <div className="px-3 py-2.5 w-20 text-muted-foreground font-medium">
                 {player.salary}
               </div>
-              <div className="px-3 py-2.5 w-16 text-primary font-bold">{player.value}</div>
+              <div className={`px-3 py-2.5 w-16 font-bold ${ratingTextClass10(player.avg)}`}>{player.value}</div>
               <div className="w-20 px-3 py-2.5 flex justify-center">
                 <button
+                  type="button"
                   disabled={!!mySquadId && player.squadId === mySquadId}
-                  onClick={() => onOffer?.(player)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOffer?.(player);
+                  }}
                   title={!!mySquadId && player.squadId === mySquadId ? "Your player" : "Make an offer"}
                   className={`flex items-center gap-1.5 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider border rounded-lg transition-all ${
                     !!mySquadId && player.squadId === mySquadId
@@ -161,21 +176,6 @@ export function ScoutTable({ filters, players, loading, mySquadId, onOffer }: Pr
         )}
       </div>
     </div>
-  );
-}
-
-function AvgBadge({ value }: { value: number }) {
-  const getColor = () => {
-    if (value >= 9) return "bg-primary/20 text-primary border-primary/50";
-    if (value >= 8) return "bg-blue-500/20 text-blue-400 border-blue-500/50";
-    if (value >= 7) return "bg-muted text-foreground border-border";
-    if (value >= 6) return "bg-chart-4/20 text-chart-4 border-chart-4/50";
-    return "bg-destructive/20 text-destructive border-destructive/50";
-  };
-  return (
-    <span className={`inline-flex items-center justify-center px-2 py-1 rounded-md text-[11px] font-black border ${getColor()}`}>
-      {value.toFixed(1)}
-    </span>
   );
 }
 

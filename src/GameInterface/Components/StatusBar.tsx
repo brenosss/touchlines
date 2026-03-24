@@ -1,30 +1,26 @@
-import { DollarSign, Newspaper, Users, Palette } from "lucide-react";
+import { DollarSign, Newspaper, Users } from "lucide-react";
 import type { ComponentType, SVGProps } from "react";
+import { useGameSave } from "@/GameInterface/GameSaveProvider";
+
+function formatBudgetShort(value: number) {
+  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
+  if (value >= 1_000) return `${(value / 1_000).toFixed(0)}K`;
+  return value.toString();
+}
 
 export function StatusBar() {
+  const { session, squad } = useGameSave();
+
+  const budgetLabel = session != null ? formatBudgetShort(session.clubMoney) : "—";
+  const playersLabel = squad != null ? String(squad.players.length) : "—";
+
   return (
     <footer className="h-14 border-t border-border bg-card/90 backdrop-blur-md px-4 shrink-0">
       <div className="h-full flex items-center justify-between">
         <div className="flex items-center gap-6">
-          <StatusItem icon={DollarSign} label="12M" sublabel="Budget" color="text-primary" />
-          <StatusItem icon={Newspaper} label="1" sublabel="Unread" color="text-chart-4" highlight />
-          <StatusItem icon={Users} label="25" sublabel="Players" color="text-accent" />
-        </div>
-
-        <div className="flex items-center gap-4">
-          <span className="text-xs text-muted-foreground flex items-center gap-2 font-semibold uppercase tracking-wider">
-            <Palette className="w-4 h-4" />
-            Theme
-          </span>
-          <div className="flex items-center gap-2 bg-muted/30 rounded-xl px-3 py-2 border border-border">
-            <TeamColorButton color="green" hue="160" active />
-            <TeamColorButton color="blue" hue="240" />
-            <TeamColorButton color="red" hue="20" />
-            <TeamColorButton color="yellow" hue="85" />
-            <TeamColorButton color="purple" hue="290" />
-            <TeamColorButton color="orange" hue="45" />
-            <TeamColorButton color="cyan" hue="195" />
-          </div>
+          <StatusItem icon={DollarSign} label={budgetLabel} sublabel="Budget" color="text-primary" />
+          <StatusItem icon={Newspaper} label="0" sublabel="Unread" color="text-chart-4" />
+          <StatusItem icon={Users} label={playersLabel} sublabel="Players" color="text-accent" />
         </div>
       </div>
     </footer>

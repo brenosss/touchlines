@@ -27,6 +27,24 @@ export interface DisplayPlayer {
   traits: string[];
   summary: string;
   preferredFoot: "left" | "right";
+  /** When set (e.g. scout), used for `/player/:leagueSlug/:clubSlug/:id`. */
+  leagueSlug?: string;
+  clubSlug?: string;
+}
+
+/** Split `squadId` (e.g. `premier_league_arsenal`) using known league slugs (longest match first). */
+export function resolveSquadIdFromLeagues(
+  squadId: string,
+  leagueSlugs: string[],
+): { leagueSlug: string; clubSlug: string } | null {
+  const sorted = [...leagueSlugs].sort((a, b) => b.length - a.length);
+  for (const league of sorted) {
+    const prefix = `${league}_`;
+    if (squadId.startsWith(prefix)) {
+      return { leagueSlug: league, clubSlug: squadId.slice(prefix.length) };
+    }
+  }
+  return null;
 }
 
 function computeAvg(stats: PlayerStatsRecord): number {

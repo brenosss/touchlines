@@ -13,7 +13,7 @@ import {
   ChevronRight,
 } from "lucide-react";
 import type { ComponentType, SVGProps } from "react";
-import { loadSession } from "@/GameInterface/gameSession";
+import { useGameSave } from "@/GameInterface/GameSaveProvider";
 
 interface NavItem {
   icon: ComponentType<SVGProps<SVGSVGElement>>;
@@ -49,8 +49,8 @@ interface Props {
 }
 
 export function TopNavigation({ onAdvanceDay, advancing, currentDate: dateProp }: Props = {}) {
-  const session = loadSession();
-  const currentDate = dateProp ?? session?.currentDate ?? "";
+  const { currentDate: fromSave } = useGameSave();
+  const currentDate = dateProp ?? fromSave ?? "";
 
   return (
     <header className="h-16 border-b border-border bg-card/90 backdrop-blur-md shrink-0">

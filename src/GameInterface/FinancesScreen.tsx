@@ -7,7 +7,7 @@ import {
 } from "lucide-react";
 import { TopNavigation } from "@/GameInterface/Components/TopNavigation";
 import { StatusBar } from "@/GameInterface/Components/StatusBar";
-import { loadSession } from "@/GameInterface/gameSession";
+import { useGameSave } from "@/GameInterface/GameSaveProvider";
 import type { GameSession } from "@/GameInterface/gameSession";
 import type { Squad, RosterPlayer } from "@/types/playerTypes";
 
@@ -112,26 +112,21 @@ function formatShort(value: number) {
 }
 
 export function FinancesScreen() {
-  const [session, setSession] = useState<GameSession | null>(null);
-  const [squad, setSquad] = useState<Squad | null>(null);
+  const { session, squad, loading: saveLoading } = useGameSave();
   const [ticketPrice, setTicketPrice] = useState(35);
 
   useEffect(() => {
-    const s = loadSession();
-    if (!s) { window.location.href = "/new-game"; return; }
-    setSession(s);
-    fetch(`/api/saves/${s.saveId}/squad/${s.leagueSlug}/${s.clubSlug}`)
-      .then((r) => r.json())
-      .then((data: Squad) => setSquad(data))
-      .catch(() => {});
-  }, []);
+    if (!saveLoading && !session) {
+      window.location.href = "/new-game";
+    }
+  }, [saveLoading, session]);
 
   const data = useMemo(
     () => (session ? buildFinanceData(session, squad) : null),
     [session, squad],
   );
 
-  if (!session || !data) {
+  if (saveLoading || !session || !data) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center">
         <p className="text-muted-foreground text-sm">Loading...</p>

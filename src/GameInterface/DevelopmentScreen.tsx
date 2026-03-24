@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from "react";
 import { TopNavigation } from "@/GameInterface/Components/TopNavigation";
 import { StatusBar } from "@/GameInterface/Components/StatusBar";
-import { loadSession } from "@/GameInterface/gameSession";
+import { useGameSave } from "@/GameInterface/GameSaveProvider";
 import { PlayerProfile } from "@/GameInterface/Development/PlayerProfile";
 import { AttributesPanel } from "@/GameInterface/Development/AttributesPanel";
 import { PlayerSelector } from "@/GameInterface/Development/PlayerSelector";
@@ -145,22 +145,20 @@ function buildRecentForm(player: RosterPlayer): TrendDirection[] {
 }
 
 export function DevelopmentScreen() {
-  const [squad, setSquad] = useState<Squad | null>(null);
+  const { squad, loading: saveLoading, session } = useGameSave();
   const [selectedPlayerId, setSelectedPlayerId] = useState<string>("");
-  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const session = loadSession();
-    if (!session) { window.location.href = "/new-game"; return; }
-    fetch(`/api/saves/${session.saveId}/squad/${session.leagueSlug}/${session.clubSlug}`)
-      .then((r) => r.json())
-      .then((data: Squad) => {
-        setSquad(data);
-        if (data.players.length > 0) setSelectedPlayerId(data.players[0]!.id);
-        setLoading(false);
-      })
-      .catch(() => setLoading(false));
-  }, []);
+    if (!saveLoading && !session) {
+      window.location.href = "/new-game";
+    }
+  }, [saveLoading, session]);
+
+  useEffect(() => {
+    if (squad && squad.players.length > 0 && !selectedPlayerId) {
+      setSelectedPlayerId(squad.players[0]!.id);
+    }
+  }, [squad, selectedPlayerId]);
 
   const player = useMemo(() => squad?.players.find((p) => p.id === selectedPlayerId) ?? null, [squad, selectedPlayerId]);
 
@@ -175,7 +173,7 @@ export function DevelopmentScreen() {
     }));
   }, [squad]);
 
-  if (loading) {
+  if (saveLoading) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center">
         <p className="text-muted-foreground text-sm">Loading...</p>

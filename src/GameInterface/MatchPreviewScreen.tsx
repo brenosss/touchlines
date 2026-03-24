@@ -1,7 +1,6 @@
 import { useState, useEffect } from "react";
 import { Cloud, MapPin, Clock, User, ChevronRight, Settings, Search, Gauge, Shield, ArrowLeftRight, TrendingUp } from "lucide-react";
-import { loadSession } from "@/GameInterface/gameSession";
-import type { GameSession } from "@/GameInterface/gameSession";
+import { useGameSave } from "@/GameInterface/GameSaveProvider";
 import type { Squad, RosterPlayer, PlayerStatsRecord } from "@/types/playerTypes";
 import type { Fixture } from "@/types/calendarTypes";
 import {
@@ -14,6 +13,7 @@ import {
 import type { TacticsConfig, TacticsSave } from "@/types/tacticsTypes";
 import { getMainRole, MAIN_ROLE_ABBR, getPositionColor } from "@/GameInterface/positionHelpers";
 import { ClubLogo } from "@/GameInterface/Components/ClubLogo";
+import { ratingTextClassDisplay100 } from "@/GameInterface/scoreColors";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -24,13 +24,6 @@ function computeAvg(stats: PlayerStatsRecord): number {
 
 function toDisplayRating(avg: number): number {
   return Math.round(avg * 10);
-}
-
-function getRatingColor(r: number) {
-  if (r >= 85) return "text-emerald-400";
-  if (r >= 75) return "text-primary";
-  if (r >= 65) return "text-amber-400";
-  return "text-red-400";
 }
 
 function getLabelFor(options: { value: string; label: string }[], value: string): string {
@@ -130,7 +123,7 @@ function HomePlayerRow({ player, slotRole }: { player: RosterPlayer; slotRole?: 
     <div className="flex items-center gap-2 py-[3px]">
       <RoleBadge role={role} align="left" />
       <span className="flex-1 text-[13px] text-foreground font-medium truncate">{lastName}</span>
-      <span className={`text-[13px] font-bold tabular-nums shrink-0 ${getRatingColor(rating)}`}>
+      <span className={`text-[13px] font-bold tabular-nums shrink-0 ${ratingTextClassDisplay100(rating)}`}>
         {rating}
       </span>
     </div>
@@ -144,7 +137,7 @@ function AwayPlayerRow({ player, slotRole }: { player: RosterPlayer; slotRole?: 
   const lastName = player.name.split(" ").pop() ?? player.name;
   return (
     <div className="flex items-center gap-2 py-[3px]">
-      <span className={`text-[13px] font-bold tabular-nums shrink-0 ${getRatingColor(rating)}`}>
+      <span className={`text-[13px] font-bold tabular-nums shrink-0 ${ratingTextClassDisplay100(rating)}`}>
         {rating}
       </span>
       <span className="flex-1 text-[13px] text-foreground font-medium truncate text-right">{lastName}</span>
@@ -280,13 +273,8 @@ interface MatchSetupData {
   myTactics?: TacticsSave;
 }
 
-interface SaveData {
-  currentDate?: string;
-  season?: { calendar: Fixture[] };
-}
-
 export function MatchPreviewScreen() {
-  const [session, setSession] = useState<GameSession | null>(null);
+  const { session, loading: saveLoading, fixtures, currentDate: simDate } = useGameSave();
   const [matchSetup, setMatchSetup] = useState<MatchSetupData | null>(null);
   const [fixture, setFixture] = useState<Fixture | null>(null);
   const [mySquadId, setMySquadId] = useState<string>("");
@@ -297,28 +285,29 @@ export function MatchPreviewScreen() {
   const [commencing, setCommencing] = useState(false);
 
   useEffect(() => {
-    const s = loadSession();
-    if (!s) { window.location.href = "/new-game"; return; }
-    setSession(s);
+    if (saveLoading) return;
+    if (!session) {
+      window.location.href = "/new-game";
+      return;
+    }
 
+    const s = session;
     const squadId = `${s.leagueSlug}_${s.clubSlug}`;
     setMySquadId(squadId);
 
-    Promise.all([
-      fetch(`/api/match-setup?saveId=${encodeURIComponent(s.saveId)}`).then(async (r) => {
+    fetch(`/api/match-setup?saveId=${encodeURIComponent(s.saveId)}`)
+      .then(async (r) => {
         const j = (await r.json()) as Record<string, unknown>;
         if (!r.ok) {
           throw new Error(typeof j.error === "string" ? j.error : `match-setup failed (${r.status})`);
         }
         return j as unknown as MatchSetupData;
-      }),
-      fetch(`/api/saves/${s.saveId}`).then((r) => r.json() as Promise<SaveData>),
-    ])
-      .then(([setup, saveData]) => {
+      })
+      .then((setup) => {
         setMatchSetup(setup);
 
-        const calendar = saveData.season?.calendar ?? [];
-        const currentDate = saveData.currentDate ?? s.currentDate ?? "";
+        const calendar = fixtures;
+        const currentDate = simDate ?? s.currentDate ?? "";
         const todayFixture = calendar.find(
           (f) =>
             f.date === currentDate &&
@@ -327,7 +316,6 @@ export function MatchPreviewScreen() {
         ) ?? null;
 
         if (!todayFixture) {
-          // Not a match day — redirect back to dashboard
           setNoMatchDay(true);
           setTimeout(() => { window.location.href = "/dashboard"; }, 1500);
           return;
@@ -350,7 +338,7 @@ export function MatchPreviewScreen() {
         setMatchSetupError(e instanceof Error ? e.message : String(e));
       })
       .finally(() => setLoading(false));
-  }, []);
+  }, [saveLoading, session?.saveId]);
 
   async function handleCommenceMatch() {
     if (!session || commencing) return;
@@ -365,7 +353,7 @@ export function MatchPreviewScreen() {
 
   // ── Loading / guard states ────────────────────────────────────────────────
 
-  if (loading || !session) {
+  if (saveLoading || loading || !session) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center">
         <div className="text-center space-y-3">

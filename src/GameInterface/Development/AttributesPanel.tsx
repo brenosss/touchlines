@@ -1,4 +1,5 @@
 import { TrendingUp, TrendingDown, Minus } from "lucide-react";
+import { ratingTextClass10 } from "@/GameInterface/scoreColors";
 
 export type AttrDirection = "up" | "stable" | "down";
 export type AttrFocus = "primary" | "secondary" | "limited";
@@ -59,7 +60,7 @@ export function AttributesPanel({ attributes }: AttributesPanelProps) {
                   )}
                 </div>
                 <div className="flex items-center gap-3">
-                  <span className="text-lg font-bold font-display">{attr.value.toFixed(1)}</span>
+                  <span className={`text-lg font-bold font-display ${ratingTextClass10(attr.value)}`}>{attr.value.toFixed(1)}</span>
                   <div className={`flex items-center gap-1 ${dir.color}`}>
                     <DirIcon className="w-4 h-4" />
                     <span className="text-xs font-medium">{dir.label}</span>

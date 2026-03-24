@@ -143,6 +143,8 @@ export interface GamePlayer {
    * Set on both the tackler (winner / failed) and the tackled player (loser).
    */
   recoveryTime: number;
+  /** Short-term decision memory — prevents re-deciding every tick for stable decisions. */
+  decisionMemory: import('./Domain/DecisionTree').DecisionMemory;
 }
 
 export interface PassState {

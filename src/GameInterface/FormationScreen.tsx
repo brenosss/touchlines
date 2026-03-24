@@ -2,7 +2,8 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { Gauge, Shield, ArrowLeftRight, TrendingUp, Save, Users, UserPlus, Star, Zap } from "lucide-react";
 import { TopNavigation } from "@/GameInterface/Components/TopNavigation";
 import { StatusBar } from "@/GameInterface/Components/StatusBar";
-import { loadSession, saveSession, updateSaveFormation, updateSaveTactics, saveFormationAndTactics } from "@/GameInterface/gameSession";
+import { updateSaveFormation, updateSaveTactics, saveFormationAndTactics } from "@/GameInterface/gameSession";
+import { useGameSave } from "@/GameInterface/GameSaveProvider";
 import type { GameSession } from "@/GameInterface/gameSession";
 import { getFormationSlots } from "@/types/formationSlots";
 import type { FormationSlot } from "@/types/formationSlots";
@@ -16,6 +17,7 @@ import {
 import type { PressingStyle, DefensiveLine, TeamWidth, BuildUpStyle, TacticsSave } from "@/types/tacticsTypes";
 import type { Squad, RosterPlayer, PlayerStatsRecord } from "@/types/playerTypes";
 import { getMainRole, MAIN_ROLE_ABBR } from "@/GameInterface/positionHelpers";
+import { ratingTextClass10 } from "@/GameInterface/scoreColors";
 
 interface FormationOption {
   id: string;
@@ -45,13 +47,6 @@ function computeAvg(stats: PlayerStatsRecord): number {
   return values.length === 0 ? 5.0 : values.reduce((a, b) => a + b, 0) / values.length;
 }
 
-function getRatingColor(rating: number) {
-  if (rating >= 8) return "text-emerald-400";
-  if (rating >= 7) return "text-primary";
-  if (rating >= 6) return "text-amber-400";
-  return "text-red-400";
-}
-
 function getEnergyColor(energy: number) {
   if (energy >= 80) return "bg-emerald-500";
   if (energy >= 50) return "bg-amber-500";
@@ -66,10 +61,9 @@ const ROLE_BADGE_COLORS: Record<string, string> = {
 };
 
 export function FormationScreen() {
-  const [session, setSession] = useState<GameSession | null>(null);
+  const { session, squad, loading: saveLoading, mergeSession } = useGameSave();
   const [formations, setFormations] = useState<FormationOption[]>([]);
   const [slots, setSlots] = useState<FormationSlot[]>([]);
-  const [squad, setSquad] = useState<Squad | null>(null);
   const [lineup, setLineup] = useState<string[]>([]);
   const [updating, setUpdating] = useState(false);
   const [tacticsUpdating, setTacticsUpdating] = useState(false);
@@ -80,36 +74,29 @@ export function FormationScreen() {
   const formationId = session?.formation ?? DEFAULT_FORMATION;
 
   useEffect(() => {
-    const s = loadSession();
-    if (!s) { window.location.href = "/new-game"; return; }
-    setSession(s);
+    if (!saveLoading && !session) {
+      window.location.href = "/new-game";
+    }
+  }, [saveLoading, session]);
 
-    fetch(`/api/saves/${s.saveId}/squad/${s.leagueSlug}/${s.clubSlug}`)
-      .then((r) => r.json())
-      .then((data: Squad) => setSquad(data))
-      .catch(() => {});
-
-    fetch(`/api/saves/${s.saveId}/tactics`)
+  useEffect(() => {
+    if (!session) return;
+    const saveId = session.saveId;
+    fetch(`/api/saves/${saveId}/tactics`)
       .then((r) => r.json())
       .then((t: TacticsSave) => {
         if (t.lineup?.length) setLineup(t.lineup);
-        setSession((prev) => {
-          if (!prev) return prev;
-          const merged: GameSession = {
-            ...prev,
-            formation: t.formation,
-            pressing_style: t.pressing_style,
-            defensive_line: t.defensive_line,
-            width: t.width,
-            build_up: t.build_up,
-            offside_trap: t.offside_trap,
-          };
-          saveSession(merged);
-          return merged;
+        mergeSession({
+          formation: t.formation,
+          pressing_style: t.pressing_style,
+          defensive_line: t.defensive_line,
+          width: t.width,
+          build_up: t.build_up,
+          offside_trap: t.offside_trap,
         });
       })
       .catch(() => {});
-  }, []);
+  }, [session?.saveId, mergeSession]);
 
   useEffect(() => {
     fetch("/api/formations")
@@ -133,7 +120,7 @@ export function FormationScreen() {
     setUpdating(true);
     try {
       const updated = await updateSaveFormation(session.saveId, id);
-      setSession(updated);
+      mergeSession(updated);
     } finally {
       setUpdating(false);
     }
@@ -144,7 +131,7 @@ export function FormationScreen() {
     setTacticsUpdating(true);
     try {
       const updated = await updateSaveTactics(session.saveId, patch);
-      setSession(updated);
+      mergeSession(updated);
     } finally {
       setTacticsUpdating(false);
     }
@@ -166,7 +153,7 @@ export function FormationScreen() {
         offside_trap:   session.offside_trap,
         lineup:         starting11Ids,
       });
-      setSession(updated);
+      mergeSession(updated);
       setLineup(starting11Ids);
       setSaveStatus("saved");
       setTimeout(() => setSaveStatus("idle"), 2000);
@@ -256,7 +243,7 @@ export function FormationScreen() {
   const starting = allOrdered.slice(0, 11);
   const bench = allOrdered.slice(11);
 
-  if (!session) {
+  if (saveLoading || !session) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center">
         <p className="text-muted-foreground text-sm">Loading...</p>
@@ -517,7 +504,7 @@ function SquadPlayerRow({
           <div className="flex items-center gap-3 text-[10px] mt-0.5">
             <div className="flex items-center gap-1">
               <Star className="w-3 h-3 text-muted-foreground" />
-              <span className={`font-bold ${getRatingColor(avg)}`}>{avg.toFixed(1)}</span>
+              <span className={`font-bold ${ratingTextClass10(avg)}`}>{avg.toFixed(1)}</span>
             </div>
             <div className="flex items-center gap-1 text-muted-foreground">
               <Zap className="w-3 h-3" />
@@ -741,7 +728,7 @@ function FormationPitch({
                             <Star className="w-3 h-3" />
                             <span>Rating</span>
                           </div>
-                          <span className={`font-bold text-sm ${getRatingColor(avg)}`}>{avg.toFixed(1)}</span>
+                          <span className={`font-bold text-sm ${ratingTextClass10(avg)}`}>{avg.toFixed(1)}</span>
                         </div>
                         <div className="flex items-center justify-between">
                           <div className="flex items-center gap-1.5 text-xs text-muted-foreground">

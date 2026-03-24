@@ -1,67 +1,13 @@
-import { useState, useEffect } from "react";
-import { ArrowLeft } from "lucide-react";
+import { useState, useEffect, useMemo } from "react";
+import { ArrowLeft, UserPlus } from "lucide-react";
 import type { Squad, RosterPlayer } from "@/types/playerTypes";
-import { ATTRIBUTE_GROUPS, ATTRIBUTE_LABELS } from "@/GameInterface/AttributeLabels";
-import type { AttributeId } from "@/GameInterface/AttributeLabels";
-import { AttributeLabelsPanel } from "@/GameInterface/AttributeLabelsPanel";
-import { loadSession } from "@/GameInterface/gameSession";
-
-const HIGH_ATTR_THRESHOLD = 7;
-
-function AttrRow({
-  label,
-  value,
-  description,
-}: {
-  label: string;
-  value: number;
-  description?: string;
-}) {
-  const isHigh = value >= HIGH_ATTR_THRESHOLD;
-  return (
-    <div className="flex items-center justify-between gap-3 py-1.5 border-b border-border/30 last:border-0">
-      <span className="text-xs text-muted-foreground truncate" title={description}>
-        {label}
-      </span>
-      <span
-        className={`text-sm font-bold tabular-nums shrink-0 ${
-          isHigh ? "text-primary" : "text-foreground"
-        }`}
-      >
-        {value}
-      </span>
-    </div>
-  );
-}
-
-function AttributeBlock({
-  title,
-  ids,
-  stats,
-}: {
-  title: string;
-  ids: AttributeId[];
-  stats: Record<string, number>;
-}) {
-  return (
-    <div className="card-arcade rounded-xl overflow-hidden">
-      <div className="px-3 py-2 border-b border-border bg-secondary/30">
-        <h3 className="text-xs font-bold text-foreground uppercase tracking-wider m-0">
-          {title}
-        </h3>
-      </div>
-      <div className="px-3 py-2">
-        {ids.map((id) => {
-          const meta = ATTRIBUTE_LABELS[id];
-          const value = stats[id] ?? 0;
-          return (
-            <AttrRow key={id} label={meta.label} value={value} description={meta.description} />
-          );
-        })}
-      </div>
-    </div>
-  );
-}
+import { useGameSave } from "@/GameInterface/GameSaveProvider";
+import { toDisplayPlayer } from "@/GameInterface/playerHelpers";
+import type { DisplayPlayer } from "@/GameInterface/playerHelpers";
+import { PlayerCard } from "@/GameInterface/Dashboard/PlayerCard";
+import { ClubLogo, clubLogoUrl } from "@/GameInterface/Components/ClubLogo";
+import { PlayerOfferModal } from "@/GameInterface/Components/PlayerOfferModal";
+import type { TransferRecord } from "@/types/transferTypes";
 
 export function PlayerScreen({
   playerId,
@@ -72,33 +18,62 @@ export function PlayerScreen({
   league: string;
   club: string;
 }) {
+  const { session, squad: mySquad, loading: saveLoading, refresh } = useGameSave();
   const [player, setPlayer] = useState<RosterPlayer | null>(null);
+  const [squadName, setSquadName] = useState("");
+  const [squadColors, setSquadColors] = useState<[string, string]>(["#555", "#888"]);
   const [loading, setLoading] = useState(true);
+  const [offerTarget, setOfferTarget] = useState<DisplayPlayer | null>(null);
 
   useEffect(() => {
-    const session = loadSession();
+    if (saveLoading) return;
     if (!session) {
       window.location.href = "/new-game";
       return;
     }
-    const url = `/api/saves/${session.saveId}/squad/${league}/${club}`;
-    fetch(url)
+    const isMyClub = league === session.leagueSlug && club === session.clubSlug;
+    if (isMyClub && mySquad) {
+      const found = mySquad.players.find((p) => p.id === playerId) ?? null;
+      setPlayer(found);
+      setSquadName(mySquad.name);
+      setSquadColors(mySquad.colors);
+      setLoading(false);
+      return;
+    }
+    fetch(`/api/saves/${session.saveId}/squad/${league}/${club}`)
       .then((r) => r.json())
       .then((data: Squad) => {
         const found = data.players.find((p) => p.id === playerId) ?? null;
         setPlayer(found);
+        setSquadName(data.name);
+        setSquadColors(data.colors);
         setLoading(false);
       })
       .catch(() => setLoading(false));
-  }, [league, club, playerId]);
+  }, [league, club, playerId, session, mySquad, saveLoading]);
+
+  const displayPlayer = useMemo((): DisplayPlayer | null => {
+    if (!player || !squadName) return null;
+    const dp = toDisplayPlayer(player, squadName);
+    return { ...dp, leagueSlug: league, clubSlug: club };
+  }, [player, squadName, league, club]);
+
+  const mySquadId = session ? `${session.leagueSlug}_${session.clubSlug}` : "";
+  const isOwnPlayer = !!player && player.squadId === mySquadId;
 
   const backTo = `/squad/${league}/${club}`;
 
-  if (loading) {
+  function handleTransferComplete(record: TransferRecord) {
+    if (record.status !== "accepted") return;
+    void refresh();
+    window.location.href = "/dashboard";
+  }
+
+  if (saveLoading || loading) {
     return <p className="text-muted-foreground text-sm p-6">Loading player...</p>;
   }
 
-  if (!player) {
+  if (!player || !displayPlayer) {
     return (
       <div className="space-y-4 max-w-2xl p-6">
         <a
@@ -113,103 +88,59 @@ export function PlayerScreen({
     );
   }
 
-  const stats = player.stats as unknown as Record<string, number>;
-  const footLabel = player.preferredFoot === "left" ? "Left" : "Right";
-
   return (
-    <div className="p-4 overflow-auto">
-      <div className="max-w-5xl mx-auto space-y-6">
+    <div className="p-4 md:p-6 lg:p-8 pb-12 overflow-auto">
+      <div className="max-w-6xl mx-auto space-y-5 md:space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <a
+            href={backTo}
+            className="flex items-center gap-2 px-3 py-2 rounded-lg text-muted-foreground hover:text-primary hover:bg-primary/10 transition-all font-semibold no-underline shrink-0"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span className="text-sm uppercase tracking-wider">Back</span>
+          </a>
+          {!isOwnPlayer && (
+            <button
+              type="button"
+              onClick={() => setOfferTarget(displayPlayer)}
+              className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary text-primary-foreground text-xs font-black uppercase tracking-wider glow-primary hover:scale-[1.02] transition-all cursor-pointer border-0 shrink-0"
+            >
+              <UserPlus className="w-4 h-4" />
+              Make offer
+            </button>
+          )}
+        </div>
+
         <a
           href={backTo}
-          className="flex items-center gap-2 px-3 py-2 rounded-lg text-muted-foreground hover:text-primary hover:bg-primary/10 transition-all font-semibold no-underline w-fit"
+          className="card-arcade rounded-xl p-4 md:p-5 flex flex-col sm:flex-row sm:items-center gap-4 md:gap-6 border border-border hover:border-primary/40 transition-colors no-underline group"
         >
-          <ArrowLeft className="w-4 h-4" />
-          <span className="text-sm uppercase tracking-wider">Back</span>
+          <ClubLogo
+            logoUrl={clubLogoUrl(league, club)}
+            primaryColor={squadColors[0]}
+            secondaryColor={squadColors[1]}
+            className="w-14 h-14 md:w-16 md:h-16 rounded-full shrink-0 border border-border/50"
+            imgClassName="w-full h-full object-contain p-1"
+          />
+          <div className="min-w-0 flex-1">
+            <p className="text-[10px] md:text-xs font-bold text-muted-foreground uppercase tracking-wider m-0">
+              Current team
+            </p>
+            <p className="text-lg md:text-xl font-black text-foreground font-display truncate m-0 group-hover:text-primary transition-colors">
+              {squadName}
+            </p>
+            <p className="text-xs text-primary font-semibold m-0 mt-1">Open squad page →</p>
+          </div>
         </a>
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <div className="lg:col-span-4 space-y-4">
-            <div className="card-arcade rounded-xl overflow-hidden border-glow">
-              <div className="p-5 border-b border-border">
-                <div className="flex items-start gap-4">
-                  <div className="w-20 h-20 rounded-full bg-muted flex items-center justify-center text-2xl font-bold text-foreground shrink-0">
-                    {player.name.slice(0, 2).toUpperCase()}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <h1 className="text-xl font-black text-foreground m-0 leading-tight font-display">
-                      {player.name}
-                    </h1>
-                    <p className="text-sm text-primary font-bold m-0 mt-1 uppercase tracking-wider">
-                      {player.positions.join(", ")}
-                    </p>
-                    <p className="text-sm text-muted-foreground m-0 mt-0.5">
-                      {player.age} years · {footLabel} foot
-                    </p>
-                    <p className="text-sm text-primary/80 mt-2 font-semibold">
-                      {player.profile.archetype}
-                    </p>
-                  </div>
-                </div>
-              </div>
-              <div className="p-5">
-                <p className="text-sm text-muted-foreground leading-relaxed m-0">
-                  {player.profile.summary}
-                </p>
-              </div>
-            </div>
-
-            {player.profile.traits.length > 0 && (
-              <div className="card-arcade rounded-xl overflow-hidden">
-                <div className="px-3 py-2 border-b border-border bg-secondary/30">
-                  <h3 className="text-xs font-bold text-foreground uppercase tracking-wider m-0">
-                    Traits
-                  </h3>
-                </div>
-                <div className="p-3 flex flex-wrap gap-2">
-                  {player.profile.traits.map((trait) => (
-                    <span
-                      key={trait}
-                      className="text-xs px-2.5 py-1 rounded-md bg-primary/20 text-primary border border-primary/30"
-                    >
-                      {trait}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-
-          <div className="lg:col-span-5 grid grid-cols-3 gap-3">
-            {ATTRIBUTE_GROUPS.map((group) => (
-              <AttributeBlock key={group.title} title={group.title} ids={group.ids} stats={stats} />
-            ))}
-          </div>
-
-          <div className="lg:col-span-3 space-y-4">
-            <div className="card-arcade rounded-xl overflow-hidden">
-              <div className="px-3 py-2 border-b border-border bg-secondary/30">
-                <h3 className="text-xs font-bold text-foreground uppercase tracking-wider m-0">
-                  Positions
-                </h3>
-              </div>
-              <div className="p-3">
-                <ul className="flex flex-wrap gap-2 list-none p-0 m-0">
-                  {player.positions.map((pos) => (
-                    <li
-                      key={pos}
-                      className="text-xs px-2.5 py-1 rounded-md bg-muted text-foreground"
-                    >
-                      {pos}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </div>
-
-            <AttributeLabelsPanel />
-          </div>
-        </div>
+        <PlayerCard player={displayPlayer} layout="wide" />
       </div>
+
+      <PlayerOfferModal
+        player={offerTarget}
+        onClose={() => setOfferTarget(null)}
+        onTransferComplete={handleTransferComplete}
+      />
     </div>
   );
 }

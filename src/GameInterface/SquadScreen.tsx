@@ -1,9 +1,10 @@
 import { useState, useEffect } from "react";
 import { ArrowLeft } from "lucide-react";
 import type { RosterPlayer, Squad } from "@/types/playerTypes";
-import { loadSession } from "@/GameInterface/gameSession";
+import { useGameSave } from "@/GameInterface/GameSaveProvider";
 import { ClubLogo, clubLogoUrl } from "@/GameInterface/Components/ClubLogo";
 import { getPositionColor, getPositionGroup, getMainRole, MAIN_ROLE_ABBR, POSITION_GROUP_ORDER } from "@/GameInterface/positionHelpers";
+import { AvgBadge } from "@/GameInterface/Components/AvgBadge";
 
 function groupByPosition(players: RosterPlayer[]): Map<string, RosterPlayer[]> {
   const map = new Map<string, RosterPlayer[]>();
@@ -26,25 +27,24 @@ function avgStat(player: RosterPlayer): number {
   return Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 10) / 10;
 }
 
-function getAvgColor(avg: number): string {
-  if (avg >= 8) return "bg-primary/20 text-primary border-primary/50";
-  if (avg >= 7) return "bg-blue-500/20 text-blue-400 border-blue-500/50";
-  if (avg >= 6) return "bg-muted text-foreground border-border";
-  if (avg >= 5) return "bg-chart-4/20 text-chart-4 border-chart-4/50";
-  return "bg-destructive/20 text-destructive border-destructive/50";
-}
-
 export function SquadScreen({ league, club }: { league: string; club: string }) {
+  const { session, squad: mySquad, loading: saveLoading } = useGameSave();
   const [squad, setSquad] = useState<Squad | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
 
   useEffect(() => {
-    setLoading(true);
-    setError(false);
-    const session = loadSession();
+    if (saveLoading) return;
     if (!session) {
       window.location.href = "/new-game";
+      return;
+    }
+    setLoading(true);
+    setError(false);
+    const isMyClub = league === session.leagueSlug && club === session.clubSlug;
+    if (isMyClub && mySquad) {
+      setSquad(mySquad);
+      setLoading(false);
       return;
     }
     fetch(`/api/saves/${session.saveId}/squad/${league}/${club}`)
@@ -60,9 +60,9 @@ export function SquadScreen({ league, club }: { league: string; club: string }) 
         setError(true);
         setLoading(false);
       });
-  }, [league, club]);
+  }, [league, club, session, mySquad, saveLoading]);
 
-  if (loading) {
+  if (saveLoading || loading) {
     return <p className="text-muted-foreground text-sm p-6">Loading squad...</p>;
   }
 
@@ -135,8 +135,13 @@ export function SquadScreen({ league, club }: { league: string; club: string }) 
                       <div className={`w-12 text-[11px] font-black ${getPositionColor(player.positions[0] ?? "")}`}>
                         {MAIN_ROLE_ABBR[getMainRole(player.positions[0] ?? "")]}
                       </div>
-                      <div className="flex-1 font-semibold text-foreground truncate">
-                        {player.name}
+                      <div className="flex-1 font-semibold truncate">
+                        <a
+                          href={`/player/${encodeURIComponent(league)}/${encodeURIComponent(club)}/${encodeURIComponent(player.id)}`}
+                          className="text-foreground hover:text-primary hover:underline no-underline"
+                        >
+                          {player.name}
+                        </a>
                       </div>
                       <div className="w-8 text-center text-muted-foreground text-xs font-medium">
                         {player.age}
@@ -144,9 +149,7 @@ export function SquadScreen({ league, club }: { league: string; club: string }) 
                       <div className="w-28 text-xs text-muted-foreground truncate text-right pr-4">
                         {player.profile.archetype}
                       </div>
-                      <div className={`inline-flex items-center justify-center px-2 py-0.5 rounded-md text-[11px] font-black border ${getAvgColor(avg)}`}>
-                        {avg.toFixed(1)}
-                      </div>
+                      <AvgBadge value={avg} />
                     </div>
                   );
                 })}
