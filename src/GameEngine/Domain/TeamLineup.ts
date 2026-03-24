@@ -9,30 +9,13 @@
  */
 
 import type { PlayerRole, PlayerStats } from '@/GameEngine/types';
+import { roleEngine } from '@/GameEngine/Domain/roleEngineData';
 
 /** Mirrors `Data/playerTypes.PlayerStatsRecord` — raw attributes on a 1–10 scale. */
 interface RawAttrs {
   passing: number; vision: number; finishing: number; shotPower: number;
   pressing: number; tackling: number; speed: number; acceleration: number;
   firstTouch: number; dribbling: number;
-}
-
-/** Shoot range (yards from opponent goal) scaled by role and finishing. */
-function shootRangeFor(role: PlayerRole, finishing: number): number {
-  switch (role) {
-    case 'CB':
-    case 'CDM': return  8 + finishing * 0.8;   // ~9–16 yds
-    case 'CM':
-    case 'CAM': return 12 + finishing * 1.0;   // ~13–22 yds
-    case 'LM':
-    case 'RM':
-    case 'LWB':
-    case 'RWB':
-    case 'LW':
-    case 'RW':  return 15 + finishing * 1.2;   // ~16–27 yds
-    case 'ST':  return 25 + finishing * 1.5;   // ~26–40 yds
-    default:    return 0;                       // GK, LB, RB — no shooting
-  }
 }
 
 /**
@@ -43,11 +26,12 @@ function shootRangeFor(role: PlayerRole, finishing: number): number {
  */
 export function teamLineup(raw: RawAttrs, role: PlayerRole): PlayerStats {
   const avgSpeed = (raw.speed + raw.acceleration) / 2;
+  const shoot      = roleEngine(role).shootRange;
 
   return {
     withBall: {
       // ── Shooting ─────────────────────────────────────────────────────
-      shootRange:    role === 'GK' ? 0 : shootRangeFor(role, raw.finishing),
+      shootRange:    role === 'GK' ? 0 : shoot.base + raw.finishing * shoot.finishingScale,
       shootAccuracy: role === 'GK' ? 0 : Math.min(0.95, (raw.finishing + raw.shotPower) / 20),
 
       // ── Carrying ─────────────────────────────────────────────────────
@@ -75,6 +59,12 @@ export function teamLineup(raw: RawAttrs, role: PlayerRole): PlayerStats {
 
       // ── Interception (pressing awareness + vision) ──────────────────
       interceptionChance: 0.05 + raw.pressing * 0.05 + raw.vision * 0.02, // ~0.17–0.75
+
+      // ── GK attributes (0 for non-GKs) ───────────────────────────────
+      // pressing = game reading → positioning; acceleration = reaction → reflex; speed = reach → diving
+      gkPositioning: role === 'GK' ? raw.pressing     / 10 : 0,
+      gkReflex:      role === 'GK' ? raw.acceleration / 10 : 0,
+      gkDiving:      role === 'GK' ? raw.speed        / 10 : 0,
     },
   };
 }

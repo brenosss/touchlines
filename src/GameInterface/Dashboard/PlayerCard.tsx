@@ -3,6 +3,7 @@ import type { PlayerStatsRecord } from "@/types/playerTypes";
 import { ATTRIBUTE_LABELS } from "@/GameInterface/AttributeLabels";
 import type { AttributeId } from "@/GameInterface/AttributeLabels";
 import { getMainRole, MAIN_ROLE_ABBR } from "@/GameInterface/positionHelpers";
+import { StatHoverPopover } from "@/GameInterface/Components/StatHoverPopover";
 
 const STAT_ABBR: Record<keyof PlayerStatsRecord, string> = {
   finishing:    "FIN",
@@ -44,13 +45,7 @@ function StatBar({ statKey, value }: { statKey: keyof PlayerStatsRecord; value: 
       </div>
       <span className="text-[10px] font-black text-foreground w-4 text-right">{value}</span>
 
-      {/* Popover */}
-      <div className="pointer-events-none absolute bottom-full left-0 mb-1.5 z-50 hidden group-hover/stat:block">
-        <div className="bg-popover border border-border rounded-lg px-3 py-2 shadow-lg w-44">
-          <p className="text-[11px] font-black text-foreground mb-0.5">{attr.label}</p>
-          <p className="text-[10px] text-muted-foreground leading-relaxed">{attr.description}</p>
-        </div>
-      </div>
+      <StatHoverPopover label={attr.label} description={attr.description} />
     </div>
   );
 }
@@ -92,10 +87,10 @@ export function PlayerCard({ player }: { player: DisplayPlayer }) {
   const posColor = mainRoleColors[mainRole] ?? "bg-muted/20 text-muted-foreground border-border";
 
   return (
-    <div className="card-arcade rounded-xl overflow-hidden">
+    <div className="card-arcade rounded-xl">
       {/* Header */}
       <div
-        className="relative p-4 flex items-center gap-3"
+        className="relative p-4 flex items-center gap-3 rounded-t-xl overflow-hidden"
         style={{
           background: `linear-gradient(135deg, ${player.stats.speed >= 7 ? "rgba(163,230,53,0.12)" : "rgba(96,165,250,0.12)"} 0%, rgba(255,255,255,0.03) 100%)`,
         }}

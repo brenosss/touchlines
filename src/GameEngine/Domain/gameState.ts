@@ -1,7 +1,7 @@
 import type { GamePlayer, GameState, Formation, MovementBounds, PlayerRole, TeamId } from '@/GameEngine/types';
 import { decide } from './DecisionTree';
 import { gameBus } from '@/GameEngine/Infrastructure/EventBus';
-import rolesJson from '@/Data/roles.json';
+import { roleEngine } from '@/GameEngine/Domain/roleEngineData';
 import { resolveBasePosition } from '@/GameEngine/FormationSlots';
 import { computeTargetPosition } from '@/GameEngine/Domain/Positioning';
 import { assignMarkTargets } from '@/GameEngine/Domain/DefensivePositioning';
@@ -13,8 +13,9 @@ import {
   SHOT_SPEED, TACKLE_COOLDOWN, TACKLE_RANGE,
   TACKLE_RECOVERY_WINNER_DURATION, TACKLE_RECOVERY_LOSER_DURATION,
   TACKLE_RECOVERY_FAILED_DURATION, TACKLE_RECOVERY_SPEED_FACTOR,
+  CARRY_ACCEL_SPEED_BOOST,
   MAX_INTERCEPTION_CORRIDOR, playerInterceptionCorridor,
-  computeShotAim, resolveGKSave, resolveTackle, resolveInterception,
+  computeShotAim, computeXG, resolveShot, resolveTackle, resolveInterception,
 } from '@/GameEngine/Infrastructure/ActionOutcomes';
 import { getInterceptionPerpDist } from './PositionalAwareness';
 import { getDefenseConfig } from '@/GameEngine/Configs/DefenseConfig';
@@ -98,7 +99,7 @@ function buildTeam(
       ? byId.get(lineupId)!
       : pickForRole(players, slotDef.role, used);
     used.add(rp.id);
-    const roleEng  = (rolesJson as Record<string, { engine: { ballSupportScale: number; yRange: number; bounds: { minX: number; maxX: number } } }>)[slotDef.role]!.engine;
+    const roleEng  = roleEngine(slotDef.role);
     // Starting position = attacking slot (used for kickoff reset via basePosition)
     const startPos = resolveBasePosition(i, attackDir, formation, 'attacking');
     // Y bounds: slot-level yRange takes precedence over role default.
@@ -280,15 +281,34 @@ function switchSides(state: GameState): GameState {
   };
 }
 
+/** Compute the angle subtended by the goal from a given position (law of cosines). */
+function computeOpenAngle(sx: number, sy: number, goalX: number): number {
+  const ax = goalX - sx, ay = GOAL_Y_MIN - sy;
+  const bx = goalX - sx, by = GOAL_Y_MAX - sy;
+  const dot   = ax * bx + ay * by;
+  const cross = Math.abs(ax * by - ay * bx);
+  return Math.atan2(cross, dot);
+}
+
 function startShot(state: GameState): GameState {
   const shooter = state.players.find(p => p.id === state.ballHolderId)!;
   const { toX, toY } = computeShotAim(shooter);
 
-  gameBus.emit('shot', { player: shooter.id });
+  // xG context: distance, open goal angle, and nearby defensive pressure
+  const goalX     = shooter.attackDir === 1 ? PITCH_LENGTH : 0;
+  const dist      = Math.abs(goalX - shooter.x);
+  const openAngle = computeOpenAngle(shooter.x, shooter.y, goalX);
+  const pressure  = state.players
+    .filter(p => p.team !== shooter.team)
+    .filter(p => Math.hypot(p.x - shooter.x, p.y - shooter.y) < 5)
+    .length;
+  const xg = computeXG(dist, openAngle, pressure);
+
+  gameBus.emit('shot', { player: shooter.id, xg });
 
   return {
     ...state,
-    shot: { shooterId: shooter.id, fromX: shooter.x, fromY: shooter.y, toX, toY, t: 0 },
+    shot: { shooterId: shooter.id, fromX: shooter.x, fromY: shooter.y, toX, toY, t: 0, xg },
   };
 }
 
@@ -587,28 +607,9 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
       const shooter     = s.players.find(p => p.id === shooterId)!;
       const defendingGK = s.players.find(p => p.team !== shooter.team && p.role === 'GK') ?? null;
 
-      // No GK present (e.g. test scenarios) — shot on target is always a goal
-      if (!defendingGK) {
-        const inPosts = toY >= GOAL_Y_MIN && toY <= GOAL_Y_MAX;
-        if (inPosts) {
-          const newScore = { ...s.score, [shooter.team]: s.score[shooter.team] + 1 };
-          gameBus.emit('goalScored', { team: shooter.team, score: newScore, scorerId: shooter.id });
-          const concedingTeam = shooter.team === 'A' ? 'B' : 'A';
-          return {
-            state: resetToKickoff({ ...s, score: newScore }, concedingTeam),
-            passCompleted: false, tackled: false, goalScored: shooter.team,
-          };
-        }
-        // Off target — give ball back to shooter
-        return {
-          state: { ...s, shot: null, ballHolderId: shooter.id },
-          passCompleted: false, tackled: false, goalScored: null,
-        };
-      }
+      const { isGoal, inPosts } = resolveShot(shooter, defendingGK, s.shot);
 
-      const { saved, saveChance, gkDist, inPosts } = resolveGKSave(defendingGK, toY);
-
-      if (inPosts && !saved) {
+      if (inPosts && isGoal) {
         const newScore = { ...s.score, [shooter.team]: s.score[shooter.team] + 1 };
         gameBus.emit('goalScored', { team: shooter.team, score: newScore, scorerId: shooter.id });
         const concedingTeam = shooter.team === 'A' ? 'B' : 'A';
@@ -616,14 +617,22 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
           state: resetToKickoff({ ...s, score: newScore }, concedingTeam),
           passCompleted: false, tackled: false, goalScored: shooter.team,
         };
+      } else if (!inPosts && !defendingGK) {
+        // No GK present and off target — give ball back to shooter
+        return {
+          state: { ...s, shot: null, ballHolderId: shooter.id },
+          passCompleted: false, tackled: false, goalScored: null,
+        };
       } else {
         // GK save or shot off target — apply goal kick positioning for GK's team
-        const gkFormation = defendingGK.team === 'A' ? s.formationA : s.formationB;
+        const gkOwner = defendingGK ?? shooter; // if no GK, shooter's team acts as "keeper"
+        const gkFormation = gkOwner.team === 'A' ? s.formationA : s.formationB;
         const goalKickLayout = getFormationSetPieces(gkFormation.id)?.goalKick;
         let gkPlayers = s.players;
-        if (goalKickLayout) gkPlayers = applySetPieceToTeam(gkPlayers, defendingGK.team, goalKickLayout);
+        if (goalKickLayout && defendingGK) gkPlayers = applySetPieceToTeam(gkPlayers, defendingGK.team, goalKickLayout);
+        const newHolder = defendingGK ?? shooter;
         return {
-          state: { ...s, shot: null, ballHolderId: defendingGK.id, players: gkPlayers, kickoffCountdown: 1 },
+          state: { ...s, shot: null, ballHolderId: newHolder.id, players: gkPlayers, kickoffCountdown: 1 },
           passCompleted: false, tackled: false, goalScored: null,
         };
       }
@@ -700,8 +709,13 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
         return { state: startPass(s), passCompleted: false, tackled: false, goalScored: null };
       }
 
+      const isUnderPressure = s.players.some(p =>
+        p.team !== carrier.team &&
+        (decisions[p.id]?.type === 'press' || decisions[p.id]?.type === 'tackle'),
+      );
+      const accelBurst   = isUnderPressure ? wb.acceleration * CARRY_ACCEL_SPEED_BOOST : 0;
       const recoveryMult = carrier.recoveryTime > 0 ? TACKLE_RECOVERY_SPEED_FACTOR : 1;
-      const step = wb.carrySpeed * recoveryMult * dt;
+      const step = (wb.carrySpeed + accelBurst) * recoveryMult * dt;
       const newX = Math.max(carrier.bounds.minX, Math.min(carrier.bounds.maxX, carrier.x + holderDecision.dx * step));
       const newY = Math.max(carrier.bounds.minY, Math.min(carrier.bounds.maxY, carrier.y + holderDecision.dy * step));
 

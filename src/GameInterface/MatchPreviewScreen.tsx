@@ -11,7 +11,7 @@ import {
   BUILD_UP_OPTIONS,
   DEFAULT_TACTICS,
 } from "@/types/tacticsTypes";
-import type { TacticsConfig } from "@/types/tacticsTypes";
+import type { TacticsConfig, TacticsSave } from "@/types/tacticsTypes";
 import { getMainRole, MAIN_ROLE_ABBR, getPositionColor } from "@/GameInterface/positionHelpers";
 import { ClubLogo } from "@/GameInterface/Components/ClubLogo";
 
@@ -277,6 +277,7 @@ interface MatchSetupData {
   myFormation: { id: string; attacking: FormationSlotDef[] };
   oppFormation: { id: string; attacking: FormationSlotDef[] };
   myLineup: string[];
+  myTactics?: TacticsSave;
 }
 
 interface SaveData {
@@ -292,6 +293,7 @@ export function MatchPreviewScreen() {
   const [opponentSquad, setOpponentSquad] = useState<Squad | null>(null);
   const [loading, setLoading] = useState(true);
   const [noMatchDay, setNoMatchDay] = useState(false);
+  const [matchSetupError, setMatchSetupError] = useState<string | null>(null);
   const [commencing, setCommencing] = useState(false);
 
   useEffect(() => {
@@ -303,7 +305,13 @@ export function MatchPreviewScreen() {
     setMySquadId(squadId);
 
     Promise.all([
-      fetch("/api/match-setup").then((r) => r.json() as Promise<MatchSetupData>),
+      fetch(`/api/match-setup?saveId=${encodeURIComponent(s.saveId)}`).then(async (r) => {
+        const j = (await r.json()) as Record<string, unknown>;
+        if (!r.ok) {
+          throw new Error(typeof j.error === "string" ? j.error : `match-setup failed (${r.status})`);
+        }
+        return j as unknown as MatchSetupData;
+      }),
       fetch(`/api/saves/${s.saveId}`).then((r) => r.json() as Promise<SaveData>),
     ])
       .then(([setup, saveData]) => {
@@ -338,6 +346,9 @@ export function MatchPreviewScreen() {
           .then(setOpponentSquad)
           .catch(() => setOpponentSquad(setup.opponentSquad));
       })
+      .catch((e) => {
+        setMatchSetupError(e instanceof Error ? e.message : String(e));
+      })
       .finally(() => setLoading(false));
   }, []);
 
@@ -360,6 +371,18 @@ export function MatchPreviewScreen() {
         <div className="text-center space-y-3">
           <div className="w-8 h-8 border-2 border-primary border-t-transparent rounded-full animate-spin mx-auto" />
           <p className="text-muted-foreground text-sm">Loading match preview…</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (matchSetupError) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center p-6">
+        <div className="max-w-lg text-center space-y-3">
+          <p className="text-destructive font-bold text-lg">Cannot load match setup</p>
+          <p className="text-muted-foreground text-sm m-0">{matchSetupError}</p>
+          <p className="text-muted-foreground text-xs m-0">Save Formation and Tactics (11 starters) then try again.</p>
         </div>
       </div>
     );

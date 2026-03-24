@@ -7,6 +7,8 @@ import { readdir } from "fs/promises";
 import type { Squad } from "@/types/playerTypes";
 import { emptySeasonLog } from "@/types/playerTypes";
 import { simulateMatch } from "@/GameEngine/Domain/SimulateMatch";
+import { DEFAULT_TACTICS } from "@/types/tacticsTypes";
+import type { TacticsSave } from "@/types/tacticsTypes";
 
 const DATA_DIR       = new URL("../Data",            import.meta.url).pathname;
 const FORMATIONS_DIR = new URL("../Data/formations", import.meta.url).pathname;
@@ -122,16 +124,23 @@ export const apiRoutes = {
   },
 
   /**
-   * Returns everything the match screen needs to start a live game:
-   *   - The user's active save (most recently updated)
-   *   - The user's squad
-   *   - An opponent squad (highest-ranked team in the same league that isn't the user)
-   *   - Formation role lists for both teams
+   * Returns everything the match screen needs to start a live game.
+   * With `?saveId=…`, the user's club must have tactics on disk with a full 11-player lineup
+   * and a valid formation file — otherwise 400/404. Without `saveId`, falls back to the latest save
+   * and may synthesize tactics defaults (legacy).
    */
-  "/api/match-setup": async () => {
+  "/api/match-setup": async (req: Request) => {
+    const url = new URL(req.url);
+    const saveIdParam = url.searchParams.get("saveId");
     const saves = await saveService.listSaves();
-    const save: SaveMeta | null = saves[0] ?? null;
-    if (!save) return Response.json({ error: "no save found" }, { status: 404 });
+    let save: SaveMeta | null = null;
+    if (saveIdParam) {
+      save = await saveService.getMeta(saveIdParam);
+      if (!save) return Response.json({ error: "save not found" }, { status: 404 });
+    } else {
+      save = saves[0] ?? null;
+      if (!save) return Response.json({ error: "no save found" }, { status: 404 });
+    }
 
     const mySquad = await saveService.getSquad(save.id, save.leagueSlug, save.clubSlug);
     if (!mySquad) return Response.json({ error: "squad not found" }, { status: 404 });
@@ -151,12 +160,45 @@ export const apiRoutes = {
       opponentSquad = await saveService.getSquad(save.id, save.leagueSlug, oppSlug);
     }
 
-    const tactics        = await saveService.getTactics(save.id);
-    const myFormationId  = tactics?.formation ?? save.formation ?? "4-3-3";
+    const tacticsRaw = await saveService.getTactics(save.id);
+
+    let myTactics: TacticsSave;
+    if (saveIdParam) {
+      if (!tacticsRaw) {
+        return Response.json({ error: "tactics not found for this save" }, { status: 404 });
+      }
+      if (!tacticsRaw.lineup || tacticsRaw.lineup.length !== 11) {
+        return Response.json(
+          {
+            error:
+              "starting lineup must have 11 players — open Formation & Tactics and click Save",
+          },
+          { status: 400 },
+        );
+      }
+      myTactics = tacticsRaw;
+    } else {
+      const myFormationIdFallback = tacticsRaw?.formation ?? save.formation ?? "4-3-3";
+      myTactics = tacticsRaw ?? {
+        formation:      myFormationIdFallback,
+        pressing_style: save.pressing_style ?? DEFAULT_TACTICS.pressing_style,
+        defensive_line: save.defensive_line ?? DEFAULT_TACTICS.defensive_line,
+        width:          save.width          ?? DEFAULT_TACTICS.width,
+        build_up:       save.build_up       ?? DEFAULT_TACTICS.build_up,
+        offside_trap:   save.offside_trap   ?? DEFAULT_TACTICS.offside_trap,
+        lineup:         [],
+      };
+    }
+
+    const myFormationId = myTactics.formation;
     const oppFormationId = "4-3-3";
 
     const myFormFile  = Bun.file(`${FORMATIONS_DIR}/${myFormationId}.json`);
     const oppFormFile = Bun.file(`${FORMATIONS_DIR}/${oppFormationId}.json`);
+
+    if (saveIdParam && !(await myFormFile.exists())) {
+      return Response.json({ error: `formation "${myFormationId}" not found` }, { status: 404 });
+    }
 
     const myFormation  = (await myFormFile.exists())  ? await myFormFile.json()  : null;
     const oppFormation = (await oppFormFile.exists()) ? await oppFormFile.json() : null;
@@ -197,7 +239,8 @@ export const apiRoutes = {
       opponentSquad,
       myFormation:  myFormation  ?? defaultFormation,
       oppFormation: oppFormation ?? defaultFormation,
-      myLineup:     tactics?.lineup ?? [],
+      myLineup:     myTactics.lineup ?? [],
+      myTactics,
     });
   },
 

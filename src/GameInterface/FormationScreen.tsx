@@ -2,17 +2,18 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { Gauge, Shield, ArrowLeftRight, TrendingUp, Save, Users, UserPlus, Star, Zap } from "lucide-react";
 import { TopNavigation } from "@/GameInterface/Components/TopNavigation";
 import { StatusBar } from "@/GameInterface/Components/StatusBar";
-import { loadSession, updateSaveFormation, updateSaveTactics, saveFormationAndTactics } from "@/GameInterface/gameSession";
+import { loadSession, saveSession, updateSaveFormation, updateSaveTactics, saveFormationAndTactics } from "@/GameInterface/gameSession";
 import type { GameSession } from "@/GameInterface/gameSession";
 import { getFormationSlots } from "@/types/formationSlots";
 import type { FormationSlot } from "@/types/formationSlots";
+import { SUPPORTED_FORMATIONS } from "@/GameEngine/Domain/SetPieceLayouts";
 import {
   PRESSING_OPTIONS,
   DEFENSIVE_LINE_OPTIONS,
   WIDTH_OPTIONS,
   BUILD_UP_OPTIONS,
 } from "@/types/tacticsTypes";
-import type { PressingStyle, DefensiveLine, TeamWidth, BuildUpStyle } from "@/types/tacticsTypes";
+import type { PressingStyle, DefensiveLine, TeamWidth, BuildUpStyle, TacticsSave } from "@/types/tacticsTypes";
 import type { Squad, RosterPlayer, PlayerStatsRecord } from "@/types/playerTypes";
 import { getMainRole, MAIN_ROLE_ABBR } from "@/GameInterface/positionHelpers";
 
@@ -21,6 +22,12 @@ interface FormationOption {
 }
 
 const DEFAULT_FORMATION = "4-3-3";
+
+const FORMATION_BLURBS: Record<string, string> = {
+  "4-3-3": "Three forwards up top with midfield control and defensive stability.",
+  "4-4-2": "Paired strikers backed by a balanced flat four across midfield.",
+  "3-5-2": "Five midfielders dominate possession with wing-backs providing width.",
+};
 
 const TACTIC_META: {
   key: string;
@@ -84,7 +91,23 @@ export function FormationScreen() {
 
     fetch(`/api/saves/${s.saveId}/tactics`)
       .then((r) => r.json())
-      .then((t: { lineup?: string[] }) => { if (t.lineup) setLineup(t.lineup); })
+      .then((t: TacticsSave) => {
+        if (t.lineup?.length) setLineup(t.lineup);
+        setSession((prev) => {
+          if (!prev) return prev;
+          const merged: GameSession = {
+            ...prev,
+            formation: t.formation,
+            pressing_style: t.pressing_style,
+            defensive_line: t.defensive_line,
+            width: t.width,
+            build_up: t.build_up,
+            offside_trap: t.offside_trap,
+          };
+          saveSession(merged);
+          return merged;
+        });
+      })
       .catch(() => {});
   }, []);
 
@@ -128,19 +151,23 @@ export function FormationScreen() {
   }
 
   async function handleSave() {
-    if (!session || saveStatus === "saving") return;
+    if (!session || saveStatus === "saving" || !squad) return;
     setSaveStatus("saving");
     try {
+      const starting11Ids = getOrderedPlayers(squad.players)
+        .slice(0, 11)
+        .map((p) => p.id);
       const updated = await saveFormationAndTactics(session.saveId, {
-        formation:      session.formation,
+        formation:      formationId,
         pressing_style: session.pressing_style,
         defensive_line: session.defensive_line,
         width:          session.width,
         build_up:       session.build_up,
         offside_trap:   session.offside_trap,
-        lineup,
+        lineup:         starting11Ids,
       });
       setSession(updated);
+      setLineup(starting11Ids);
       setSaveStatus("saved");
       setTimeout(() => setSaveStatus("idle"), 2000);
     } catch {
@@ -271,20 +298,33 @@ export function FormationScreen() {
                   Select Formation
                 </h3>
                 <div className="grid grid-cols-3 gap-2">
-                  {formations.map((f) => (
-                    <button
-                      key={f.id}
-                      onClick={() => handleSelectFormation(f.id)}
-                      disabled={updating}
-                      className={`px-3 py-3 rounded-lg text-sm font-bold uppercase tracking-wider transition-all duration-200 cursor-pointer border-0 ${
-                        f.id === formationId
-                          ? "bg-primary text-primary-foreground glow-primary-sm"
-                          : "bg-secondary/50 text-foreground border border-border/50 hover:border-primary/50 hover:bg-primary/10"
-                      } disabled:opacity-50 disabled:cursor-not-allowed`}
-                    >
-                      {f.id}
-                    </button>
-                  ))}
+                  {formations.map((f) => {
+                    const supported = SUPPORTED_FORMATIONS.has(f.id);
+                    const isActive = f.id === formationId;
+                    return (
+                      <div key={f.id} className="relative group">
+                        <button
+                          onClick={() => supported ? handleSelectFormation(f.id) : undefined}
+                          disabled={updating || !supported}
+                          className={`w-full px-3 py-3 rounded-lg text-sm font-bold uppercase tracking-wider transition-all duration-200 border-0 ${
+                            isActive
+                              ? "bg-primary text-primary-foreground glow-primary-sm cursor-pointer"
+                              : supported
+                              ? "bg-secondary/50 text-foreground border border-border/50 hover:border-primary/50 hover:bg-primary/10 cursor-pointer"
+                              : "bg-muted/20 text-muted-foreground/40 border border-border/20 cursor-not-allowed"
+                          }`}
+                        >
+                          {f.id}
+                        </button>
+                        {!supported && (
+                          <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 px-2 py-1 rounded-md bg-card border border-border shadow-lg text-[10px] text-muted-foreground whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none z-50">
+                            Coming soon
+                            <div className="absolute top-full left-1/2 -translate-x-1/2 w-2 h-2 bg-card border-r border-b border-border rotate-45 -mt-1" />
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
                 {formations.length === 0 && (
                   <p className="text-muted-foreground text-sm py-4 text-center m-0">No formations loaded.</p>
@@ -306,6 +346,11 @@ export function FormationScreen() {
                       <span className="font-bold text-foreground">{forwards}</span>
                     </div>
                   </div>
+                  {FORMATION_BLURBS[formationId] && (
+                    <p className="mt-3 text-[11px] text-muted-foreground leading-relaxed m-0">
+                      {FORMATION_BLURBS[formationId]}
+                    </p>
+                  )}
                 </div>
               </div>
             </div>
@@ -615,17 +660,20 @@ function FormationPitch({
         </span>
       </div>
 
-      <div className="relative w-full aspect-[3/4] bg-gradient-to-b from-emerald-900/40 to-emerald-950/60 rounded-xl overflow-hidden border border-emerald-800/50">
-        <svg className="absolute inset-0 w-full h-full" viewBox="0 0 100 100" preserveAspectRatio="none">
-          <rect x="5" y="5" width="90" height="90" fill="none" stroke="rgba(255,255,255,0.2)" strokeWidth="0.3" />
-          <line x1="5" y1="50" x2="95" y2="50" stroke="rgba(255,255,255,0.2)" strokeWidth="0.3" />
-          <circle cx="50" cy="50" r="12" fill="none" stroke="rgba(255,255,255,0.2)" strokeWidth="0.3" />
-          <circle cx="50" cy="50" r="0.8" fill="rgba(255,255,255,0.3)" />
-          <rect x="25" y="5" width="50" height="18" fill="none" stroke="rgba(255,255,255,0.2)" strokeWidth="0.3" />
-          <rect x="35" y="5" width="30" height="8" fill="none" stroke="rgba(255,255,255,0.2)" strokeWidth="0.3" />
-          <rect x="25" y="77" width="50" height="18" fill="none" stroke="rgba(255,255,255,0.2)" strokeWidth="0.3" />
-          <rect x="35" y="87" width="30" height="8" fill="none" stroke="rgba(255,255,255,0.2)" strokeWidth="0.3" />
-        </svg>
+      {/* Field layer is clipped; markers sit outside so hover cards are not cut off */}
+      <div className="relative w-full aspect-[3/4] rounded-xl border border-emerald-800/50">
+        <div className="absolute inset-0 rounded-xl overflow-hidden bg-gradient-to-b from-emerald-900/40 to-emerald-950/60">
+          <svg className="absolute inset-0 w-full h-full" viewBox="0 0 100 100" preserveAspectRatio="none">
+            <rect x="5" y="5" width="90" height="90" fill="none" stroke="rgba(255,255,255,0.2)" strokeWidth="0.3" />
+            <line x1="5" y1="50" x2="95" y2="50" stroke="rgba(255,255,255,0.2)" strokeWidth="0.3" />
+            <circle cx="50" cy="50" r="12" fill="none" stroke="rgba(255,255,255,0.2)" strokeWidth="0.3" />
+            <circle cx="50" cy="50" r="0.8" fill="rgba(255,255,255,0.3)" />
+            <rect x="25" y="5" width="50" height="18" fill="none" stroke="rgba(255,255,255,0.2)" strokeWidth="0.3" />
+            <rect x="35" y="5" width="30" height="8" fill="none" stroke="rgba(255,255,255,0.2)" strokeWidth="0.3" />
+            <rect x="25" y="77" width="50" height="18" fill="none" stroke="rgba(255,255,255,0.2)" strokeWidth="0.3" />
+            <rect x="35" y="87" width="30" height="8" fill="none" stroke="rgba(255,255,255,0.2)" strokeWidth="0.3" />
+          </svg>
+        </div>
 
         {slots.map((slot, i) => {
           const topPct = 100 - slot.y;
@@ -633,12 +681,26 @@ function FormationPitch({
           const isSelected = selectedSlotIdx === i;
           const avg = player ? computeAvg(player.stats) : 0;
           const energy = player?.seasonLog?.fitness ?? 100;
+          const tipAlign =
+            slot.x < 38 ? "left" : slot.x > 62 ? "right" : "center";
+          const tipPanelPos =
+            tipAlign === "left"
+              ? "left-0 translate-x-0"
+              : tipAlign === "right"
+                ? "right-0 left-auto translate-x-0"
+                : "left-1/2 -translate-x-1/2";
+          const tipArrowPos =
+            tipAlign === "left"
+              ? "left-6 -translate-x-1/2"
+              : tipAlign === "right"
+                ? "right-6 -translate-x-1/2"
+                : "left-1/2 -translate-x-1/2";
 
           return (
             <div
               key={`${slot.role}-${i}`}
               className={`absolute -translate-x-1/2 -translate-y-1/2 transition-all duration-200 group ${
-                isSelected ? "scale-110 z-20" : "hover:scale-105 z-10"
+                isSelected ? "scale-110 z-20" : "hover:scale-105 z-10 hover:z-[100]"
               }`}
               style={{ left: `${slot.x}%`, top: `${topPct}%` }}
             >
@@ -664,7 +726,9 @@ function FormationPitch({
                   </div>
 
                   <div className="opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none">
-                    <div className="absolute z-50 bottom-full left-1/2 -translate-x-1/2 mb-2 w-48 p-3 rounded-xl bg-card border border-border shadow-xl">
+                    <div
+                      className={`absolute z-[100] bottom-full mb-2 w-48 p-3 rounded-xl bg-card border border-border shadow-xl ${tipPanelPos}`}
+                    >
                       <div className="flex items-center justify-between mb-2">
                         <span className="font-bold text-foreground text-xs">{player.name}</span>
                         <span className="text-[10px] px-1.5 py-0.5 rounded bg-primary/20 text-primary font-semibold">
@@ -692,7 +756,9 @@ function FormationPitch({
                           </div>
                         </div>
                       </div>
-                      <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 w-4 h-4 bg-card border-r border-b border-border rotate-45" />
+                      <div
+                        className={`absolute -bottom-2 w-4 h-4 bg-card border-r border-b border-border rotate-45 ${tipArrowPos}`}
+                      />
                     </div>
                   </div>
                 </>

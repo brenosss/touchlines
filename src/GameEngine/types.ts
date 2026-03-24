@@ -85,6 +85,13 @@ export interface WithoutBallStats {
   tackleChance: number;
   /** 0..1 probability of intercepting a pass in flight (driven by pressing + vision). */
   interceptionChance: number;
+  // GK-specific (0 for non-GKs)
+  /** 0..1 — being in the correct place before the shot arrives. */
+  gkPositioning: number;
+  /** 0..1 — reacting to close-range shots. */
+  gkReflex: number;
+  /** 0..1 — reaching shots far from current position. */
+  gkDiving: number;
 }
 
 export interface PlayerStats {
@@ -160,6 +167,8 @@ export interface ShotState {
   toY: number;
   /** 0..1 flight progress */
   t: number;
+  /** Base shot quality (expected goals) — distance, angle, pressure only. */
+  xg: number;
 }
 
 export interface GameState {

@@ -22,11 +22,10 @@ export const PITCH_WIDTH  = 74;
 export const GOAL_Y_MIN = 33;
 export const GOAL_Y_MAX = 41;
 
-/** Maximum distance (yards) at which a GK has any chance of saving. */
-export const GK_SAVE_RANGE = 5;
-
 export const SHOT_SPEED      = 2.0;
 export const TACKLE_COOLDOWN = 1.2;
+/** Acceleration burst multiplier for a carrier being pressed — mirrors PRESS_ACCEL_SPEED_BOOST. */
+export const CARRY_ACCEL_SPEED_BOOST = 1.0;
 /** Fixed physical tackle range in yards — all players are roughly the same size. */
 export const TACKLE_RANGE    = 2.0;
 
@@ -80,34 +79,80 @@ export function computeShotAim(shooter: GamePlayer): ShotAim {
   return { toX, toY };
 }
 
-// ── GK save ──────────────────────────────────────────────────────────────────
+// ── xG / shot resolution ─────────────────────────────────────────────────────
 
-export interface SaveResult {
-  saved: boolean;
-  saveChance: number;
-  gkDist: number;
-  inPosts: boolean;
+export const MAX_XG             = 0.6;
+export const MAX_OPEN_ANGLE     = Math.PI / 3;   // ~60° — wide-open central shot
+export const XG_DIST_DECAY      = 18;            // yards — controls distance falloff
+export const XG_PRESSURE_SCALE  = 0.2;           // per defender in pressure radius
+export const GK_DISTANCE_SCALE  = 20;            // yards — far vs close GK threshold
+export const SHOOTER_EFFECT_MIN = 0.7;
+export const SHOOTER_EFFECT_MAX = 1.3;
+export const GK_EFFECT_MIN      = 0.4;
+export const GK_EFFECT_MAX      = 0.9;
+
+function clamp(v: number, lo: number, hi: number): number {
+  return v < lo ? lo : v > hi ? hi : v;
 }
 
 /**
- * Determine whether the GK saves the shot.
- *
- * Save probability is a linear function of distance:
- *   - gkDist === 0           → 100 % save
- *   - gkDist >= GK_SAVE_RANGE → 0 % save
+ * Compute base shot quality (xG) from spatial context alone.
+ * Does NOT include shooter or GK attributes.
  */
-export function resolveGKSave(gk: GamePlayer, shotTargetY: number): SaveResult {
-  const gkDist  = Math.abs(gk.y - shotTargetY);
-  const inPosts = shotTargetY >= GOAL_Y_MIN && shotTargetY <= GOAL_Y_MAX;
+export function computeXG(dist: number, openAngle: number, pressure: number): number {
+  const distFactor     = Math.exp(-dist / XG_DIST_DECAY);
+  const angleFactor    = clamp(openAngle / MAX_OPEN_ANGLE, 0.2, 1);
+  const pressureFactor = clamp(1 - pressure * XG_PRESSURE_SCALE, 0.5, 1);
+  return clamp(distFactor * angleFactor * pressureFactor, 0, MAX_XG);
+}
 
-  if (!inPosts) {
-    return { saved: false, saveChance: 0, gkDist, inPosts };
-  }
+/**
+ * Shooter execution quality. Uses existing `shootAccuracy` (0..0.95) from TeamLineup.
+ * Maps to a multiplier: average finisher ~1.0, elite ~1.3, poor ~0.7.
+ */
+export function computeShooterEffect(shooter: GamePlayer): number {
+  const val = SHOOTER_EFFECT_MIN
+    + shooter.stats.withBall.shootAccuracy * (SHOOTER_EFFECT_MAX - SHOOTER_EFFECT_MIN) / 0.95;
+  return clamp(val, SHOOTER_EFFECT_MIN, SHOOTER_EFFECT_MAX);
+}
 
-  const saveChance = Math.max(0, 1 - gkDist / GK_SAVE_RANGE);
-  const saved = Math.random() < saveChance;
+/**
+ * GK quality multiplier. Closer shots emphasise reflex; far shots emphasise diving.
+ * Positioning is always applied. Returns a value < 1 that reduces goalChance.
+ */
+export function computeGKEffect(gk: GamePlayer, distToGoal: number): number {
+  const closeWeight = clamp(1 - distToGoal / GK_DISTANCE_SCALE, 0, 1);
+  const farWeight   = 1 - closeWeight;
+  const { gkPositioning, gkReflex, gkDiving } = gk.stats.withoutBall;
+  const gkSkill = gkPositioning * 0.5 + gkReflex * closeWeight * 0.3 + gkDiving * farWeight * 0.2;
+  // gkSkill 0..1 → penalty 1.0..0.5
+  return clamp(1 - gkSkill / 2, GK_EFFECT_MIN, GK_EFFECT_MAX);
+}
 
-  return { saved, saveChance, gkDist, inPosts };
+export interface ShotResult {
+  isGoal:     boolean;
+  goalChance: number;
+  inPosts:    boolean;
+}
+
+/**
+ * Resolve a shot outcome using xG × shooterEffect × gkEffect.
+ * Pass `gk = null` to skip GK resistance (no GK present).
+ */
+export function resolveShot(
+  shooter: GamePlayer,
+  gk: GamePlayer | null,
+  shot: import('@/GameEngine/types').ShotState,
+): ShotResult {
+  const inPosts = shot.toY >= GOAL_Y_MIN && shot.toY <= GOAL_Y_MAX;
+  if (!inPosts) return { isGoal: false, goalChance: 0, inPosts };
+
+  const shooterEffect = computeShooterEffect(shooter);
+  const gkEffect      = gk
+    ? computeGKEffect(gk, Math.hypot(shooter.x - shot.toX, shooter.y - shot.toY))
+    : 1.0;
+  const goalChance = clamp(shot.xg * shooterEffect * gkEffect, 0, 1);
+  return { isGoal: Math.random() < goalChance, goalChance, inPosts };
 }
 
 // ── Tackle ───────────────────────────────────────────────────────────────────

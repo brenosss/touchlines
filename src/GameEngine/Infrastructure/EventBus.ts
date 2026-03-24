@@ -17,7 +17,7 @@ export interface GameEvents {
 
   // ── Shot event ───────────────────────────────────────────────────────────
   /** Emitted the moment a player takes a shot. */
-  shot: { player: number };
+  shot: { player: number; xg: number };
 
   // ── Defensive events ─────────────────────────────────────────────────────
   /** Emitted on every tackle attempt (success or failure). */

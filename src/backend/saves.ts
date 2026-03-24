@@ -129,6 +129,14 @@ export const saveRoutes = {
       };
 
       await saveService.saveTactics(id, updated);
+      await saveService.updateMeta(id, {
+        formation:      updated.formation,
+        pressing_style: updated.pressing_style,
+        defensive_line: updated.defensive_line,
+        width:          updated.width,
+        build_up:       updated.build_up,
+        offside_trap:   updated.offside_trap,
+      });
       return Response.json(updated);
     }
 

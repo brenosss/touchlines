@@ -1,8 +1,8 @@
 /**
  * DecisionTree — pure per-player decision evaluation.
  *
- * Deliberately imports ONLY from types.ts and CarryConfig.ts so it never
- * creates a circular dependency with gameState.ts. All context needed for a
+ * Imports types, CarryConfig, role data (`roleEngineData`), and configs — not
+ * gameState — so there is no circular dependency with the match loop. All context needed for a
  * decision is passed as arguments.
  *
  * ALL player-level choices (shoot vs pass, tackle vs press, etc.) belong
@@ -17,6 +17,7 @@
  */
 
 import type { GamePlayer, PlayerRole } from '@/GameEngine/types';
+import { roleEngine } from '@/GameEngine/Domain/roleEngineData';
 import { CARRY_CONFIG } from '@/GameEngine/Configs/CarryConfig';
 import { getDefenseConfig } from '@/GameEngine/Configs/DefenseConfig';
 import { getTeamCarryConfig } from '@/GameEngine/Configs/AttackConfig';
@@ -107,21 +108,6 @@ function getCrowdPenalty(
   return raw * (1 - visionNorm * CARRY_CONFIG.VISION_CROWD_REDUCTION);
 }
 
-/** Role-specific tendency to carry the ball. Returns 0..1. */
-function getRoleCarryBias(role: PlayerRole): number {
-  switch (role) {
-    case 'LW': case 'RW': return 0.9;
-    case 'LM': case 'RM': return 0.8;
-    case 'ST':            return 0.6;
-    case 'CAM': case 'CM': return 0.5;
-    case 'LWB': case 'RWB': return 0.6;
-    case 'LB': case 'RB': return 0.4;
-    case 'CDM':           return 0.3;
-    case 'CB':            return 0.15;
-    case 'GK': default:   return 0;
-  }
-}
-
 /** Speed bonus — faster players exploit open forward lanes better. */
 function getSpeedBonus(player: GamePlayer, progressScore: number): number {
   return player.stats.withBall.speed * progressScore * CARRY_CONFIG.SPEED_WEIGHT;
@@ -192,7 +178,7 @@ export function evaluateCarryLane(
     angleScore     * cfg.ANGLE_WEIGHT      -
     crowdPenalty   * cfg.CROWD_PENALTY_WEIGHT;
 
-  const roleBias          = getRoleCarryBias(player.role);
+  const roleBias          = roleEngine(player.role).carryBias;
   const speedBonus        = getSpeedBonus(player, progressScore);
   const accelerationBonus = getAccelerationBonus(player, opponents);
   const visionBonus       = getVisionBonus(player, progressScore, angleScore);

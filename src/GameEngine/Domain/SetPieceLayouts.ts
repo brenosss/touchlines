@@ -180,10 +180,10 @@ const f442: FormationSetPieces = {
     { role: 'CB',  x: 38, y: 28 },
     { role: 'CB',  x: 38, y: 46 },
     { role: 'RB',  x: 36, y: 63 },
-    { role: 'LW',  x: 52, y:  9 },
+    { role: 'LM',  x: 52, y:  9 },
     { role: 'CM',  x: 50, y: 24 },
     { role: 'CM',  x: 50, y: 50 },
-    { role: 'RW',  x: 52, y: 65 },
+    { role: 'RM',  x: 52, y: 65 },
     { role: 'ST',  x: 57, y: 28 }, // ball taker
     { role: 'ST',  x: 57, y: 46 }, // partner
   ]},
@@ -194,10 +194,10 @@ const f442: FormationSetPieces = {
     { role: 'CB',  x: 14, y: 28 },
     { role: 'CB',  x: 14, y: 46 },
     { role: 'RB',  x: 13, y: 63 },
-    { role: 'LW',  x: 40, y:  9 },
+    { role: 'LM',  x: 40, y:  9 },
     { role: 'CM',  x: 38, y: 24 },
     { role: 'CM',  x: 38, y: 50 },
-    { role: 'RW',  x: 40, y: 65 },
+    { role: 'RM',  x: 40, y: 65 },
     { role: 'ST',  x: 60, y: 28 }, // circle rule will push to edge if inside
     { role: 'ST',  x: 60, y: 46 },
   ]},
@@ -208,23 +208,23 @@ const f442: FormationSetPieces = {
     { role: 'CB',  x: 15, y: 28 },
     { role: 'CB',  x: 15, y: 46 },
     { role: 'RB',  x: 13, y: 63 },
-    { role: 'LW',  x: 55, y:  9 },
+    { role: 'LM',  x: 55, y:  9 },
     { role: 'CM',  x: 38, y: 24 },
     { role: 'CM',  x: 38, y: 50 },
-    { role: 'RW',  x: 55, y: 65 },
+    { role: 'RM',  x: 55, y: 65 },
     { role: 'ST',  x: 60, y: 28 },
     { role: 'ST',  x: 60, y: 46 },
   ]},
 
   corner_Attack: { slots: [
-    { role: 'LW',  x: 115, y:  3 }, // taker
+    { role: 'LM',  x: 115, y:  3 }, // taker
     { role: 'ST',  x: 103, y: 37 }, // central aerial
     { role: 'ST',  x: 100, y: 28 }, // near post
     { role: 'CM',  x:  97, y: 50 }, // back post
     { role: 'CM',  x:  90, y: 28 }, // edge of box
     { role: 'CB',  x:  88, y: 46 }, // arrives late
     { role: 'CB',  x:  85, y: 22 }, // late support
-    { role: 'RW',  x:  80, y: 65 }, // outside box
+    { role: 'RM',  x:  80, y: 65 }, // outside box
     { role: 'LB',  x:  75, y: 18 }, // safety
     { role: 'RB',  x:  75, y: 56 }, // safety
     { role: 'GK',  x:  10, y: 37 }, // stays back
@@ -236,21 +236,21 @@ const f442: FormationSetPieces = {
     { role: 'CB',  x:  9, y: 28 },
     { role: 'CB',  x:  9, y: 46 },
     { role: 'RB',  x: 10, y: 62 },
-    { role: 'LW',  x: 22, y:  8 }, // counter threat
+    { role: 'LM',  x: 22, y:  8 }, // counter threat
     { role: 'CM',  x: 18, y: 22 },
     { role: 'CM',  x: 18, y: 52 },
-    { role: 'RW',  x: 22, y: 66 }, // counter threat
+    { role: 'RM',  x: 22, y: 66 }, // counter threat
     { role: 'ST',  x: 55, y: 28 }, // halfway (counter)
     { role: 'ST',  x: 55, y: 46 }, // halfway (counter)
   ]},
 
   throwIn_Attack: { slots: [
-    { role: 'LW',  x: 70, y:  2 }, // taker
+    { role: 'LM',  x: 70, y:  2 }, // taker
     { role: 'ST',  x: 75, y: 28 },
     { role: 'ST',  x: 72, y: 46 },
     { role: 'CM',  x: 65, y: 28 },
     { role: 'CM',  x: 65, y: 46 },
-    { role: 'RW',  x: 70, y: 72 },
+    { role: 'RM',  x: 70, y: 72 },
     { role: 'CB',  x: 40, y: 30 },
     { role: 'CB',  x: 40, y: 44 },
     { role: 'LB',  x: 30, y: 12 },
@@ -264,10 +264,10 @@ const f442: FormationSetPieces = {
     { role: 'CB',  x: 18, y: 28 },
     { role: 'CB',  x: 18, y: 46 },
     { role: 'RB',  x: 15, y: 63 },
-    { role: 'LW',  x: 50, y:  9 },
+    { role: 'LM',  x: 50, y:  9 },
     { role: 'CM',  x: 40, y: 24 },
     { role: 'CM',  x: 40, y: 50 },
-    { role: 'RW',  x: 50, y: 65 },
+    { role: 'RM',  x: 50, y: 65 },
     { role: 'ST',  x: 55, y: 28 },
     { role: 'ST',  x: 55, y: 46 },
   ]},
@@ -277,8 +277,8 @@ const f442: FormationSetPieces = {
     { role: 'ST',  x: 100, y: 28 },
     { role: 'CM',  x:  95, y: 50 },
     { role: 'CM',  x:  95, y: 24 },
-    { role: 'LW',  x: 100, y: 46 }, // taker or target
-    { role: 'RW',  x:  98, y: 30 },
+    { role: 'LM',  x: 100, y: 46 }, // taker or target
+    { role: 'RM',  x:  98, y: 30 },
     { role: 'CB',  x:  88, y: 37 },
     { role: 'CB',  x:  85, y: 44 },
     { role: 'LB',  x:  75, y: 12 },
@@ -292,10 +292,10 @@ const f442: FormationSetPieces = {
     { role: 'CB',  x:  8, y: 28 },
     { role: 'CB',  x:  8, y: 46 },
     { role: 'RB',  x: 10, y: 59 },
-    { role: 'LW',  x: 35, y:  8 },
+    { role: 'LM',  x: 35, y:  8 },
     { role: 'CM',  x: 20, y: 22 },
     { role: 'CM',  x: 20, y: 52 },
-    { role: 'RW',  x: 35, y: 66 },
+    { role: 'RM',  x: 35, y: 66 },
     { role: 'ST',  x: 55, y: 28 },
     { role: 'ST',  x: 55, y: 46 },
   ]},
@@ -436,6 +436,9 @@ const f352: FormationSetPieces = {
 // ── Registry ─────────────────────────────────────────────────────────────────
 
 const REGISTRY: FormationSetPieces[] = [f433, f442, f352];
+
+/** Formation IDs that have full set piece layouts defined and are ready to use. */
+export const SUPPORTED_FORMATIONS = new Set<string>(['4-3-3', '4-4-2', '3-5-2']);
 
 /**
  * Look up the set piece layouts for a formation by ID.

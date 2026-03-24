@@ -1,7 +1,8 @@
 import type { GamePlayer, PlayerRole } from '@/GameEngine/types';
 import { evaluateCarryLane, rot } from '@/GameEngine/Domain/DecisionTree';
 import type { PlayerDecision } from '@/GameEngine/Domain/DecisionTree';
-import { OFF_BALL_CONFIG, OFF_BALL_ROLE_CARRY_DELTAS, getOffBallCarryConfig } from '@/GameEngine/Configs/OffBallConfig';
+import { roleEngine } from '@/GameEngine/Domain/roleEngineData';
+import { OFF_BALL_CONFIG, getOffBallCarryConfig } from '@/GameEngine/Configs/OffBallConfig';
 import { getTeamCarryConfig, getTeamAttackWidth, ATTACK_CONFIG } from '@/GameEngine/Configs/AttackConfig';
 
 const PITCH_LENGTH   = 115;
@@ -10,18 +11,7 @@ const GOAL_Y_MIN     = 33;
 const GOAL_Y_MAX     = 41;
 
 export function getOffBallBias(role: PlayerRole): number {
-  switch (role) {
-    case 'ST':             return 1.0;
-    case 'LW': case 'RW': return 0.9;
-    case 'CAM':            return 0.8;
-    case 'CM':             return 0.6;
-    case 'LM': case 'RM': return 0.7;
-    case 'CDM':            return 0.3;
-    case 'LB': case 'RB': return 0.15;
-    case 'LWB': case 'RWB': return 0.25;
-    case 'CB':             return 0.1;
-    case 'GK': default:    return 0;
-  }
+  return roleEngine(role).offBallBias;
 }
 
 function buildCandidateLanes(
@@ -174,7 +164,7 @@ export function evaluateOffBall(
     }
   }
 
-  const roleDeltas   = OFF_BALL_ROLE_CARRY_DELTAS[player.role];
+  const roleDeltas   = roleEngine(player.role).offBallCarryDeltas;
   const dropLaneBias = roleDeltas.dropLaneBias;
   // Scale role width preference by the team's tactical width setting:
   // narrow (0.3) suppresses width runs, wide (0.9) amplifies them.

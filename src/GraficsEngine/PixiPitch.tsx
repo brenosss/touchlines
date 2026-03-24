@@ -114,6 +114,28 @@ function drawYardReferences(g: Graphics, labels: Container, m: PitchMetrics) {
   }
 }
 
+/** Parse CSS hex (`#rgb`, `#rrggbb`) to Pixi fill color (0xRRGGBB). */
+function cssColorToPixiHex(css: string): number {
+  const s = css.trim();
+  if (!s.startsWith("#")) return 0x888888;
+  const hex = s.slice(1);
+  if (hex.length === 3) {
+    const r = parseInt(hex[0]! + hex[0]!, 16);
+    const g = parseInt(hex[1]! + hex[1]!, 16);
+    const b = parseInt(hex[2]! + hex[2]!, 16);
+    if (![r, g, b].every((n) => Number.isFinite(n))) return 0x888888;
+    return (r << 16) | (g << 8) | b;
+  }
+  if (hex.length >= 6) {
+    const n = parseInt(hex.slice(0, 6), 16);
+    return Number.isFinite(n) ? n : 0x888888;
+  }
+  return 0x888888;
+}
+
+const DEFAULT_TEAM_A = 0x2d6cdf;
+const DEFAULT_TEAM_B = 0xdf3b2d;
+
 function drawPitch(g: Graphics, m: PitchMetrics) {
   const LINE = { width: 2, color: 0xffffff, alpha: 0.9 };
   const { marginX: x, marginY: y, width, height } = m;
@@ -170,9 +192,24 @@ interface Props {
   gameSpeed?: number;
   /** Called with the nearest GamePlayer when the user clicks on the pitch. */
   onPlayerClick?: (player: import('../GameEngine/types').GamePlayer) => void;
+  /** Team A (home / user) kit color — CSS hex, e.g. `#a3e635`. Falls back to blue. */
+  teamAColor?: string;
+  /** Team B (away) kit color — CSS hex. Falls back to red. */
+  teamBColor?: string;
 }
 
-export function PixiPitch({ canvasWidth = 900, canvasHeight = 520, paused = false, debugMode = false, showYardRefs = false, initialState, gameSpeed = 1, onPlayerClick }: Props) {
+export function PixiPitch({
+  canvasWidth = 900,
+  canvasHeight = 520,
+  paused = false,
+  debugMode = false,
+  showYardRefs = false,
+  initialState,
+  gameSpeed = 1,
+  onPlayerClick,
+  teamAColor,
+  teamBColor,
+}: Props) {
   const hostRef          = useRef<HTMLDivElement | null>(null);
   const appRef           = useRef<Application | null>(null);
   const debugModeRef     = useRef(debugMode);
@@ -257,6 +294,19 @@ export function PixiPitch({ canvasWidth = 900, canvasHeight = 520, paused = fals
         return t;
       });
 
+      // Shot chance label — shown near ball holder in debug mode
+      const shotLblStyle = new TextStyle({
+        fontSize:   11,
+        fontFamily: 'monospace',
+        fontWeight: 'bold',
+        fill:       0xff8800,
+        dropShadow: { color: 0x000000, blur: 4, distance: 0, alpha: 1 },
+      });
+      const shotLbl = new Text({ text: '', style: shotLblStyle });
+      shotLbl.anchor.set(0.5, 1);
+      shotLbl.visible = false;
+      passLabelsCtr.addChild(shotLbl);
+
       const world = new Container();
       app.stage.addChild(world);
 
@@ -275,8 +325,11 @@ export function PixiPitch({ canvasWidth = 900, canvasHeight = 520, paused = fals
         dropShadow: { color: 0x000000, blur: 3, distance: 0, alpha: 0.8 },
       });
 
+      const fillA = teamAColor ? cssColorToPixiHex(teamAColor) : DEFAULT_TEAM_A;
+      const fillB = teamBColor ? cssColorToPixiHex(teamBColor) : DEFAULT_TEAM_B;
+
       for (const player of stateRef.current.players) {
-        const color = player.team === 'A' ? 0x2d6cdf : 0xdf3b2d;
+        const color = player.team === "A" ? fillA : fillB;
         const g = new Graphics();
         g.circle(0, 0, 10).fill(color);
         g.circle(0, 0, 10).stroke({ width: 2, color: 0x000000, alpha: 0.35 });
@@ -345,6 +398,7 @@ export function PixiPitch({ canvasWidth = 900, canvasHeight = 520, paused = fals
         // Debug overlays
         passLinesGfx.clear();
         for (const lbl of laneLabelPool) lbl.visible = false;
+        shotLbl.visible = false;
         if (debugModeRef.current) {
           const ballHolder = stateRef.current.players.find(p => p.id === stateRef.current.ballHolderId);
 
@@ -401,6 +455,33 @@ export function PixiPitch({ canvasWidth = 900, canvasHeight = 520, paused = fals
               const H   = 9;
               passLinesGfx.moveTo(ex, ey).lineTo(ex - H * Math.cos(ang - 0.45), ey - H * Math.sin(ang - 0.45)).stroke({ width: 2, color: 0xffcc00, alpha: 0.75 });
               passLinesGfx.moveTo(ex, ey).lineTo(ex - H * Math.cos(ang + 0.45), ey - H * Math.sin(ang + 0.45)).stroke({ width: 2, color: 0xffcc00, alpha: 0.75 });
+            }
+
+            // ── Shot range boundary + chance label (orange) ───────────────
+            const shootRange = ballHolder.stats.withBall.shootRange;
+            const attackDir  = ballHolder.attackDir as 1 | -1;
+            const distToGoal = attackDir === 1
+              ? PITCH_SPEC.lengthYds - ballHolder.x
+              : ballHolder.x;
+            // boundary line x (game coords) = goal line - shootRange (or + for left attackers)
+            const boundaryX = attackDir === 1
+              ? PITCH_SPEC.lengthYds - shootRange
+              : shootRange;
+            const { px: bndPx } = toPixel(boundaryX, 0);
+            const pitchTop    = m.marginY;
+            const pitchBottom = m.marginY + m.height;
+            passLinesGfx
+              .moveTo(bndPx, pitchTop)
+              .lineTo(bndPx, pitchBottom)
+              .stroke({ width: 1.5, color: 0xff8800, alpha: 0.40 });
+
+            if (distToGoal <= shootRange) {
+              const t = 1 - distToGoal / shootRange;
+              const chance = t * t;
+              shotLbl.text    = `SHOT ${Math.round(chance * 100)}%`;
+              shotLbl.x       = hx;
+              shotLbl.y       = hy - 20;
+              shotLbl.visible = true;
             }
           }
         }

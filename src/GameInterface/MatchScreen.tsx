@@ -10,6 +10,11 @@ import "@/GameEngine/Suport/DebugSubscriber";
 import "@/GameEngine/Domain/Statistics";
 import type { GameState, TeamId, Formation } from "@/GameEngine/types";
 import type { RosterPlayer } from "@/types/playerTypes";
+import type { TacticsSave } from "@/types/tacticsTypes";
+import { DEFAULT_TACTICS } from "@/types/tacticsTypes";
+import { loadSession } from "@/GameInterface/gameSession";
+import { applyTeamTacticsConfig } from "@/GameEngine/Configs/DefenseConfig";
+import { applyTeamAttackConfig } from "@/GameEngine/Configs/AttackConfig";
 import { TeamPanel } from "@/GameInterface/TeamPanel";
 import { ScoreBar, type TeamMeta } from "@/GameInterface/ScoreBar";
 import { clubLogoUrl, squadLogoUrl } from "@/GameInterface/Components/ClubLogo";
@@ -21,8 +26,35 @@ import { MatchOverlay } from "@/GameInterface/MatchOverlay";
 const PITCH_W = 640;
 const PITCH_H = 400;
 
+/** Team A must come from a saved tactics file — no silent defaults. */
+function assertSavedMyClubTactics(t: TacticsSave): void {
+  if (!t.formation || typeof t.formation !== "string") {
+    throw new Error("my club: tactics.formation is missing");
+  }
+  for (const key of ["pressing_style", "defensive_line", "width", "build_up"] as const) {
+    if (t[key] == null || typeof t[key] !== "string") {
+      throw new Error(`my club: tactics.${key} is missing`);
+    }
+  }
+  if (typeof t.offside_trap !== "boolean") {
+    throw new Error("my club: tactics.offside_trap must be a boolean");
+  }
+  if (!Array.isArray(t.lineup) || t.lineup.length !== 11) {
+    throw new Error(
+      `my club: starting lineup must have exactly 11 player IDs (got ${t.lineup?.length ?? 0})`,
+    );
+  }
+  for (let i = 0; i < t.lineup.length; i++) {
+    const id = t.lineup[i];
+    if (typeof id !== "string" || id.length === 0) {
+      throw new Error(`my club: tactics.lineup[${i}] is not a valid player id`);
+    }
+  }
+}
+
 export function MatchScreen() {
   const [gameState, setGameState] = useState<GameState | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [teamAMeta, setTeamAMeta] = useState<TeamMeta | undefined>();
   const [teamBMeta, setTeamBMeta] = useState<TeamMeta | undefined>();
   const [debug, setDebug] = useState(false);
@@ -38,18 +70,53 @@ export function MatchScreen() {
   const goalTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const overlayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Load match setup from save file + squad data
+  // Load match setup — team A requires saved tactics + 11-man lineup (see /api/match-setup?saveId=…)
   useEffect(() => {
-    fetch("/api/match-setup")
-      .then(r => r.json())
-      .then((data: {
-        save: { leagueSlug: string; clubSlug: string; clubName: string; clubColors: [string, string] };
-        mySquad:      { players: RosterPlayer[] };
-        opponentSquad: { id: string; name: string; colors: [string, string]; players: RosterPlayer[] } | null;
-        myFormation:  Formation;
-        oppFormation: Formation;
-        myLineup?:    string[];
-      }) => {
+    const session = loadSession();
+    if (!session?.saveId) {
+      setLoadError("No active save — open the game from Continue or New Game first.");
+      return;
+    }
+
+    const url = `/api/match-setup?saveId=${encodeURIComponent(session.saveId)}`;
+
+    fetch(url)
+      .then(async (r) => {
+        const body = (await r.json()) as Record<string, unknown>;
+        if (!r.ok) {
+          const msg = typeof body.error === "string" ? body.error : `match-setup failed (${r.status})`;
+          throw new Error(msg);
+        }
+        return body as {
+          save: { leagueSlug: string; clubSlug: string; clubName: string; clubColors: [string, string] };
+          mySquad: { players: RosterPlayer[] };
+          opponentSquad: { id: string; name: string; colors: [string, string]; players: RosterPlayer[] } | null;
+          myFormation: Formation;
+          oppFormation: Formation;
+          myLineup: string[];
+          myTactics: TacticsSave;
+        };
+      })
+      .then((data) => {
+        if (!data.myTactics) {
+          throw new Error("my club: missing myTactics in match setup response");
+        }
+        assertSavedMyClubTactics(data.myTactics);
+        if (!data.myFormation?.id) {
+          throw new Error("my club: missing formation data");
+        }
+        if (data.myFormation.id !== data.myTactics.formation) {
+          throw new Error(
+            `formation mismatch: file "${data.myFormation.id}" vs tactics "${data.myTactics.formation}"`,
+          );
+        }
+
+        const tactics = data.myTactics;
+        applyTeamTacticsConfig("A", tactics);
+        applyTeamAttackConfig("A", tactics);
+        applyTeamTacticsConfig("B", DEFAULT_TACTICS);
+        applyTeamAttackConfig("B", DEFAULT_TACTICS);
+
         const opponentPlayers = data.opponentSquad?.players ?? data.mySquad.players;
         const state = createMatchState(
           data.mySquad.players,
@@ -63,22 +130,23 @@ export function MatchScreen() {
         setRatings(getAllRatings());
         setGameState(state);
 
-        if (data.save) {
-          setTeamAMeta({
-            name: data.save.clubName,
-            primaryColor: data.save.clubColors[0],
-            secondaryColor: data.save.clubColors[1],
-            logoUrl: clubLogoUrl(data.save.leagueSlug, data.save.clubSlug),
-          });
-        }
+        setTeamAMeta({
+          name: data.save.clubName,
+          primaryColor: data.save.clubColors[0],
+          secondaryColor: data.save.clubColors[1],
+          logoUrl: clubLogoUrl(data.save.leagueSlug, data.save.clubSlug),
+        });
         if (data.opponentSquad) {
           setTeamBMeta({
             name: data.opponentSquad.name,
             primaryColor: data.opponentSquad.colors[0],
             secondaryColor: data.opponentSquad.colors[1],
-            logoUrl: squadLogoUrl(data.opponentSquad.id, data.save?.leagueSlug ?? ""),
+            logoUrl: squadLogoUrl(data.opponentSquad.id, data.save.leagueSlug),
           });
         }
+      })
+      .catch((e: unknown) => {
+        setLoadError(e instanceof Error ? e.message : String(e));
       });
   }, []);
 
@@ -124,6 +192,17 @@ export function MatchScreen() {
   useEffect(() => {
     setDebugMode(debug);
   }, [debug]);
+
+  if (loadError) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center p-6">
+        <div className="max-w-lg text-center space-y-3">
+          <p className="text-destructive font-black font-display uppercase tracking-wider text-sm">Cannot start match</p>
+          <p className="text-muted-foreground text-sm leading-relaxed m-0">{loadError}</p>
+        </div>
+      </div>
+    );
+  }
 
   if (!gameState) {
     return (
@@ -219,7 +298,16 @@ export function MatchScreen() {
 
         <div className="flex-1 flex flex-col min-w-0">
           <div className="flex-1 flex items-center justify-center">
-            <PixiPitch canvasWidth={PITCH_W} canvasHeight={PITCH_H} paused={paused} debugMode={debug} initialState={gameState} gameSpeed={gameSpeed} />
+            <PixiPitch
+              canvasWidth={PITCH_W}
+              canvasHeight={PITCH_H}
+              paused={paused}
+              debugMode={debug}
+              initialState={gameState}
+              gameSpeed={gameSpeed}
+              teamAColor={teamAMeta?.primaryColor}
+              teamBColor={teamBMeta?.primaryColor}
+            />
           </div>
           {showStats && <StatsPanel players={gameState.players} />}
           {debug && <DebugPanel gameState={gameState} />}

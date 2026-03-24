@@ -1,0 +1,30 @@
+import rolesJson from '@/Data/roles.json';
+import type { PlayerRole } from '@/GameEngine/types';
+
+/** Engine tuning for a pitch role — extends `roles.json` `engine` block. */
+export interface RoleEngineTuning {
+  ballSupportScale: number;
+  yRange: number;
+  bounds: { minX: number; maxX: number };
+  /** 0..1 — tendency to carry when on the ball (DecisionTree). */
+  carryBias: number;
+  /** 0..1 — off-ball attacking movement / create-space threshold (OffBallMovement). */
+  offBallBias: number;
+  /** Shoot range yards = base + finishing (1–10) × finishingScale. */
+  shootRange: { base: number; finishingScale: number };
+  /** Added to team carry weights for off-ball lane scoring (clamped per weight). */
+  offBallCarryDeltas: {
+    clearance: number;
+    progress: number;
+    angle: number;
+    crowd: number;
+    dropLaneBias: number;
+    widthBias: number;
+  };
+}
+
+const roles = rolesJson as Record<PlayerRole, { engine: RoleEngineTuning }>;
+
+export function roleEngine(role: PlayerRole): RoleEngineTuning {
+  return roles[role].engine;
+}
