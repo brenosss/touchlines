@@ -2,9 +2,10 @@ import { useEffect, useRef } from "react";
 import { Application, Container, Graphics, Text, TextStyle } from "pixi.js";
 import { tickState, getBallPos } from "@/GameEngine/Domain/gameState";
 import { getPassLanes } from "@/GameEngine/Domain/PassLanes";
-import { playerInterceptionCorridor } from "@/GameEngine/Infrastructure/ActionOutcomes";
+import { playerInterceptionCorridor, computeXG, computeOpenAngle } from "@/GameEngine/Infrastructure/ActionOutcomes";
 import { gameBus } from "@/GameEngine/Infrastructure/EventBus";
 import { GOAL_Y_MIN, GOAL_Y_MAX } from "@/GameEngine/Infrastructure/ActionOutcomes";
+import { decide } from "@/GameEngine/Domain/DecisionTree";
 
 const PITCH_SPEC = {
   lengthYds: 115,
@@ -196,6 +197,12 @@ interface Props {
   teamAColor?: string;
   /** Team B (away) kit color — CSS hex. Falls back to red. */
   teamBColor?: string;
+  /**
+   * Keep the Pixi ticker running while paused (renders every frame but skips tickState).
+   * Required for test-screen features like arrow-key player movement to appear immediately.
+   * In normal match mode this should be false (ticker stops on pause → no wasted CPU).
+   */
+  keepTickerAlive?: boolean;
 }
 
 export function PixiPitch({
@@ -209,11 +216,13 @@ export function PixiPitch({
   onPlayerClick,
   teamAColor,
   teamBColor,
+  keepTickerAlive = false,
 }: Props) {
   const hostRef          = useRef<HTMLDivElement | null>(null);
   const appRef           = useRef<Application | null>(null);
   const debugModeRef     = useRef(debugMode);
   const gameSpeedRef     = useRef(gameSpeed);
+  const pausedRef        = useRef(paused);
   const onPlayerClickRef = useRef(onPlayerClick);
 
   useEffect(() => { onPlayerClickRef.current = onPlayerClick; }, [onPlayerClick]);
@@ -221,13 +230,15 @@ export function PixiPitch({
   // Sync live props into refs so the ticker reads them without re-mounting
   useEffect(() => { debugModeRef.current = debugMode; }, [debugMode]);
   useEffect(() => { gameSpeedRef.current = gameSpeed; }, [gameSpeed]);
+  useEffect(() => { pausedRef.current    = paused;    }, [paused]);
 
-  // Stop/start the ticker whenever paused changes
+  // Stop/start ticker on pause — unless keepTickerAlive is set (test screen needs live rendering)
   useEffect(() => {
+    if (keepTickerAlive) return;
     const ticker = appRef.current?.ticker;
     if (!ticker) return;
     paused ? ticker.stop() : ticker.start();
-  }, [paused]);
+  }, [paused, keepTickerAlive]);
 
   useEffect(() => {
     if (!hostRef.current) return;
@@ -380,9 +391,13 @@ export function PixiPitch({
       app.ticker.add((ticker) => {
         const dt = ticker.deltaMS / 1000;
 
-        const { state: nextState } = tickState(stateRef.current, dt * gameSpeedRef.current);
-        stateRef.current = nextState;
-        gameBus.emit('stateChanged', stateRef.current);
+        // Only advance simulation when not paused; visuals always update so
+        // testCommand mutations (player moves, give-ball) are immediately visible.
+        if (!pausedRef.current) {
+          const { state: nextState } = tickState(stateRef.current, dt * gameSpeedRef.current);
+          stateRef.current = nextState;
+          gameBus.emit('stateChanged', stateRef.current);
+        }
 
         // Players: game pos → pixels (exact position)
         for (const player of stateRef.current.players) {
@@ -457,32 +472,19 @@ export function PixiPitch({
               passLinesGfx.moveTo(ex, ey).lineTo(ex - H * Math.cos(ang + 0.45), ey - H * Math.sin(ang + 0.45)).stroke({ width: 2, color: 0xffcc00, alpha: 0.75 });
             }
 
-            // ── Shot range boundary + chance label (orange) ───────────────
-            const shootRange = ballHolder.stats.withBall.shootRange;
+            // ── xG label (orange) ────────────────────────────────────────
             const attackDir  = ballHolder.attackDir as 1 | -1;
-            const distToGoal = attackDir === 1
-              ? PITCH_SPEC.lengthYds - ballHolder.x
-              : ballHolder.x;
-            // boundary line x (game coords) = goal line - shootRange (or + for left attackers)
-            const boundaryX = attackDir === 1
-              ? PITCH_SPEC.lengthYds - shootRange
-              : shootRange;
-            const { px: bndPx } = toPixel(boundaryX, 0);
-            const pitchTop    = m.marginY;
-            const pitchBottom = m.marginY + m.height;
-            passLinesGfx
-              .moveTo(bndPx, pitchTop)
-              .lineTo(bndPx, pitchBottom)
-              .stroke({ width: 1.5, color: 0xff8800, alpha: 0.40 });
-
-            if (distToGoal <= shootRange) {
-              const t = 1 - distToGoal / shootRange;
-              const chance = t * t;
-              shotLbl.text    = `SHOT ${Math.round(chance * 100)}%`;
-              shotLbl.x       = hx;
-              shotLbl.y       = hy - 20;
-              shotLbl.visible = true;
-            }
+            const goalX      = attackDir === 1 ? PITCH_SPEC.lengthYds : 0;
+            const distToGoal = Math.abs(goalX - ballHolder.x);
+            const openAngle  = computeOpenAngle(ballHolder.x, ballHolder.y, goalX);
+            const pressure   = stateRef.current.players
+              .filter(p => p.team !== ballHolder.team)
+              .filter(p => Math.hypot(p.x - ballHolder.x, p.y - ballHolder.y) < 5).length;
+            const xg = computeXG(distToGoal, openAngle, pressure);
+            shotLbl.text    = `xG ${Math.round(xg * 100)}%`;
+            shotLbl.x       = hx;
+            shotLbl.y       = hy - 20;
+            shotLbl.visible = true;
           }
         }
 
@@ -492,6 +494,49 @@ export function PixiPitch({
         ball.x = bx;
         ball.y = by;
       });
+
+      // ── Test command handler (mutates stateRef directly for debug tools) ──
+      const unsubTestCmd = gameBus.on('testCommand', cmd => {
+        if (cmd.type === 'movePlayer') {
+          stateRef.current = {
+            ...stateRef.current,
+            players: stateRef.current.players.map(p =>
+              p.id === cmd.id ? { ...p, x: cmd.x, y: cmd.y } : p
+            ),
+          };
+        } else if (cmd.type === 'giveBall') {
+          stateRef.current = {
+            ...stateRef.current,
+            ballHolderId: cmd.id,
+            pass: null,
+            shot: null,
+          };
+        } else if (cmd.type === 'patchPlayers') {
+          stateRef.current = { ...stateRef.current, players: cmd.players };
+        }
+        gameBus.emit('stateChanged', stateRef.current);
+
+        // Re-run the ball holder's decision so the debug panel scores update
+        // immediately even when paused (tickState doesn't run while paused).
+        const s = stateRef.current;
+        const holder = s.players.find(p => p.id === s.ballHolderId);
+        if (holder) {
+          decide(holder, holder, true, false, s.players, null);
+        }
+      });
+
+      // ── Tactics-change handler ───────────────────────────────────────────
+      // Re-run the ball holder's decision whenever tactics change at runtime
+      // so the debug panel reflects the new weights even while paused.
+      const unsubTactics = gameBus.on('tacticsChanged', () => {
+        const s = stateRef.current;
+        const holder = s.players.find(p => p.id === s.ballHolderId);
+        if (holder) {
+          decide(holder, holder, true, false, s.players, null);
+        }
+      });
+
+      return () => { unsubTestCmd(); unsubTactics(); };
     };
 
     let cleanup: (() => void) | null = null;

@@ -41,6 +41,32 @@ export interface GameEvents {
   /** Emitted when a pass completion is cancelled due to the receiver being offside. */
   offsideCalled: { team: TeamId; receiverId: number };
 
+  // ── Debug events ──────────────────────────────────────────────────────────
+  /** Emitted every tick for the ball holder when debug mode is on. */
+  decisionScores: {
+    playerName: string;
+    playerId: number;
+    shoot: number;
+    pass: number;
+    carry: number;
+    dribble: number;
+    best: 'shoot' | 'pass' | 'carry' | 'dribble';
+  };
+
+  // ── Test / debug commands ────────────────────────────────────────────────
+  /** Emitted by the TestScreen to directly mutate engine state for debugging. */
+  testCommand:
+    | { type: 'movePlayer';   id: number; x: number; y: number }
+    | { type: 'giveBall';     id: number }
+    | { type: 'patchPlayers'; players: import('@/GameEngine/types').GamePlayer[] };
+
+  /**
+   * Emitted when team tactics change at runtime (TestScreen tactic buttons).
+   * PixiPitch listens and re-runs decide() for the ball holder so the debug
+   * panel reflects the new weights immediately, even while paused.
+   */
+  tacticsChanged: { team: import('@/GameEngine/types').TeamId };
+
   // ── Match flow events ─────────────────────────────────────────────────────
   /** Emitted once when the match clock starts (preMatch countdown ends). */
   matchStart: { extraTime: number };

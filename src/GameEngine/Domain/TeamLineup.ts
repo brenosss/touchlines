@@ -26,19 +26,16 @@ interface RawAttrs {
  */
 export function teamLineup(raw: RawAttrs, role: PlayerRole): PlayerStats {
   const avgSpeed = (raw.speed + raw.acceleration) / 2;
-  const shoot      = roleEngine(role).shootRange;
 
   return {
     withBall: {
       // ── Shooting ─────────────────────────────────────────────────────
-      shootRange:    role === 'GK' ? 0 : shoot.base + raw.finishing * shoot.finishingScale,
       shootAccuracy: role === 'GK' ? 0 : Math.min(0.95, (raw.finishing + raw.shotPower) / 20),
 
       // ── Carrying ─────────────────────────────────────────────────────
       // GK: carryVision/Chance = 0 → bestCarryLane always returns null → always passes
       carrySpeed:   2   + avgSpeed        * 0.70,  // ~3–9 yds/s
       carryVision:  role === 'GK' ? 0 : 6 + raw.dribbling * 1.2,    // ~7–18 yds
-      carryChance:  role === 'GK' ? 0 : 0.1 + raw.dribbling * 0.07, // ~0.17–0.80
       speed:        raw.speed        / 10,  // 0..1 normalised
       acceleration: raw.acceleration / 10,  // 0..1 normalised
 

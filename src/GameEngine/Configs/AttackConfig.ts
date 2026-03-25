@@ -52,6 +52,8 @@ export interface TeamPassWeights {
   RECEIVER_SPACE_WEIGHT:   number;
   /** How heavily long passes are penalised. */
   DISTANCE_PENALTY_WEIGHT: number;
+  /** How much passing into dangerous positions near goal is rewarded. */
+  GOAL_PROXIMITY_WEIGHT:   number;
   /** Minimum score a pass must reach to be selected over other actions. */
   MIN_PASS_SCORE:          number;
 }
@@ -61,6 +63,7 @@ const PASS_WEIGHT_DEFAULTS: TeamPassWeights = {
   LANE_WEIGHT:             PASS_CONFIG.LANE_WEIGHT,
   RECEIVER_SPACE_WEIGHT:   PASS_CONFIG.RECEIVER_SPACE_WEIGHT,
   DISTANCE_PENALTY_WEIGHT: PASS_CONFIG.DISTANCE_PENALTY_WEIGHT,
+  GOAL_PROXIMITY_WEIGHT:   PASS_CONFIG.GOAL_PROXIMITY_WEIGHT,
   MIN_PASS_SCORE:          PASS_CONFIG.MIN_PASS_SCORE,
 };
 
@@ -79,6 +82,7 @@ const BUILD_UP_PASS: Record<TacticsConfig['build_up'], TeamPassWeights> = {
     LANE_WEIGHT:             0.50,
     RECEIVER_SPACE_WEIGHT:   0.50,
     DISTANCE_PENALTY_WEIGHT: 0.25,
+    GOAL_PROXIMITY_WEIGHT:   0.15,
     MIN_PASS_SCORE:          0.50,
   },
   balanced: { ...PASS_WEIGHT_DEFAULTS },
@@ -87,6 +91,7 @@ const BUILD_UP_PASS: Record<TacticsConfig['build_up'], TeamPassWeights> = {
     LANE_WEIGHT:             0.20,
     RECEIVER_SPACE_WEIGHT:   0.15,
     DISTANCE_PENALTY_WEIGHT: 0.05,
+    GOAL_PROXIMITY_WEIGHT:   0.40,
     MIN_PASS_SCORE:          0.35,
   },
 };
@@ -100,7 +105,7 @@ const TEAM_PASS_WEIGHTS: Record<TeamId, TeamPassWeights> = {
  * Returns the full pass scoring config for the given team.
  * Spatial constants (BLOCK_RADIUS, CLEAR_RADIUS, etc.) are never overridden.
  */
-export function getTeamPassConfig(team: TeamId): typeof PASS_CONFIG {
+export function getTeamPassConfig(team: TeamId): { [K in keyof typeof PASS_CONFIG]: number } {
   return { ...PASS_CONFIG, ...TEAM_PASS_WEIGHTS[team] };
 }
 

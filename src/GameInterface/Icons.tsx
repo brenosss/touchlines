@@ -21,6 +21,8 @@ import {
   ChevronUp,
   ChevronDown,
   Palette,
+  Save,
+  Upload,
 } from "lucide-react";
 import type { SVGProps } from "react";
 
@@ -47,7 +49,9 @@ export type IconName =
   | "arrow-left"
   | "chevron-up"
   | "chevron-down"
-  | "palette";
+  | "palette"
+  | "save"
+  | "upload";
 
 type IconComponent = React.ComponentType<SVGProps<SVGSVGElement>>;
 
@@ -75,6 +79,8 @@ const ICON_MAP: Record<IconName, IconComponent> = {
   "chevron-up":   ChevronUp,
   "chevron-down": ChevronDown,
   "palette":      Palette,
+  "save":         Save,
+  "upload":       Upload,
 };
 
 export interface IconProps {

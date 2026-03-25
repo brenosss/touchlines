@@ -10,8 +10,6 @@ export interface RoleEngineTuning {
   carryBias: number;
   /** 0..1 — off-ball attacking movement / create-space threshold (OffBallMovement). */
   offBallBias: number;
-  /** Shoot range yards = base + finishing (1–10) × finishingScale. */
-  shootRange: { base: number; finishingScale: number };
   /** Added to team carry weights for off-ball lane scoring (clamped per weight). */
   offBallCarryDeltas: {
     clearance: number;

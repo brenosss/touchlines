@@ -32,8 +32,6 @@ export type MatchPhase = 'preMatch' | 'firstHalf' | 'halfTime' | 'secondHalf' | 
 
 /** Stats that govern decisions when this player has the ball. */
 export interface WithBallStats {
-  /** Max yards from opponent goal at which this player considers shooting. */
-  shootRange: number;
   /** 0..1 — shot accuracy spread factor (1 = tight, 0 = wild). */
   shootAccuracy: number;
   /** Yards/second when carrying the ball forward. */
@@ -41,7 +39,6 @@ export interface WithBallStats {
   /** Yards ahead scanned when evaluating forward carry lanes. */
   carryVision: number;
   /** 0..1 — per-reconsider probability of continuing a carry vs switching to pass. */
-  carryChance: number;
   /** 0..1 normalised speed — improves value of open forward carry lanes. */
   speed: number;
   /** 0..1 normalised acceleration — helps beat close defenders in short bursts. */

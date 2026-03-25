@@ -15,14 +15,15 @@ import {
   DUEL_RECOVERY_SPEED_FACTOR,
   DUEL_TACKLE_WIN_RECOVERY, DUEL_TACKLE_LOSS_RECOVERY, DUEL_TACKLE_FAILED_RECOVERY,
   DUEL_DRIBBLE_LOSS_RECOVERY,
+  DRIBBLE_RESOLUTION_RANGE,
   CARRY_ACCEL_SPEED_BOOST,
   MAX_INTERCEPTION_CORRIDOR, playerInterceptionCorridor,
-  computeShotAim, computeXG, resolveShot, resolveTackle, resolveInterception, resolveDribble,
+  computeShotAim, computeXG, computeOpenAngle, resolveShot, resolveTackle, resolveInterception, resolveDribble,
 } from '@/GameEngine/Infrastructure/ActionOutcomes';
 import { getInterceptionPerpDist } from './PositionalAwareness';
 import { getDefenseConfig } from '@/GameEngine/Configs/DefenseConfig';
 import { computeOffsideLine } from '@/GameEngine/Domain/Offside';
-import { evaluateOffBall, getOffBallBias } from '@/GameEngine/Domain/OffBallMovement';
+import { getOffBallBias } from '@/GameEngine/Domain/OffBallMovement';
 import { OFF_BALL_CONFIG } from '@/GameEngine/Configs/OffBallConfig';
 import { ATTACK_CONFIG } from '@/GameEngine/Configs/AttackConfig';
 import { getFormationSetPieces, generateKickoffLayout } from '@/GameEngine/Domain/SetPieceLayouts';
@@ -284,14 +285,6 @@ function switchSides(state: GameState): GameState {
   };
 }
 
-/** Compute the angle subtended by the goal from a given position (law of cosines). */
-function computeOpenAngle(sx: number, sy: number, goalX: number): number {
-  const ax = goalX - sx, ay = GOAL_Y_MIN - sy;
-  const bx = goalX - sx, by = GOAL_Y_MAX - sy;
-  const dot   = ax * bx + ay * by;
-  const cross = Math.abs(ax * by - ay * bx);
-  return Math.atan2(cross, dot);
-}
 
 function startShot(state: GameState): GameState {
   const shooter = state.players.find(p => p.id === state.ballHolderId)!;
@@ -464,7 +457,7 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
         ? 'TEAM_WITH_BALL'
         : 'TEAM_WITHOUT_BALL';
 
-    const mem = p.decisionMemory;
+    const mem = p.decisionMemory ?? EMPTY_DECISION_MEMORY;
     const pathChanged = mem.path !== currentPath;
 
     // Reuse committed decision if path is stable and ticks remain.
@@ -476,44 +469,11 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
     }
 
     // Fresh decision
-    const fresh = decide(p, holder, isBallHolder, inFlight, s.players);
+    const fresh = decide(p, holder, isBallHolder, inFlight, s.players, offsideLine);
     newDecisions[p.id] = fresh;
     updatedMemory[p.id] = { path: currentPath, decision: fresh, commitTicks: COMMIT_TICKS[fresh.type] };
   }
 
-  // Inject off-ball runs for attacking teammates who would otherwise idle.
-  // - Ball held: full re-evaluation every tick.
-  // - Pass in flight: inherit the previous tick's off-ball decision so players
-  //   continue their runs without shaking (re-evaluating every tick while the
-  //   ball moves shifts the offside line and flips lane choices each frame).
-  // - Shot in flight: skip entirely — no point repositioning during a shot.
-  if (s.shot === null) {
-    for (const p of s.players) {
-      if (newDecisions[p.id]?.type === 'idle'
-          && p.team === holder.team
-          && p.id !== s.ballHolderId
-          && p.role !== 'GK') {
-        let offBall: PlayerDecision;
-        if (s.pass !== null) {
-          // Pass in flight: keep the run decision from the previous tick if there was one
-          const prev = s.decisions[p.id];
-          if (prev?.type === 'support_run' || prev?.type === 'create_space') {
-            offBall = prev;
-          } else {
-            continue;
-          }
-        } else {
-          offBall = evaluateOffBall(p, holder, s.players, offsideLine);
-        }
-        newDecisions[p.id] = offBall;
-        updatedMemory[p.id] = {
-          path: 'TEAM_WITH_BALL',
-          decision: offBall,
-          commitTicks: COMMIT_TICKS[offBall.type],
-        };
-      }
-    }
-  }
 
   // Apply new memory to player objects
   const playersWithMemory = s.players.map(p => ({
@@ -692,6 +652,7 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
   // Only evaluate press/tackle while the ball is held (not in flight)
   if (!s.pass) {
     // ── 2. Tackle check ───────────────────────────────────────────────────
+
     if (s.tackleCooldown === 0) {
       const updatedHolder = s.players.find(p => p.id === s.ballHolderId)!;
 
@@ -701,7 +662,12 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
       for (const player of s.players) {
         if (player.team === updatedHolder.team) continue;
         const d = distSq(player, updatedHolder);
-        if (s.decisions[player.id]?.type === 'tackle' && d < closestDist) {
+        const dec = s.decisions[player.id]?.type;
+        // A pressing defender that has closed to tackle range can tackle even while
+        // their press decision is still committed (commit skips decide(), so 'tackle'
+        // would never appear in decisions[] until the commit expires).
+        const canTackle = dec === 'tackle' || (dec === 'press' && d <= TACKLE_RANGE * TACKLE_RANGE);
+        if (canTackle && d < closestDist) {
           tackler = player;
           closestDist = d;
         }
@@ -746,12 +712,6 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
       const carrier = s.players.find(p => p.id === s.ballHolderId)!;
       const wb      = carrier.stats.withBall;
 
-      // Stochastic stop: reconsider ~3 times per second; lower carryChance → stops sooner
-      const RECONSIDER_RATE = 3;
-      if (Math.random() < (1 - wb.carryChance) * dt * RECONSIDER_RATE) {
-        return { state: startPass(s), passCompleted: false, tackled: false, goalScored: null };
-      }
-
       const isUnderPressure = s.players.some(p =>
         p.team !== carrier.team &&
         (s.decisions[p.id]?.type === 'press' || s.decisions[p.id]?.type === 'tackle'),
@@ -778,16 +738,33 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
       const defender = s.players.find(p => p.id === holderDecision.targetId) ?? null;
 
       if (defender) {
+        const ddx  = defender.x - attacker.x;
+        const ddy  = defender.y - attacker.y;
+        const dist = Math.sqrt(ddx * ddx + ddy * ddy);
+
+        if (dist > DRIBBLE_RESOLUTION_RANGE) {
+          // Approach phase: drive toward the defender with ball at feet
+          const recoveryMult = attacker.recoveryTime > 0 ? DUEL_RECOVERY_SPEED_FACTOR : 1;
+          const step = Math.min(attacker.stats.withBall.carrySpeed * recoveryMult * dt, dist);
+          const newX = Math.max(attacker.bounds.minX, Math.min(attacker.bounds.maxX, attacker.x + (ddx / dist) * step));
+          const newY = Math.max(attacker.bounds.minY, Math.min(attacker.bounds.maxY, attacker.y + (ddy / dist) * step));
+          const updatedAttacker = { ...attacker, x: newX, y: newY, targetPosition: { x: defender.x, y: defender.y } };
+          s = { ...s, players: s.players.map(p => p.id === updatedAttacker.id ? updatedAttacker : p) };
+          return { state: s, passCompleted: false, tackled: false, goalScored: null };
+        }
+
+        // Resolution phase: close enough — resolve the 1v1
         const { attackerWins, winProb } = resolveDribble(attacker, defender);
         gameBus.emit('dribble', { player: attacker.id, targetId: defender.id, success: attackerWins, chance: winProb });
         if (attackerWins) {
-          // Attacker beats the defender — defender is briefly frozen
+          // Attacker beats the defender — defender frozen, attacker keeps the ball
           s = {
             ...s,
             players: s.players.map(p =>
               p.id === defender.id ? { ...p, recoveryTime: DUEL_DRIBBLE_LOSS_RECOVERY } : p,
             ),
           };
+          return { state: s, passCompleted: false, tackled: false, goalScored: null };
         } else {
           // Defender wins — attacker stumbles and loses possession
           s = {

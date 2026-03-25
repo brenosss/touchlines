@@ -16,12 +16,20 @@
  *   4. Document it in project-structure.md
  */
 
-import type { GamePlayer, PlayerRole } from '@/GameEngine/types';
+import type { GamePlayer } from '@/GameEngine/types';
 import { roleEngine } from '@/GameEngine/Domain/roleEngineData';
 import { CARRY_CONFIG } from '@/GameEngine/Configs/CarryConfig';
 import { getDefenseConfig } from '@/GameEngine/Configs/DefenseConfig';
 import { getTeamCarryConfig } from '@/GameEngine/Configs/AttackConfig';
-import { TACKLE_RANGE, DRIBBLE_ATTEMPT_RANGE, DRIBBLE_MIN_BIAS } from '@/GameEngine/Infrastructure/ActionOutcomes';
+import { evaluateCarryLane, rot } from '@/GameEngine/Domain/CarryLaneEval';
+import { evaluateOffBall } from '@/GameEngine/Domain/OffBallMovement';
+import {
+  TACKLE_RANGE, DRIBBLE_ATTEMPT_RANGE, DRIBBLE_MIN_BIAS,
+  computeXG, MAX_XG, computeOpenAngle,
+} from '@/GameEngine/Infrastructure/ActionOutcomes';
+import { evaluatePassLanes } from '@/GameEngine/Domain/PassLanes';
+import { debugLog, isDebugEnabled } from '@/GameEngine/Suport/DebugLog';
+import { gameBus } from '@/GameEngine/Infrastructure/EventBus';
 
 const PITCH_LENGTH = 115;
 const GOAL_Y_MIN   = 33;  // top post
@@ -60,7 +68,7 @@ export const COMMIT_TICKS: Record<PlayerDecision['type'], number> = {
   shoot:        0,
   carry:        5,
   pass:         0,
-  dribble:      0,
+  dribble:      4,
   tackle:       0,
   press:        8,  // prevents presser from abandoning pursuit each tick
   support_run:  5,
@@ -68,166 +76,10 @@ export const COMMIT_TICKS: Record<PlayerDecision['type'], number> = {
   idle:         0,
 };
 
-// ── Carry lane scoring ────────────────────────────────────────────────────────
-
-/**
- * How clear the lane cone is ahead of the carrier.
- * Returns 0..1 — 1 = fully open, 0 = blocked by an opponent.
- */
-function getClearanceScore(
-  player: GamePlayer,
-  dirX: number, dirY: number,
-  opponents: GamePlayer[],
-): number {
-  const vision = player.stats.withBall.carryVision;
-  if (vision <= 0) return 0;
-
-  let minDist = vision;
-  for (const opp of opponents) {
-    const odx  = opp.x - player.x;
-    const ody  = opp.y - player.y;
-    const dist = Math.sqrt(odx * odx + ody * ody);
-    if (dist > vision || dist < 0.1) continue;
-    const dot   = (odx / dist) * dirX + (ody / dist) * dirY;
-    if (dot < 0) continue; // behind player
-    const angle = Math.acos(Math.max(-1, Math.min(1, dot)));
-    if (angle <= Math.PI / 6) minDist = Math.min(minDist, dist); // 30° cone
-  }
-  return Math.min(1, minDist / vision);
-}
-
-/**
- * How much this lane advances the ball toward the opponent's goal.
- * Returns 0..1 — 1 = straight forward, 0 = sideways/backward.
- */
-function getProgressScore(player: GamePlayer, dirX: number): number {
-  return Math.max(0, dirX * player.attackDir);
-}
-
-/**
- * How well this lane aligns with the ideal direction toward the goal opening.
- * Returns 0..1 — 1 = perfectly aligned, 0 = perpendicular or away.
- */
-function getAngleScore(
-  player: GamePlayer,
-  dirX: number, dirY: number,
-  goalTargetY: number,
-): number {
-  const goalX  = player.attackDir === 1 ? PITCH_LENGTH : 0;
-  const tgDx   = goalX - player.x;
-  const tgDy   = goalTargetY - player.y;
-  const tgDist = Math.sqrt(tgDx * tgDx + tgDy * tgDy);
-  if (tgDist < 0.01) return 1;
-  return Math.max(0, dirX * (tgDx / tgDist) + dirY * (tgDy / tgDist));
-}
-
-/**
- * Crowding penalty for the target position at the end of the lane.
- * Returns 0..1 — reduced by the player's vision (recognising and avoiding dense areas).
- */
-function getCrowdPenalty(
-  targetX: number, targetY: number,
-  opponents: GamePlayer[],
-  visionNorm: number,
-): number {
-  let count = 0;
-  for (const opp of opponents) {
-    const d = Math.sqrt((opp.x - targetX) ** 2 + (opp.y - targetY) ** 2);
-    if (d <= CARRY_CONFIG.TARGET_CROWD_RADIUS) count++;
-  }
-  const raw = Math.min(1, count / 3); // 3+ defenders = max penalty
-  return raw * (1 - visionNorm * CARRY_CONFIG.VISION_CROWD_REDUCTION);
-}
-
-/** Speed bonus — faster players exploit open forward lanes better. */
-function getSpeedBonus(player: GamePlayer, progressScore: number): number {
-  return player.stats.withBall.speed * progressScore * CARRY_CONFIG.SPEED_WEIGHT;
-}
-
-/** Acceleration bonus — flat contribution from the player's burst ability, regardless of proximity. */
-function getAccelerationBonus(player: GamePlayer): number {
-  return player.stats.withBall.acceleration * CARRY_CONFIG.ACCELERATION_WEIGHT;
-}
-
-/** Vision bonus — better vision improves recognition of productive angles. */
-function getVisionBonus(player: GamePlayer, progressScore: number, angleScore: number): number {
-  const visionNorm = Math.min(1, player.stats.withBall.carryVision / 18);
-  return visionNorm * ((progressScore + angleScore) / 2) * CARRY_CONFIG.VISION_WEIGHT;
-}
-
-/**
- * Pressure penalty — opponents in the carrier's forward half reduce carry score.
- * Opponents behind the carrier are ignored (already beaten).
- */
-function getPressurePenalty(player: GamePlayer, opponents: GamePlayer[]): number {
-  const fwd = player.attackDir;
-  let nearestFrontDist = Infinity;
-
-  for (const opp of opponents) {
-    const dx   = opp.x - player.x;
-    const dy   = opp.y - player.y;
-    const dist = Math.sqrt(dx * dx + dy * dy);
-    if (dist < 0.01) continue;
-    const forwardDot = (dx / dist) * fwd;
-    if (forwardDot > -0.5 && dist < nearestFrontDist) nearestFrontDist = dist;
-  }
-
-  if (nearestFrontDist <= CARRY_CONFIG.HARD_PRESSURE_DISTANCE)   return CARRY_CONFIG.HARD_PRESSURE_PENALTY;
-  if (nearestFrontDist <= CARRY_CONFIG.MEDIUM_PRESSURE_DISTANCE) return CARRY_CONFIG.MEDIUM_PRESSURE_PENALTY;
-  return 0;
-}
-
-/**
- * Score a single carry lane direction.
- * Formula: baseScore + playerModifier, per carry.md.
- */
-export function evaluateCarryLane(
-  player: GamePlayer,
-  dirX: number, dirY: number,
-  goalTargetY: number,
-  opponents: GamePlayer[],
-  cfg: { [K in keyof typeof CARRY_CONFIG]: number },
-): number {
-  const targetX   = player.x + dirX * cfg.LOOKAHEAD_DISTANCE;
-  const targetY   = player.y + dirY * cfg.LOOKAHEAD_DISTANCE;
-  const visionNorm = Math.min(1, player.stats.withBall.carryVision / 18);
-
-  const clearanceScore = getClearanceScore(player, dirX, dirY, opponents);
-  const progressScore  = getProgressScore(player, dirX);
-  const angleScore     = getAngleScore(player, dirX, dirY, goalTargetY);
-  const crowdPenalty   = getCrowdPenalty(targetX, targetY, opponents, visionNorm);
-
-  const baseScore =
-    clearanceScore * cfg.CLEARANCE_WEIGHT +
-    progressScore  * cfg.PROGRESS_WEIGHT  +
-    angleScore     * cfg.ANGLE_WEIGHT      -
-    crowdPenalty   * cfg.CROWD_PENALTY_WEIGHT;
-
-  const roleBias          = roleEngine(player.role).carryBias;
-  const speedBonus        = getSpeedBonus(player, progressScore);
-  const accelerationBonus = getAccelerationBonus(player);
-  const visionBonus       = getVisionBonus(player, progressScore, angleScore);
-  const pressurePenalty   = getPressurePenalty(player, opponents);
-
-  const playerModifier =
-    roleBias          * CARRY_CONFIG.ROLE_BIAS_WEIGHT +
-    speedBonus        +
-    accelerationBonus +
-    visionBonus       -
-    pressurePenalty;
-
-  return baseScore + playerModifier;
-}
-
-/**
- * Rotate a 2-D unit vector by `angle` radians.
- */
-export function rot(dx: number, dy: number, angle: number): { dx: number; dy: number } {
-  return {
-    dx: dx * Math.cos(angle) - dy * Math.sin(angle),
-    dy: dx * Math.sin(angle) + dy * Math.cos(angle),
-  };
-}
+// ── Carry lane scoring (from CarryLaneEval) ───────────────────────────────────
+// evaluateCarryLane and rot are imported from CarryLaneEval.ts and re-exported
+// so that any existing callers of DecisionTree can still use them.
+export { evaluateCarryLane, rot };
 
 /**
  * Detect a clear run on goal: no outfield defender is ahead of the carrier
@@ -254,7 +106,7 @@ function isClearRunOnGoal(player: GamePlayer, opponents: GamePlayer[]): boolean 
 function getBestCarryLane(
   player: GamePlayer,
   opponents: GamePlayer[],
-): { dx: number; dy: number } | null {
+): { dx: number; dy: number; score: number } | null {
   const cfg         = getTeamCarryConfig(player.team);
   const goalX       = player.attackDir === 1 ? PITCH_LENGTH : 0;
   const goalTargetY = Math.max(GOAL_Y_MIN, Math.min(GOAL_Y_MAX, player.y));
@@ -287,7 +139,149 @@ function getBestCarryLane(
     }
   }
 
-  return found ? { dx: bestDx, dy: bestDy } : null;
+  return found ? { dx: bestDx, dy: bestDy, score: bestScore } : null;
+}
+
+// ── Ball-holder unified scoring ───────────────────────────────────────────────
+
+const MIN_ACTION_SCORE = 0.15;
+
+interface ActionScore {
+  type: 'shoot' | 'pass' | 'carry' | 'dribble';
+  score: number;
+  targetId?: number;
+  dx?: number;
+  dy?: number;
+}
+
+
+/**
+ * The xG value at which this role considers a shot "certain enough to take".
+ * xG is divided by this threshold and clamped to 1 before quadratic scoring,
+ * so ST will shoot eagerly at moderate xG while CB will only shoot at high xG.
+ */
+const SHOOT_THRESHOLD: Record<string, number> = {
+  ST:  0.25,
+  LW:  0.30, RW:  0.30,
+  CAM: 0.29,
+  LM:  0.42, RM:  0.42,
+  CM:  0.50,
+  CDM: 0.60,
+  LWB: 0.65, RWB: 0.65,
+  LB:  0.72, RB:  0.72,
+  CB:  0.78,
+  GK:  9.99, // effectively never
+};
+
+function evalShoot(player: GamePlayer, opponents: GamePlayer[]): ActionScore {
+  const goalX = player.attackDir === 1 ? PITCH_LENGTH : 0;
+  const dist  = Math.abs(goalX - player.x);
+
+  const openAngle = computeOpenAngle(player.x, player.y, goalX);
+  const pressure  = opponents.filter(p => Math.hypot(p.x - player.x, p.y - player.y) < 5).length;
+  const xg        = computeXG(dist, openAngle, pressure);
+
+  // Scale xG by role eagerness: ST treats 0.25 xG as score=1; CB needs ~0.78 xG to reach score=1.
+  const threshold = SHOOT_THRESHOLD[player.role] ?? 0.50;
+  const scaled    = Math.min(xg / threshold, 1.0);
+  return { type: 'shoot', score: scaled * scaled };
+}
+
+function evalPass(player: GamePlayer, opponents: GamePlayer[], allPlayers: GamePlayer[]): ActionScore {
+  const teammates = allPlayers.filter(p => p.team === player.team && p.id !== player.id);
+  if (teammates.length === 0) return { type: 'pass', score: 0 };
+
+  const lanes = evaluatePassLanes(player, teammates, opponents);
+  const best  = lanes.reduce((a, b) => b.score > a.score ? b : a);
+
+  return { type: 'pass', score: best.score, targetId: best.toId };
+}
+
+function evalCarry(player: GamePlayer, opponents: GamePlayer[]): ActionScore {
+  // Clear run on goal → always carry, score = 1
+  if (isClearRunOnGoal(player, opponents)) {
+    const goalX       = player.attackDir === 1 ? PITCH_LENGTH : 0;
+    const goalTargetY = Math.max(GOAL_Y_MIN, Math.min(GOAL_Y_MAX, player.y));
+    const tgDx = goalX - player.x;
+    const tgDy = goalTargetY - player.y;
+    const tgDist = Math.sqrt(tgDx * tgDx + tgDy * tgDy);
+    if (tgDist > 0.01) {
+      return { type: 'carry', score: 1.0, dx: tgDx / tgDist, dy: tgDy / tgDist };
+    }
+  }
+
+  const lane = getBestCarryLane(player, opponents);
+  if (!lane) return { type: 'carry', score: 0 };
+
+  return { type: 'carry', score: Math.min(1, lane.score), dx: lane.dx, dy: lane.dy };
+}
+
+function evalDribble(player: GamePlayer, opponents: GamePlayer[]): ActionScore {
+  if (roleEngine(player.role).carryBias < DRIBBLE_MIN_BIAS) {
+    return { type: 'dribble', score: 0 };
+  }
+
+  let closestDist = Infinity;
+  let closest: GamePlayer | null = null;
+  for (const opp of opponents) {
+    const d = Math.sqrt((opp.x - player.x) ** 2 + (opp.y - player.y) ** 2);
+    if (d < closestDist) { closestDist = d; closest = opp; }
+  }
+
+  if (!closest || closestDist > DRIBBLE_ATTEMPT_RANGE) {
+    return { type: 'dribble', score: 0 };
+  }
+
+  // How much the defender is blocking forward progress (0 = behind, 1 = directly ahead).
+  // Only worth dribbling if the defender is actually in the way.
+  const fwdDx        = (closest.x - player.x) * player.attackDir;
+  const fwdDist      = Math.sqrt((closest.x - player.x) ** 2 + (closest.y - player.y) ** 2);
+  const forwardBlock = fwdDist > 0 ? Math.max(0, fwdDx / fwdDist) : 0;
+
+  // Role tendency: wingers/attackers actively seek 1v1s; defenders avoid them.
+  const roleTendency = roleEngine(player.role).carryBias; // 0..1
+
+  // Score = role says "I like dribbling" AND the defender is actually blocking me.
+  // No execution quality here — that belongs in resolveDribble (gameState.ts).
+  const score = roleTendency * 0.6 + forwardBlock * 0.4;
+  return { type: 'dribble', score, targetId: closest.id };
+}
+
+function decideBallHolder(player: GamePlayer, allPlayers: GamePlayer[]): PlayerDecision {
+  const opponents = allPlayers.filter(p => p.team !== player.team);
+
+  const sh = evalShoot(player, opponents);
+  const ps = evalPass(player, opponents, allPlayers);
+  const ca = evalCarry(player, opponents);
+  const dr = evalDribble(player, opponents);
+  const actions: ActionScore[] = [sh, ps, ca, dr];
+
+  const best = actions.reduce((a, b) => b.score > a.score ? b : a);
+
+  if (isDebugEnabled()) {
+    gameBus.emit('decisionScores', {
+      playerName: player.name,
+      playerId:   player.id,
+      shoot:      sh.score,
+      pass:       ps.score,
+      carry:      ca.score,
+      dribble:    dr.score,
+      best:       best.type,
+    });
+  }
+
+  if (best.score < MIN_ACTION_SCORE) {
+    const lane = getBestCarryLane(player, opponents);
+    if (lane) return { type: 'carry', dx: lane.dx, dy: lane.dy };
+    return { type: 'pass' };
+  }
+
+  switch (best.type) {
+    case 'shoot':   return { type: 'shoot' };
+    case 'pass':    return { type: 'pass' };
+    case 'carry':   return { type: 'carry', dx: best.dx!, dy: best.dy! };
+    case 'dribble': return { type: 'dribble', targetId: best.targetId! };
+  }
 }
 
 // ── Public decision entry point ───────────────────────────────────────────────
@@ -307,64 +301,18 @@ export function decide(
   hasBall: boolean,
   ballInFlight: boolean,
   allPlayers: GamePlayer[],
+  offsideLine: number | null,
 ): PlayerDecision {
 
-  // ── With ball ───────────────────────────────────────────────────────────
+  // ── With ball — unified scoring ─────────────────────────────────────────
   if (hasBall) {
-    const distToGoal = player.attackDir === 1
-      ? PITCH_LENGTH - player.x
-      : player.x;
-
-    // 1. Shoot if in range (probability ramps up closer to goal)
-    if (distToGoal <= player.stats.withBall.shootRange) {
-      const shootChance = (1 - distToGoal / player.stats.withBall.shootRange) ** 2;
-      if (Math.random() < shootChance) {
-        return { type: 'shoot' };
-      }
-    }
-
-    const opponents = allPlayers.filter(p => p.team !== player.team);
-
-    // 2. Clear run on goal — only GK ahead → always carry forward
-    if (isClearRunOnGoal(player, opponents)) {
-      const goalX       = player.attackDir === 1 ? PITCH_LENGTH : 0;
-      const goalTargetY = Math.max(GOAL_Y_MIN, Math.min(GOAL_Y_MAX, player.y));
-      const tgDx        = goalX - player.x;
-      const tgDy        = goalTargetY - player.y;
-      const tgDist      = Math.sqrt(tgDx * tgDx + tgDy * tgDy);
-      if (tgDist > 0.01) {
-        return { type: 'carry', dx: tgDx / tgDist, dy: tgDy / tgDist };
-      }
-    }
-
-    // 3. Dribble — defender is close; attempt 1v1 before evaluating carry lanes.
-    //    Dribbling stat does NOT affect the attempt decision, only resolution.
-    const carryBias = roleEngine(player.role).carryBias;
-    if (carryBias >= DRIBBLE_MIN_BIAS) {
-      let closestDist = Infinity;
-      let closestId   = -1;
-      for (const opp of opponents) {
-        const d = Math.sqrt((opp.x - player.x) ** 2 + (opp.y - player.y) ** 2);
-        if (d < closestDist) { closestDist = d; closestId = opp.id; }
-      }
-      if (closestDist <= DRIBBLE_ATTEMPT_RANGE) {
-        return { type: 'dribble', targetId: closestId };
-      }
-    }
-
-    // 4. Carry if a forward lane scores above the threshold (no defender in range)
-    const lane = getBestCarryLane(player, opponents);
-    if (lane) {
-      return { type: 'carry', dx: lane.dx, dy: lane.dy };
-    }
-
-    // 5. Pass — no lane qualifies and no dribble opportunity
-    return { type: 'pass' };
+    return decideBallHolder(player, allPlayers);
   }
 
-  // ── Without ball ────────────────────────────────────────────────────────
+  // ── Attacking teammate (off-ball) ───────────────────────────────────────
   if (player.team === ballHolder.team) {
-    return { type: 'idle' };
+    if (player.role === 'GK') return { type: 'idle' };
+    return evaluateOffBall(player, ballHolder, allPlayers, offsideLine);
   }
 
   const dx   = ballHolder.x - player.x;

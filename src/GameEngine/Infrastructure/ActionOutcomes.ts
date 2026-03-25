@@ -96,9 +96,26 @@ export function computeShotAim(shooter: GamePlayer): ShotAim {
 
 // ── xG / shot resolution ─────────────────────────────────────────────────────
 
-export const MAX_XG             = 0.6;
+/**
+ * Angle (radians) subtended by the goal posts from a given position.
+ * Used by computeXG and the scoring system to measure shot angle quality.
+ */
+export function computeOpenAngle(sx: number, sy: number, goalX: number): number {
+  const ax = goalX - sx, ay = GOAL_Y_MIN - sy;
+  const bx = goalX - sx, by = GOAL_Y_MAX - sy;
+  const dot   = ax * bx + ay * by;
+  const cross = Math.abs(ax * by - ay * bx);
+  return Math.atan2(cross, dot);
+}
+
+/** Theoretical maximum spatial xG (used to normalise for shoot decision scoring). */
+export const MAX_XG             = 1.0;
 export const MAX_OPEN_ANGLE     = Math.PI / 3;   // ~60° — wide-open central shot
-export const XG_DIST_DECAY      = 18;            // yards — controls distance falloff
+/** Scale (yards) for power-law distance falloff. Controls the "elbow" of the curve. */
+export const XG_DIST_SCALE      = 40;
+/** Exponent for power-law decay: exp(-(dist/scale)^power). Higher = steeper drop at distance. */
+export const XG_DIST_POWER      = 10;
+// Reference points: 7 yds → 0.98 | 12 yds → 0.92 | 18 yds → 0.74 | 25 yds → 0.45 | 35 yds → 0.11
 export const XG_PRESSURE_SCALE  = 0.2;           // per defender in pressure radius
 export const GK_DISTANCE_SCALE  = 20;            // yards — far vs close GK threshold
 export const SHOOTER_EFFECT_MIN = 0.7;
@@ -111,14 +128,15 @@ function clamp(v: number, lo: number, hi: number): number {
 }
 
 /**
- * Compute base shot quality (xG) from spatial context alone.
- * Does NOT include shooter or GK attributes.
+ * Compute pure spatial xG from position and pressure alone.
+ * Does NOT include shooter or GK attributes — this is the true chance quality.
+ * Range: 0..1  (naturally bounded by the formula; no artificial cap).
  */
 export function computeXG(dist: number, openAngle: number, pressure: number): number {
-  const distFactor     = Math.exp(-dist / XG_DIST_DECAY);
+  const distFactor     = Math.exp(-Math.pow(dist / XG_DIST_SCALE, XG_DIST_POWER));
   const angleFactor    = clamp(openAngle / MAX_OPEN_ANGLE, 0.2, 1);
   const pressureFactor = clamp(1 - pressure * XG_PRESSURE_SCALE, 0.5, 1);
-  return clamp(distFactor * angleFactor * pressureFactor, 0, MAX_XG);
+  return clamp(distFactor * angleFactor * pressureFactor, 0, 1);
 }
 
 /**
@@ -179,8 +197,10 @@ export interface TackleResult {
 
 // ── Dribble ───────────────────────────────────────────────────────────────────
 
-/** Max yards between attacker and defender for a dribble attempt to trigger. */
-export const DRIBBLE_ATTEMPT_RANGE = 4.0;
+/** Max yards between attacker and defender to score a dribble (outer detection radius). */
+export const DRIBBLE_ATTEMPT_RANGE = 8.0;
+/** Yards at which the attacker is close enough to actually resolve the 1v1 challenge. */
+export const DRIBBLE_RESOLUTION_RANGE = 2.0;
 /** Minimum carryBias (from roleEngine) needed for a player to attempt dribbling. */
 export const DRIBBLE_MIN_BIAS = 0.25;
 

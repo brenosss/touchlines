@@ -7,6 +7,7 @@ import "@/GameEngine/Suport/DebugSubscriber";
 import { TEST_SCENARIOS } from "@/GameEngine/Suport/TestCases";
 import type { TestScenario } from "@/GameEngine/Suport/TestCases";
 import { createMatchState } from "@/GameEngine/Domain/gameState";
+import { teamLineup } from "@/GameEngine/Domain/TeamLineup";
 import { gameBus } from "@/GameEngine/Infrastructure/EventBus";
 import { applyTeamTacticsConfig, presetToTactics } from "@/GameEngine/Configs/DefenseConfig";
 import { applyTeamAttackConfig } from "@/GameEngine/Configs/AttackConfig";
@@ -42,7 +43,8 @@ const DECISION_BADGE: Record<PlayerDecision["type"], { label: string; cls: strin
   carry:  { label: "CARRY",  cls: "text-emerald-400 border-emerald-400/50" },
   shoot:  { label: "SHOOT",  cls: "text-red-400 border-red-400/50"         },
   pass:   { label: "PASS",   cls: "text-blue-400 border-blue-400/50"       },
-  tackle: { label: "TACKLE", cls: "text-orange-400 border-orange-400/50"   },
+  tackle:  { label: "TACKLE",   cls: "text-orange-400 border-orange-400/50"  },
+  dribble: { label: "DRIBBLE",  cls: "text-fuchsia-400 border-fuchsia-400/50" },
   press:        { label: "PRESS",  cls: "text-yellow-400 border-yellow-400/50"   },
   support_run:  { label: "RUN",   cls: "text-cyan-400 border-cyan-400/50"       },
   create_space: { label: "SPACE", cls: "text-purple-400 border-purple-400/50"   },
@@ -57,6 +59,20 @@ type RolesJson = Record<string, {
 const ROLES = rolesJson as RolesJson;
 
 const MINI_SCENARIOS = TEST_SCENARIOS.filter(s => s.id !== '11v11-classic');
+
+// ── Attr override helper ───────────────────────────────────────────────────
+
+function applyAttrOverride(players: GamePlayer[], a: number, b: number): GamePlayer[] {
+  return players.map(p => {
+    const v = p.team === 'A' ? a : b;
+    const raw = {
+      passing: v, vision: v, finishing: v, shotPower: v,
+      pressing: v, tackling: v, speed: v, acceleration: v,
+      firstTouch: v, dribbling: v,
+    };
+    return { ...p, stats: teamLineup(raw, p.role) };
+  });
+}
 
 // ── Sub-components ────────────────────────────────────────────────────────────
 
@@ -168,7 +184,27 @@ export function TestScreen() {
   const liveStateRef = useRef<GameState | null>(null);
   const [livePlayer, setLivePlayer] = useState<GamePlayer | null>(null);
 
+  // ── Persisted state (save/load) ───────────────────────────────────────────
+  const [loadedState, setLoadedState] = useState<GameState | null>(() => {
+    try { const s = localStorage.getItem('futsim-test-state'); return s ? JSON.parse(s) as GameState : null; }
+    catch { return null; }
+  });
+  const [loadKey, setLoadKey] = useState(0);
+
+  // ── Per-team attr override (test sliders) ─────────────────────────────────
+  const [attrA, setAttrA] = useState(10);
+  const [attrB, setAttrB] = useState(10);
+  const attrARef = useRef(attrA);
+  const attrBRef = useRef(attrB);
+  useEffect(() => { attrARef.current = attrA; }, [attrA]);
+  useEffect(() => { attrBRef.current = attrB; }, [attrB]);
+
   // ── Init ──────────────────────────────────────────────────────────────────
+  useEffect(() => {
+    // If a saved state was restored from localStorage on mount, populate playerList
+    if (loadedState) setPlayerList(loadedState.players);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     setDebugMode(true);
     fetch('/api/formations')
@@ -181,7 +217,8 @@ export function TestScreen() {
 
   useEffect(() => {
     if (!formObjA || !formObjB) return;
-    const state = createMatchState(SQUADS[squadA]!.players, formObjA, SQUADS[squadB]!.players, formObjB);
+    const base = createMatchState(SQUADS[squadA]!.players, formObjA, SQUADS[squadB]!.players, formObjB);
+    const state = { ...base, players: applyAttrOverride(base.players, attrARef.current, attrBRef.current) };
     setMatchState(state);
     setPlayerList(state.players);
     setSelectedPlayerId(null);
@@ -189,15 +226,25 @@ export function TestScreen() {
   }, [squadA, squadB, formObjA, formObjB]);
 
   useEffect(() => {
-    const state = scenario.createState();
+    const base = scenario.createState();
+    const state = { ...base, players: applyAttrOverride(base.players, attrARef.current, attrBRef.current) };
     setScenarioState(state);
     setPlayerList(state.players);
     setSelectedPlayerId(null);
     setLivePlayer(null);
   }, [scenario, resetKey]);
 
-  useEffect(() => { applyTeamTacticsConfig('A', tacticsA); applyTeamAttackConfig('A', tacticsA); }, [tacticsA]);
-  useEffect(() => { applyTeamTacticsConfig('B', tacticsB); applyTeamAttackConfig('B', tacticsB); }, [tacticsB]);
+  useEffect(() => { applyTeamTacticsConfig('A', tacticsA); applyTeamAttackConfig('A', tacticsA); gameBus.emit('tacticsChanged', { team: 'A' }); }, [tacticsA]);
+  useEffect(() => { applyTeamTacticsConfig('B', tacticsB); applyTeamAttackConfig('B', tacticsB); gameBus.emit('tacticsChanged', { team: 'B' }); }, [tacticsB]);
+
+  // When attr sliders change, patch live player stats immediately
+  useEffect(() => {
+    const s = liveStateRef.current;
+    if (!s) return;
+    const players = applyAttrOverride(s.players, attrA, attrB);
+    gameBus.emit('testCommand', { type: 'patchPlayers', players });
+    setPlayerList(players);
+  }, [attrA, attrB]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     return gameBus.on('stateChanged', s => {
@@ -213,6 +260,7 @@ export function TestScreen() {
 
   // ── Actions ───────────────────────────────────────────────────────────────
   const reset = useCallback(() => {
+    setLoadedState(null);
     setResetKey(k => k + 1);
     setPaused(false);
     clearDebugLog();
@@ -220,6 +268,25 @@ export function TestScreen() {
     setLivePlayer(null);
     if (mode === 'scenario') setScenarioState(scenario.createState());
   }, [mode, scenario]);
+
+  const handleSave = useCallback(() => {
+    const s = liveStateRef.current;
+    if (!s) return;
+    localStorage.setItem('futsim-test-state', JSON.stringify(s));
+  }, []);
+
+  const handleLoad = useCallback(() => {
+    try {
+      const raw = localStorage.getItem('futsim-test-state');
+      if (!raw) return;
+      const state = JSON.parse(raw) as GameState;
+      setLoadedState(state);
+      setPlayerList(state.players);
+      setLoadKey(k => k + 1);
+      setSelectedPlayerId(null);
+      setLivePlayer(null);
+    } catch { /* ignore corrupt data */ }
+  }, []);
 
   const handlePlayerClick = useCallback((player: GamePlayer) => {
     setSelectedPlayerId(player.id);
@@ -236,24 +303,58 @@ export function TestScreen() {
     setLivePlayer(null);
   }, []);
 
+  // Stable refs so keybind handler never re-registers on state changes
+  const selectedPlayerIdRef = useRef(selectedPlayerId);
+  useEffect(() => { selectedPlayerIdRef.current = selectedPlayerId; }, [selectedPlayerId]);
+  const pausedRef = useRef(paused);
+  useEffect(() => { pausedRef.current = paused; }, [paused]);
+
   // ── Keybinds ──────────────────────────────────────────────────────────────
   useEffect(() => {
     const SPEED_MAP: Record<string, number> = { '1': 0.25, '2': 0.5, '3': 1, '4': 2 };
+    const ARROWS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
     function onKey(e: KeyboardEvent) {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
       if (e.key === ' ') { e.preventDefault(); setPaused(p => !p); return; }
       if (e.key === 'd' || e.key === 'D') { setDebug(d => { setDebugMode(!d); return !d; }); return; }
       if (SPEED_MAP[e.key] !== undefined) { setSpeed(SPEED_MAP[e.key]!); return; }
+
+      // Arrow — move selected player (paused only). Shift = fine 0.25 yd, normal = 1 yd
+      if (ARROWS.includes(e.key)) {
+        e.preventDefault();
+        const id = selectedPlayerIdRef.current;
+        const s  = liveStateRef.current;
+        if (!pausedRef.current || id === null || !s) return;
+        const p = s.players.find(pl => pl.id === id);
+        if (!p) return;
+        const step = e.shiftKey ? 0.25 : 1;
+        const dx = e.key === 'ArrowRight' ? step : e.key === 'ArrowLeft' ? -step : 0;
+        const dy = e.key === 'ArrowDown'  ? step : e.key === 'ArrowUp'   ? -step : 0;
+        gameBus.emit('testCommand', { type: 'movePlayer', id, x: p.x + dx, y: p.y + dy });
+        return;
+      }
+
+      // B — give ball to selected player (paused only)
+      if (e.key === 'b' || e.key === 'B') {
+        const id = selectedPlayerIdRef.current;
+        if (!pausedRef.current || id === null) return;
+        gameBus.emit('testCommand', { type: 'giveBall', id });
+        return;
+      }
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Derived ───────────────────────────────────────────────────────────────
-  const activeState = mode === '11v11' ? matchState : scenarioState;
-  const pitchKey    = mode === '11v11'
-    ? `11v11-${squadA}-${squadB}-${formIdA}-${formIdB}-${resetKey}`
-    : `scenario-${scenario.id}-${resetKey}`;
+  const activeState = loadedState ?? (mode === '11v11' ? matchState : scenarioState);
+  const pitchKey    = loadedState
+    ? `loaded-${loadKey}`
+    : mode === '11v11'
+      ? `11v11-${squadA}-${squadB}-${formIdA}-${formIdB}-${resetKey}`
+      : `scenario-${scenario.id}-${resetKey}`;
+
+  const hasSave = !!localStorage.getItem('futsim-test-state');
 
   const teamA = playerList.filter(p => p.team === 'A');
   const teamB = playerList.filter(p => p.team === 'B');
@@ -319,6 +420,26 @@ export function TestScreen() {
               </div>
             </div>
           </div>
+          {/* Per-team attr sliders */}
+          <div className="grid grid-cols-2 gap-4">
+            {([
+              { label: 'Team A Attrs', cls: 'text-blue-400', value: attrA, set: setAttrA },
+              { label: 'Team B Attrs', cls: 'text-red-400',  value: attrB, set: setAttrB },
+            ] as const).map(({ label, cls, value, set }) => (
+              <div key={label} className="space-y-1.5">
+                <p className={`text-[10px] font-bold tracking-widest uppercase ${cls}`}>{label}</p>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="range" min={1} max={10} step={1} value={value}
+                    onChange={e => set(Number(e.target.value))}
+                    className="flex-1 accent-primary cursor-pointer"
+                  />
+                  <span className="text-xs font-bold text-primary tabular-nums w-4">{value}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+
           {/* Per-team tactics */}
           <div className="grid grid-cols-2 gap-4">
             {(
@@ -388,6 +509,18 @@ export function TestScreen() {
           className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-secondary/30 hover:bg-secondary/50 text-muted-foreground hover:text-foreground transition-colors cursor-pointer font-semibold text-sm">
           <Icon name="refresh" size={14} />Reset
         </button>
+        <button onClick={handleSave}
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-secondary/30 hover:bg-secondary/50 text-muted-foreground hover:text-foreground transition-colors cursor-pointer font-semibold text-sm">
+          <Icon name="save" size={14} />Save
+        </button>
+        <button onClick={handleLoad} disabled={!hasSave}
+          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border transition-colors font-semibold text-sm ${
+            hasSave
+              ? 'border-chart-4/50 bg-chart-4/10 text-chart-4 hover:bg-chart-4/20 cursor-pointer'
+              : 'border-border bg-secondary/30 text-muted-foreground opacity-40 cursor-not-allowed'
+          }`}>
+          <Icon name="upload" size={14} />Load
+        </button>
         <button onClick={() => setPaused(p => !p)}
           className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-secondary/30 hover:bg-secondary/50 text-muted-foreground hover:text-foreground transition-colors cursor-pointer font-semibold text-sm">
           <Icon name={paused ? 'play' : 'pause'} size={14} />{paused ? 'Play' : 'Pause'}
@@ -438,6 +571,7 @@ export function TestScreen() {
             gameSpeed={speed}
             initialState={activeState}
             onPlayerClick={handlePlayerClick}
+            keepTickerAlive={true}
           />
         ) : (
           <div className="flex items-center justify-center rounded-xl border border-border bg-secondary/20 text-muted-foreground text-sm"

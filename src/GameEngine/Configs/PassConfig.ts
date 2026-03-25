@@ -12,10 +12,11 @@ export const PASS_CONFIG = {
   MIN_PASS_SCORE: 0.45,
 
   // ── Base score weights ───────────────────────────────────────────────────
-  PROGRESS_WEIGHT:        0.35,
-  LANE_WEIGHT:            0.30,
-  RECEIVER_SPACE_WEIGHT:  0.20,
+  PROGRESS_WEIGHT:         0.35,
+  LANE_WEIGHT:             0.30,
+  RECEIVER_SPACE_WEIGHT:   0.20,
   DISTANCE_PENALTY_WEIGHT: 0.15,
+  GOAL_PROXIMITY_WEIGHT:   0.30,
 
   // ── Player modifier weights ──────────────────────────────────────────────
   PASSING_SKILL_WEIGHT:    0.15,

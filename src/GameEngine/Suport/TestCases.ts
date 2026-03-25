@@ -11,6 +11,7 @@
 import type { GameState, GamePlayer, Formation, TeamId, PlayerRole } from '@/GameEngine/types';
 import { teamLineup } from '@/GameEngine/Domain/TeamLineup';
 import { PITCH_LENGTH } from '@/GameEngine/Infrastructure/ActionOutcomes';
+import { EMPTY_DECISION_MEMORY } from '@/GameEngine/Domain/DecisionTree';
 import rolesJson from '@/Data/roles.json';
 
 import { createMatchState } from '@/GameEngine/Domain/gameState';
@@ -73,6 +74,7 @@ function makePlayer(
     targetPosition:   { x, y },
     bounds,
     recoveryTime:     0,
+    decisionMemory:   EMPTY_DECISION_MEMORY,
   };
 }
 

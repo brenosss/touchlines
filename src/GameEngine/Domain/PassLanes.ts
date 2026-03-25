@@ -2,7 +2,7 @@
  * PassLanes — evaluates and scores every possible pass from the ball holder.
  *
  * Each candidate (teammate) receives a total score composed of:
- *   baseScore      = laneScore + progressScore + receiverSpaceScore − distancePenalty
+ *   baseScore      = laneScore + progressScore + receiverSpaceScore + goalProximityBonus − distancePenalty
  *   playerModifier = passingSkill + vision + receiverControl
  *   tacticalModifier = 0 (reserved for future tactics system)
  *
@@ -16,6 +16,7 @@
 import type { GamePlayer, GameState } from '@/GameEngine/types';
 import { PASS_CONFIG } from '@/GameEngine/Configs/PassConfig';
 import { getTeamPassConfig } from '@/GameEngine/Configs/AttackConfig';
+import { computeOpenAngle, MAX_OPEN_ANGLE } from '@/GameEngine/Infrastructure/ActionOutcomes';
 
 export interface PassLaneInfo {
   toId: number;
@@ -101,6 +102,37 @@ function getDistancePenalty(holder: GamePlayer, receiver: GamePlayer): number {
   return Math.min(1, dist / PASS_CONFIG.MAX_PASS_DISTANCE);
 }
 
+const PITCH_LENGTH    = 115;
+const ATTACKING_THIRD = PITCH_LENGTH / 3; // ~38 yards from goal
+
+/**
+ * Goal proximity bonus — 0..1 based on how dangerous the receiver's
+ * position is relative to the opponent's goal.
+ *
+ * Combines two factors:
+ *   - Distance to goal (quadratic ramp inside the attacking third)
+ *   - Open angle to goal (how central the receiver is — wider angle = better)
+ *
+ * Angle is weighted more heavily (0.65 vs 0.35) because two players at the
+ * same distance can have vastly different threat levels based on their
+ * lateral position — a central player near the posts has a far better
+ * shooting opportunity than one out wide.
+ */
+function getGoalProximityBonus(holder: GamePlayer, receiver: GamePlayer): number {
+  const goalX = holder.attackDir === 1 ? PITCH_LENGTH : 0;
+  const receiverDist = Math.abs(goalX - receiver.x);
+
+  if (receiverDist > ATTACKING_THIRD) return 0;
+
+  const proximity = 1 - receiverDist / ATTACKING_THIRD;
+  const distFactor = proximity * proximity;
+
+  const openAngle = computeOpenAngle(receiver.x, receiver.y, goalX);
+  const angleFactor = Math.min(1, openAngle / MAX_OPEN_ANGLE);
+
+  return distFactor * 0.35 + angleFactor * 0.65;
+}
+
 /**
  * Width preference score — 0..1 based on lateral distance from pitch center.
  * Reserved for future tactical use; currently returns 0 (neutral).
@@ -115,7 +147,7 @@ function getWidthScore(_receiver: GamePlayer): number {
  * Score all pass candidates from `holder` to each teammate.
  *
  * Formula (per pass.md):
- *   baseScore      = progress·W + lane·W + receiverSpace·W − distance·W
+ *   baseScore      = progress·W + lane·W + receiverSpace·W + goalProximity·W − distance·W
  *   playerModifier = passingSkill·W + vision·W + receiverControl·W
  *   tacticalModifier = widthScore × WIDTH_PREFERENCE_WEIGHT  (reserved)
  *
@@ -131,15 +163,17 @@ export function evaluatePassLanes(
   const cfg = getTeamPassConfig(holder.team);
 
   return teammates.map(receiver => {
-    const laneScore          = getLaneScore(holder, receiver, opponents);
-    const progressScore      = getProgressScore(holder, receiver);
-    const receiverSpaceScore = getReceiverSpaceScore(receiver, opponents);
-    const distancePenalty    = getDistancePenalty(holder, receiver);
+    const laneScore           = getLaneScore(holder, receiver, opponents);
+    const progressScore       = getProgressScore(holder, receiver);
+    const receiverSpaceScore  = getReceiverSpaceScore(receiver, opponents);
+    const distancePenalty     = getDistancePenalty(holder, receiver);
+    const goalProximityBonus  = getGoalProximityBonus(holder, receiver);
 
     const baseScore =
-      progressScore      * cfg.PROGRESS_WEIGHT        +
-      laneScore          * cfg.LANE_WEIGHT             +
-      receiverSpaceScore * cfg.RECEIVER_SPACE_WEIGHT   -
+      progressScore      * cfg.PROGRESS_WEIGHT         +
+      laneScore          * cfg.LANE_WEIGHT              +
+      receiverSpaceScore * cfg.RECEIVER_SPACE_WEIGHT    +
+      goalProximityBonus * cfg.GOAL_PROXIMITY_WEIGHT    -
       distancePenalty    * cfg.DISTANCE_PENALTY_WEIGHT;
 
     const playerModifier =

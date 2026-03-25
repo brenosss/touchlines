@@ -20,16 +20,16 @@ export const CARRY_CONFIG = {
   CROWD_PENALTY_WEIGHT: 0.30,
 
   // ── Player modifier weights ──────────────────────────────────────────────
-  ROLE_BIAS_WEIGHT:        0.10,
-  SPEED_WEIGHT:            0.10,
-  ACCELERATION_WEIGHT:     0.16,
-  VISION_WEIGHT:           0.14,
+  ROLE_BIAS_WEIGHT: 0.10,
+  VISION_WEIGHT:    0.14,
 
   // ── Pressure thresholds / penalties ─────────────────────────────────────
-  HARD_PRESSURE_DISTANCE:   3,   // yards — opponent this close = hard pressure
-  MEDIUM_PRESSURE_DISTANCE: 6,   // yards — opponent this close = medium pressure
-  HARD_PRESSURE_PENALTY:    0.25,
-  MEDIUM_PRESSURE_PENALTY:  0.12,
+  HARD_PRESSURE_DISTANCE:   4,   // yards — opponent this close = hard pressure
+  MEDIUM_PRESSURE_DISTANCE: 8,   // yards — opponent this close = medium pressure
+  HARD_PRESSURE_PENALTY:    0.40,
+  MEDIUM_PRESSURE_PENALTY:  0.18,
+  /** Maximum total pressure penalty (capped so stacking doesn't fully zero score). */
+  MAX_PRESSURE_PENALTY:     0.65,
 
   // ── Vision modifier ──────────────────────────────────────────────────────
   /** Fraction by which high vision reduces the crowd penalty. */
