@@ -543,9 +543,11 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
           }
         }
 
+        // Only clamp to pitch boundary — bounds discipline is handled by getRoleFitPenalty
+        // in scoring, so no hard wall here.
         target = {
-          x: Math.max(player.bounds.minX, Math.min(player.bounds.maxX, tx)),
-          y: Math.max(player.bounds.minY, Math.min(player.bounds.maxY, ty)),
+          x: Math.max(0, Math.min(PITCH_LENGTH, tx)),
+          y: Math.max(0, Math.min(PITCH_WIDTH,  ty)),
         };
       } else {
         target = computeTargetPosition(player, phase, ballPos, s.players, formation, s.ballHolderId, decision?.type, offsideLine, markAssignments.get(player.id));
@@ -690,13 +692,10 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
       const accelBurst   = isUnderPressure ? wb.acceleration * CARRY_ACCEL_SPEED_BOOST : 0;
       const recoveryMult = carrier.recoveryTime > 0 ? DUEL_RECOVERY_SPEED_FACTOR : 1;
       const step = (wb.carrySpeed + accelBurst) * recoveryMult * dt;
-      const newX = Math.max(carrier.bounds.minX, Math.min(carrier.bounds.maxX, carrier.x + holderDecision.dx * step));
-      const newY = Math.max(carrier.bounds.minY, Math.min(carrier.bounds.maxY, carrier.y + holderDecision.dy * step));
-
-      // Bounds prevented any meaningful movement — pass instead of freezing
-      if (Math.sqrt((newX - carrier.x) ** 2 + (newY - carrier.y) ** 2) < 0.01) {
-        return { state: startPass(s), passCompleted: false, tackled: false, goalScored: null };
-      }
+      // Role bounds don't restrict the ball carrier — only the pitch boundary does.
+      // Off-ball positioning is where bounds apply.
+      const newX = Math.max(0, Math.min(PITCH_LENGTH, carrier.x + holderDecision.dx * step));
+      const newY = Math.max(0, Math.min(PITCH_WIDTH,  carrier.y + holderDecision.dy * step));
 
       const updatedCarrier = { ...carrier, x: newX, y: newY, targetPosition: { x: newX, y: newY } };
       s = { ...s, players: s.players.map(p => p.id === updatedCarrier.id ? updatedCarrier : p) };
@@ -717,8 +716,8 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
           // Approach phase: drive toward the defender with ball at feet
           const recoveryMult = attacker.recoveryTime > 0 ? DUEL_RECOVERY_SPEED_FACTOR : 1;
           const step = Math.min(attacker.stats.withBall.carrySpeed * recoveryMult * dt, dist);
-          const newX = Math.max(attacker.bounds.minX, Math.min(attacker.bounds.maxX, attacker.x + (ddx / dist) * step));
-          const newY = Math.max(attacker.bounds.minY, Math.min(attacker.bounds.maxY, attacker.y + (ddy / dist) * step));
+          const newX = Math.max(0, Math.min(PITCH_LENGTH, attacker.x + (ddx / dist) * step));
+          const newY = Math.max(0, Math.min(PITCH_WIDTH,  attacker.y + (ddy / dist) * step));
           const updatedAttacker = { ...attacker, x: newX, y: newY, targetPosition: { x: defender.x, y: defender.y } };
           s = { ...s, players: s.players.map(p => p.id === updatedAttacker.id ? updatedAttacker : p) };
           return { state: s, passCompleted: false, tackled: false, goalScored: null };

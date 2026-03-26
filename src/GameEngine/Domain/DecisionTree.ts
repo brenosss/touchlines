@@ -130,7 +130,27 @@ function getBestCarryLane(
   let found     = false;
 
   for (const lane of lanes) {
-    const score = evaluateCarryLane(player, lane.dx, lane.dy, goalTargetY, opponents, cfg);
+    const rawScore = evaluateCarryLane(player, lane.dx, lane.dy, goalTargetY, opponents, cfg);
+
+    // Soft role-fit penalty: deduct per yard the projected target is outside bounds.
+    const targetX    = player.x + lane.dx * cfg.LOOKAHEAD_DISTANCE;
+    const targetY    = player.y + lane.dy * cfg.LOOKAHEAD_DISTANCE;
+    const xOverrun   = Math.max(0, targetX - player.bounds.maxX, player.bounds.minX - targetX);
+    const yOverrun   = Math.max(0, targetY - player.bounds.maxY, player.bounds.minY - targetY);
+    let penalty      = (xOverrun + yOverrun) * cfg.ROLE_FIT_PENALTY_SCALE;
+
+    // Byline penalty: forward lanes lose score in the last BYLINE_PENALTY_START yards.
+    // Lateral lanes (crosses, cutbacks) are unaffected.
+    const endLineX        = player.attackDir === 1 ? PITCH_LENGTH : 0;
+    const distToEndLine   = (endLineX - player.x) * player.attackDir;
+    const forwardComp     = Math.max(0, lane.dx * player.attackDir);
+    if (distToEndLine < cfg.BYLINE_PENALTY_START && forwardComp > 0) {
+      const t = 1 - distToEndLine / cfg.BYLINE_PENALTY_START; // 0 at 5 yds, 1 at endline
+      penalty += t * forwardComp * cfg.BYLINE_MAX_PENALTY;
+    }
+
+    const score = rawScore - penalty;
+
     if (score > bestScore) {
       bestScore = score;
       bestDx    = lane.dx;

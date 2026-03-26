@@ -35,6 +35,23 @@ export const CARRY_CONFIG = {
   /** Fraction by which high vision reduces the crowd penalty. */
   VISION_CROWD_REDUCTION: 0.25,
 
+  // ── Role-fit penalty ─────────────────────────────────────────────────────
+  /**
+   * Score deducted per yard the projected lane target is outside the player's
+   * role bounds. Penalises a CM carrying to 95 yds without hard-stopping them.
+   * Clear-run-on-goal bypasses this — score is forced to 1.0 separately.
+   */
+  ROLE_FIT_PENALTY_SCALE: 0.05,
+
+  // ── Byline penalty ───────────────────────────────────────────────────────
+  /** Yards from the end line at which forward carry score starts decaying. */
+  BYLINE_PENALTY_START: 10,
+  /**
+   * Maximum score penalty applied to a perfectly forward lane at the end line.
+   * Lateral lanes (cross, cutback) are unaffected — only the forward component is penalised.
+   */
+  BYLINE_MAX_PENALTY: 0.8,
+
   // ── Clear run on goal ────────────────────────────────────────────────────
   /**
    * Lateral corridor width in yards. An outfield defender within this lateral
