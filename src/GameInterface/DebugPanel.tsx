@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { onDebugLog, getDebugLog } from "@/GameEngine/Suport/DebugLog";
 import type { DebugEntry } from "@/GameEngine/Suport/DebugLog";
 import { gameBus } from "@/GameEngine/Infrastructure/EventBus";
@@ -25,17 +25,46 @@ const ACTION_ROWS: { key: keyof Omit<GameEvents['decisionScores'], 'playerName' 
   { key: 'dribble', label: 'DRIBBLE', color: 'bg-fuchsia-500' },
 ];
 
+const OFF_BALL_ROWS: { key: keyof Omit<GameEvents['offBallScores'], 'playerId' | 'playerName' | 'decision'>; label: string; color: string }[] = [
+  { key: 'bestScore',      label: 'BEST',    color: 'bg-cyan-500'    },
+  { key: 'carryLikeScore', label: 'SPATIAL', color: 'bg-emerald-500' },
+  { key: 'passScore',      label: 'PASS',    color: 'bg-blue-500'    },
+  { key: 'separationScore',label: 'SPACING', color: 'bg-violet-500'  },
+];
+
+const OFF_BALL_DECISION_COLOR: Record<GameEvents['offBallScores']['decision'], string> = {
+  support_run:  'text-cyan-400',
+  create_space: 'text-purple-400',
+  idle:         'text-muted-foreground/40',
+};
+
 interface Props {
   gameState?: GameState;
+  selectedPlayerId?: number | null;
+  ballHolderId?: number;
 }
 
-export function DebugPanel({ gameState }: Props) {
-  const [entries, setEntries] = useState<DebugEntry[]>(getDebugLog);
-  const [tab, setTab] = useState<"log" | "state">("log");
-  const [scores, setScores] = useState<GameEvents['decisionScores'] | null>(null);
+export function DebugPanel({ gameState, selectedPlayerId, ballHolderId }: Props) {
+  const [entries, setEntries]         = useState<DebugEntry[]>(getDebugLog);
+  const [tab, setTab]                 = useState<"log" | "state">("log");
+  const [scores, setScores]           = useState<GameEvents['decisionScores'] | null>(null);
+  const [offBallMap, setOffBallMap]   = useState<Map<number, GameEvents['offBallScores']>>(new Map);
+  const selectedPlayerIdRef = useRef(selectedPlayerId);
+  useEffect(() => { selectedPlayerIdRef.current = selectedPlayerId; }, [selectedPlayerId]);
 
   useEffect(() => onDebugLog(setEntries), []);
   useEffect(() => gameBus.on('decisionScores', setScores), []);
+  useEffect(() => gameBus.on('offBallScores', data => {
+    setOffBallMap(prev => {
+      const next = new Map(prev);
+      next.set(data.playerId, data);
+      return next;
+    });
+  }), []);
+
+  // Determine what the right panel should show
+  const showBallHolder = selectedPlayerId === null || selectedPlayerId === undefined || selectedPlayerId === ballHolderId;
+  const offBallData    = !showBallHolder && selectedPlayerId != null ? offBallMap.get(selectedPlayerId) ?? null : null;
 
   return (
     <div className="mt-3 card-arcade rounded-xl overflow-hidden flex">
@@ -82,16 +111,18 @@ export function DebugPanel({ gameState }: Props) {
       {/* ── Right: live decision scores ───────────────────── */}
       <div className="w-52 shrink-0 flex flex-col">
         <div className="px-3 py-1.5 border-b border-border text-[10px] font-bold tracking-widest uppercase text-muted-foreground">
-          Decision Scores
+          {showBallHolder ? 'Decision Scores' : 'Off-Ball Scores'}
         </div>
         <div className="flex-1 flex flex-col justify-center px-3 py-2 gap-2">
-          {scores ? (
+
+          {/* ── Ball holder view ── */}
+          {showBallHolder && (scores ? (
             <>
               <div className="text-[11px] font-semibold text-foreground/80 truncate mb-1">
                 {scores.playerName}
               </div>
               {ACTION_ROWS.map(({ key, label, color }) => {
-                const val = scores[key] as number;
+                const val    = scores[key] as number;
                 const isBest = scores.best === key;
                 return (
                   <div key={key} className="flex items-center gap-2">
@@ -99,10 +130,8 @@ export function DebugPanel({ gameState }: Props) {
                       {label}
                     </span>
                     <div className="flex-1 h-1.5 bg-white/5 rounded-full overflow-hidden">
-                      <div
-                        className={`h-full rounded-full transition-all duration-75 ${isBest ? color : 'bg-white/20'}`}
-                        style={{ width: `${Math.min(100, val * 100).toFixed(1)}%` }}
-                      />
+                      <div className={`h-full rounded-full transition-all duration-75 ${isBest ? color : 'bg-white/20'}`}
+                        style={{ width: `${Math.min(100, val * 100).toFixed(1)}%` }} />
                     </div>
                     <span className={`text-[10px] w-8 text-right tabular-nums shrink-0 ${isBest ? 'text-foreground' : 'text-muted-foreground/60'}`}>
                       {(val * 100).toFixed(0)}%
@@ -113,7 +142,42 @@ export function DebugPanel({ gameState }: Props) {
             </>
           ) : (
             <span className="text-[11px] text-muted-foreground/40">waiting…</span>
-          )}
+          ))}
+
+          {/* ── Off-ball player view ── */}
+          {!showBallHolder && (offBallData ? (
+            <>
+              <div className="flex items-center gap-2 mb-1">
+                <div className="text-[11px] font-semibold text-foreground/80 truncate flex-1">
+                  {offBallData.playerName}
+                </div>
+                <span className={`text-[10px] font-bold uppercase ${OFF_BALL_DECISION_COLOR[offBallData.decision]}`}>
+                  {offBallData.decision.replace('_', ' ')}
+                </span>
+              </div>
+              {OFF_BALL_ROWS.map(({ key, label, color }) => {
+                const val = offBallData[key] as number;
+                const isThreshold = key === 'bestScore';
+                return (
+                  <div key={key} className="flex items-center gap-2">
+                    <span className={`text-[10px] w-14 font-bold shrink-0 ${isThreshold ? 'text-foreground' : 'text-muted-foreground'}`}>
+                      {label}
+                    </span>
+                    <div className="flex-1 h-1.5 bg-white/5 rounded-full overflow-hidden">
+                      <div className={`h-full rounded-full transition-all duration-75 ${isThreshold ? color : 'bg-white/20'}`}
+                        style={{ width: `${Math.min(100, Math.max(0, val) * 100).toFixed(1)}%` }} />
+                    </div>
+                    <span className={`text-[10px] w-8 text-right tabular-nums shrink-0 ${isThreshold ? 'text-foreground' : 'text-muted-foreground/60'}`}>
+                      {(val * 100).toFixed(0)}%
+                    </span>
+                  </div>
+                );
+              })}
+            </>
+          ) : (
+            <span className="text-[11px] text-muted-foreground/40">select a player…</span>
+          ))}
+
         </div>
       </div>
 

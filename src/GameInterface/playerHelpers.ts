@@ -24,7 +24,6 @@ export interface DisplayPlayer {
   club: string;
   stats: PlayerStatsRecord;
   archetype: string;
-  traits: string[];
   summary: string;
   preferredFoot: "left" | "right";
   /** When set (e.g. scout), used for `/player/:leagueSlug/:clubSlug/:id`. */
@@ -118,7 +117,6 @@ export function toDisplayPlayer(
     club: clubName,
     stats: player.stats,
     archetype: player.profile.archetype,
-    traits: player.profile.traits,
     summary: player.profile.summary,
     preferredFoot: player.preferredFoot,
   };

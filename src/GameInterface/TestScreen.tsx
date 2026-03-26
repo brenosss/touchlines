@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import { PixiPitch } from "@/GraficsEngine/PixiPitch";
+import { PixiPitch, DEFAULT_DEBUG_OVERLAYS } from "@/GraficsEngine/PixiPitch";
+import type { DebugOverlays } from "@/GraficsEngine/PixiPitch";
 import { DebugPanel } from "@/GameInterface/DebugPanel";
 import { Icon } from "@/GameInterface/Icons";
 import { setDebugMode, clearDebugLog } from "@/GameEngine/Suport/DebugLog";
@@ -176,6 +177,12 @@ export function TestScreen() {
   const [paused, setPaused]       = useState(false);
   const [speed, setSpeed]         = useState(1);
   const [debug, setDebug]         = useState(true);
+  const [debugOverlays, setDebugOverlays] = useState<DebugOverlays>(() => {
+    try {
+      const s = localStorage.getItem('futsim-debug-overlays');
+      return s ? { ...DEFAULT_DEBUG_OVERLAYS, ...JSON.parse(s) as Partial<DebugOverlays> } : DEFAULT_DEBUG_OVERLAYS;
+    } catch { return DEFAULT_DEBUG_OVERLAYS; }
+  });
 
   const [selectedPlayerId, setSelectedPlayerId] = useState<number | null>(null);
   const [playerList, setPlayerList]             = useState<GamePlayer[]>([]);
@@ -286,6 +293,14 @@ export function TestScreen() {
       setSelectedPlayerId(null);
       setLivePlayer(null);
     } catch { /* ignore corrupt data */ }
+  }, []);
+
+  const toggleOverlay = useCallback((key: keyof DebugOverlays) => {
+    setDebugOverlays(prev => {
+      const next = { ...prev, [key]: !prev[key] };
+      localStorage.setItem('futsim-debug-overlays', JSON.stringify(next));
+      return next;
+    });
   }, []);
 
   const handlePlayerClick = useCallback((player: GamePlayer) => {
@@ -545,6 +560,39 @@ export function TestScreen() {
         </button>
       </div>
 
+      {/* ── Debug overlay toggles ── */}
+      {debug && (
+        <div className="flex items-center gap-1 flex-wrap">
+          <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest mr-1">Overlays</span>
+          {(
+            [
+              { key: 'passLanes'              as const, label: 'Pass Lanes',    color: 'text-emerald-400' },
+              { key: 'xG'                     as const, label: 'xG',            color: 'text-orange-400'  },
+              { key: 'movementTargets'        as const, label: 'Move Targets',  color: 'text-cyan-400'    },
+              { key: 'interceptionCorridors'  as const, label: 'Intercept',     color: 'text-sky-400'     },
+              { key: 'marking'               as const, label: 'Marking',       color: 'text-orange-400'  },
+            ] as const
+          ).map(({ key, label, color }) => (
+            <button
+              key={key}
+              onClick={() => toggleOverlay(key)}
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+                debugOverlays[key]
+                  ? `border-current/40 bg-current/10 ${color}`
+                  : 'border-border bg-secondary/20 text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              <span className={`w-3 h-3 rounded-sm border flex items-center justify-center shrink-0 ${
+                debugOverlays[key] ? 'bg-current border-current' : 'border-current/30'
+              }`}>
+                {debugOverlays[key] && <span className="text-[8px] text-background font-black leading-none">✓</span>}
+              </span>
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* ── Pitch row: Team A | Pitch | Team B ── */}
       <div className="flex gap-2 items-start">
         {/* Team A */}
@@ -567,6 +615,7 @@ export function TestScreen() {
             canvasHeight={460}
             paused={paused}
             debugMode={debug}
+            debugOverlays={debugOverlays}
             showYardRefs={true}
             gameSpeed={speed}
             initialState={activeState}
@@ -696,7 +745,7 @@ export function TestScreen() {
         </div>
       )}
 
-      {debug && <DebugPanel gameState={activeState ?? undefined} />}
+      {debug && <DebugPanel gameState={activeState ?? undefined} selectedPlayerId={selectedPlayerId} ballHolderId={liveBallHolder} />}
     </div>
   );
 }

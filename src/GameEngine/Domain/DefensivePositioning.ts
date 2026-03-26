@@ -52,7 +52,7 @@ export function assignMarkTargets(
   defendingTeam: TeamId,
 ): Map<number, number> {
   const defenders = allPlayers.filter(p => p.team === defendingTeam && p.role !== 'GK');
-  const opponents = allPlayers.filter(p => p.team !== defendingTeam);
+  const opponents = allPlayers.filter(p => p.team !== defendingTeam && p.role !== 'GK');
 
   const pairs: { defId: number; oppId: number; score: number }[] = [];
   for (const def of defenders) {

@@ -138,26 +138,12 @@ export function PlayerCard({
           <AvgRing value={player.avg} size="lg" />
         </div>
 
-        {/* Two columns: story + traits | stats grid */}
+        {/* Two columns: story | stats grid */}
         <div className="grid lg:grid-cols-2 border-t border-border/50">
           <div className="p-6 md:p-8 space-y-6 border-b lg:border-b-0 lg:border-r border-border/50">
             <div>
               <p className="text-xs font-black text-primary uppercase tracking-wider mb-2">{player.archetype}</p>
               <p className="text-sm text-muted-foreground leading-relaxed m-0">{player.summary}</p>
-            </div>
-
-            <div>
-              <p className="text-[10px] font-black text-muted-foreground uppercase tracking-widest mb-3">Traits</p>
-              <div className="flex flex-wrap gap-2">
-                {player.traits.map((trait) => (
-                  <span
-                    key={trait}
-                    className="text-xs font-semibold px-3 py-1.5 rounded-full bg-muted/30 text-muted-foreground border border-border"
-                  >
-                    {trait}
-                  </span>
-                ))}
-              </div>
             </div>
 
             <div className="grid grid-cols-3 gap-4 pt-2">
@@ -255,18 +241,6 @@ export function PlayerCard({
             </div>
           </div>
         ))}
-      </div>
-
-      {/* Traits */}
-      <div className="px-4 pb-3 border-t border-border/50 pt-3">
-        <p className="text-[9px] font-black text-muted-foreground uppercase tracking-widest mb-2">Traits</p>
-        <div className="flex flex-wrap gap-1">
-          {player.traits.map(trait => (
-            <span key={trait} className="text-[9px] font-semibold px-2 py-0.5 rounded-full bg-muted/30 text-muted-foreground border border-border">
-              {trait}
-            </span>
-          ))}
-        </div>
       </div>
 
       {/* Footer: value / salary / energy */}

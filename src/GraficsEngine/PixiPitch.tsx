@@ -6,6 +6,7 @@ import { playerInterceptionCorridor, computeXG, computeOpenAngle } from "@/GameE
 import { gameBus } from "@/GameEngine/Infrastructure/EventBus";
 import { GOAL_Y_MIN, GOAL_Y_MAX } from "@/GameEngine/Infrastructure/ActionOutcomes";
 import { decide } from "@/GameEngine/Domain/DecisionTree";
+import { assignMarkTargets } from "@/GameEngine/Domain/DefensivePositioning";
 
 const PITCH_SPEC = {
   lengthYds: 115,
@@ -180,11 +181,29 @@ function drawPitch(g: Graphics, m: PitchMetrics) {
   g.rect(rx, goalYTop, m.goalNetDepth, goalHeight).stroke(NET);
 }
 
+export interface DebugOverlays {
+  passLanes:              boolean;
+  xG:                    boolean;
+  movementTargets:       boolean;
+  interceptionCorridors: boolean;
+  marking:               boolean;
+}
+
+export const DEFAULT_DEBUG_OVERLAYS: DebugOverlays = {
+  passLanes:              true,
+  xG:                    true,
+  movementTargets:       false,
+  interceptionCorridors: true,
+  marking:               false,
+};
+
 interface Props {
   canvasWidth?: number;
   canvasHeight?: number;
   paused?: boolean;
   debugMode?: boolean;
+  /** Which debug overlays are enabled (only relevant when debugMode=true). */
+  debugOverlays?: DebugOverlays;
   /** Show 10-yard grid lines and axis labels on the pitch for position reference. */
   showYardRefs?: boolean;
   /** Override the initial GameState (e.g. for test scenarios). Uses full match state if omitted. */
@@ -210,6 +229,7 @@ export function PixiPitch({
   canvasHeight = 520,
   paused = false,
   debugMode = false,
+  debugOverlays = DEFAULT_DEBUG_OVERLAYS,
   showYardRefs = false,
   initialState,
   gameSpeed = 1,
@@ -218,19 +238,21 @@ export function PixiPitch({
   teamBColor,
   keepTickerAlive = false,
 }: Props) {
-  const hostRef          = useRef<HTMLDivElement | null>(null);
-  const appRef           = useRef<Application | null>(null);
-  const debugModeRef     = useRef(debugMode);
-  const gameSpeedRef     = useRef(gameSpeed);
-  const pausedRef        = useRef(paused);
-  const onPlayerClickRef = useRef(onPlayerClick);
+  const hostRef           = useRef<HTMLDivElement | null>(null);
+  const appRef            = useRef<Application | null>(null);
+  const debugModeRef      = useRef(debugMode);
+  const debugOverlaysRef  = useRef(debugOverlays);
+  const gameSpeedRef      = useRef(gameSpeed);
+  const pausedRef         = useRef(paused);
+  const onPlayerClickRef  = useRef(onPlayerClick);
 
   useEffect(() => { onPlayerClickRef.current = onPlayerClick; }, [onPlayerClick]);
 
   // Sync live props into refs so the ticker reads them without re-mounting
-  useEffect(() => { debugModeRef.current = debugMode; }, [debugMode]);
-  useEffect(() => { gameSpeedRef.current = gameSpeed; }, [gameSpeed]);
-  useEffect(() => { pausedRef.current    = paused;    }, [paused]);
+  useEffect(() => { debugModeRef.current     = debugMode;     }, [debugMode]);
+  useEffect(() => { debugOverlaysRef.current = debugOverlays; }, [debugOverlays]);
+  useEffect(() => { gameSpeedRef.current     = gameSpeed;     }, [gameSpeed]);
+  useEffect(() => { pausedRef.current        = paused;        }, [paused]);
 
   // Stop/start ticker on pause — unless keepTickerAlive is set (test screen needs live rendering)
   useEffect(() => {
@@ -286,6 +308,10 @@ export function PixiPitch({
       // Pass-lane overlay (debug only — sits between pitch and players)
       const passLinesGfx = new Graphics();
       app.stage.addChild(passLinesGfx);
+
+      // Movement target arrows (debug only)
+      const movementTargetsGfx = new Graphics();
+      app.stage.addChild(movementTargetsGfx);
 
       // Score labels for each lane — pool of 11 (max teammates), reused every tick
       const laneScoreStyle = new TextStyle({
@@ -412,17 +438,17 @@ export function PixiPitch({
 
         // Debug overlays
         passLinesGfx.clear();
+        movementTargetsGfx.clear();
         for (const lbl of laneLabelPool) lbl.visible = false;
         shotLbl.visible = false;
         if (debugModeRef.current) {
+          const ovl        = debugOverlaysRef.current;
           const ballHolder = stateRef.current.players.find(p => p.id === stateRef.current.ballHolderId);
 
           // ── Interception corridors — rings around each defending player ──
-          // Shown whenever debug is on (including while a pass is in flight,
-          // which is exactly when interceptions can occur).
-          if (ballHolder) {
+          if (ovl.interceptionCorridors && ballHolder) {
             for (const player of stateRef.current.players) {
-              if (player.team === ballHolder.team) continue; // only defenders
+              if (player.team === ballHolder.team) continue;
               const corridorYds = playerInterceptionCorridor(player);
               const corridorPx  = corridorYds * m.scale;
               const { px: ppx, py: ppy } = toPixel(player.x, player.y);
@@ -432,59 +458,175 @@ export function PixiPitch({
             }
           }
 
+          // ── Movement targets — dashed line + arrowhead to targetPosition ──
+          if (ovl.movementTargets) {
+            for (const player of stateRef.current.players) {
+              const tp  = player.targetPosition;
+              const dx  = tp.x - player.x;
+              const dy  = tp.y - player.y;
+              const len = Math.sqrt(dx * dx + dy * dy);
+              if (len < 0.5) continue; // skip if essentially at target
+
+              const { px: sx, py: sy } = toPixel(player.x, player.y);
+              const { px: ex, py: ey } = toPixel(tp.x, tp.y);
+              const color = player.team === 'A' ? 0x88aaff : 0xff8888;
+
+              // Dashed line: alternating drawn/skipped segments
+              const DASH_PX = 5;
+              const GAP_PX  = 4;
+              const totalPx = Math.sqrt((ex - sx) ** 2 + (ey - sy) ** 2);
+              const ux = (ex - sx) / totalPx;
+              const uy = (ey - sy) / totalPx;
+              let dist = 0;
+              let draw = true;
+              while (dist < totalPx - 2) {
+                const segLen = Math.min(draw ? DASH_PX : GAP_PX, totalPx - dist);
+                if (draw) {
+                  movementTargetsGfx
+                    .moveTo(sx + ux * dist, sy + uy * dist)
+                    .lineTo(sx + ux * (dist + segLen), sy + uy * (dist + segLen))
+                    .stroke({ width: 1.2, color, alpha: 0.55 });
+                }
+                dist += segLen;
+                draw = !draw;
+              }
+
+              // Small arrowhead at destination
+              const ang = Math.atan2(ey - sy, ex - sx);
+              const H   = 6;
+              movementTargetsGfx
+                .moveTo(ex, ey)
+                .lineTo(ex - H * Math.cos(ang - 0.5), ey - H * Math.sin(ang - 0.5))
+                .stroke({ width: 1.5, color, alpha: 0.7 });
+              movementTargetsGfx
+                .moveTo(ex, ey)
+                .lineTo(ex - H * Math.cos(ang + 0.5), ey - H * Math.sin(ang + 0.5))
+                .stroke({ width: 1.5, color, alpha: 0.7 });
+            }
+
+            // Decision-intent arrows for carry / support_run / create_space
+            for (const player of stateRef.current.players) {
+              const dec = stateRef.current.decisions[player.id];
+              if (!dec) continue;
+              if (dec.type !== 'carry' && dec.type !== 'support_run' && dec.type !== 'create_space') continue;
+              const ARROW_YDS = 8;
+              const { px: sx, py: sy } = toPixel(player.x, player.y);
+              const { px: ex, py: ey } = toPixel(
+                player.x + dec.dx * ARROW_YDS,
+                player.y + dec.dy * ARROW_YDS,
+              );
+              const color = dec.type === 'carry' ? 0xffcc00 : dec.type === 'support_run' ? 0x44ffcc : 0xcc88ff;
+              movementTargetsGfx.moveTo(sx, sy).lineTo(ex, ey).stroke({ width: 2, color, alpha: 0.8 });
+              const ang = Math.atan2(ey - sy, ex - sx);
+              const H   = 8;
+              movementTargetsGfx.moveTo(ex, ey).lineTo(ex - H * Math.cos(ang - 0.45), ey - H * Math.sin(ang - 0.45)).stroke({ width: 2, color, alpha: 0.8 });
+              movementTargetsGfx.moveTo(ex, ey).lineTo(ex - H * Math.cos(ang + 0.45), ey - H * Math.sin(ang + 0.45)).stroke({ width: 2, color, alpha: 0.8 });
+            }
+
+            // Dribble decision — line to target defender
+            for (const player of stateRef.current.players) {
+              const dec = stateRef.current.decisions[player.id];
+              if (dec?.type !== 'dribble') continue;
+              const target = stateRef.current.players.find(p => p.id === dec.targetId);
+              if (!target) continue;
+              const { px: sx, py: sy } = toPixel(player.x, player.y);
+              const { px: ex, py: ey } = toPixel(target.x, target.y);
+              movementTargetsGfx.moveTo(sx, sy).lineTo(ex, ey).stroke({ width: 1.5, color: 0xff44ff, alpha: 0.65 });
+            }
+          }
+
+          // ── Marking assignments ──────────────────────────────────────────────
+          if (ovl.marking && ballHolder) {
+            const defendingTeam = ballHolder.team === 'A' ? 'B' : 'A';
+            const marks = assignMarkTargets(stateRef.current.players, defendingTeam);
+            for (const [defId, oppId] of marks) {
+              const defender = stateRef.current.players.find(p => p.id === defId);
+              const opponent = stateRef.current.players.find(p => p.id === oppId);
+              if (!defender || !opponent) continue;
+              const { px: dx, py: dy } = toPixel(defender.x, defender.y);
+              const { px: ox, py: oy } = toPixel(opponent.x, opponent.y);
+
+              // Dashed orange line from defender → marked opponent
+              const totalPx = Math.sqrt((ox - dx) ** 2 + (oy - dy) ** 2);
+              if (totalPx < 2) continue;
+              const ux = (ox - dx) / totalPx;
+              const uy = (oy - dy) / totalPx;
+              let dist = 0;
+              let draw = true;
+              while (dist < totalPx - 2) {
+                const segLen = Math.min(draw ? 6 : 4, totalPx - dist);
+                if (draw) {
+                  passLinesGfx
+                    .moveTo(dx + ux * dist, dy + uy * dist)
+                    .lineTo(dx + ux * (dist + segLen), dy + uy * (dist + segLen))
+                    .stroke({ width: 1.5, color: 0xff9900, alpha: 0.6 });
+                }
+                dist += segLen;
+                draw = !draw;
+              }
+
+              // Small dot on the marked player
+              passLinesGfx.circle(ox, oy, 5).stroke({ width: 1.5, color: 0xff9900, alpha: 0.8 });
+            }
+          }
+
           // ── Pass-lane overlay + carry arrow — only while ball is held ───
           if (!stateRef.current.pass && !stateRef.current.shot && ballHolder) {
             const { px: hx, py: hy } = toPixel(ballHolder.x, ballHolder.y);
             const holderDecision = stateRef.current.decisions[ballHolder.id];
 
-            // Pass lane lines (green / red) + score labels
-            const lanes = getPassLanes(stateRef.current);
-            for (let i = 0; i < lanes.length; i++) {
-              const lane = lanes[i]!;
-              const { px: tx, py: ty } = toPixel(lane.toX, lane.toY);
-              const color = lane.open ? 0x22ff88 : 0xff4444;
-              const alpha = lane.open ? 0.55 : 0.28;
-              passLinesGfx.moveTo(hx, hy).lineTo(tx, ty).stroke({ width: 1.5, color, alpha });
-              passLinesGfx.circle(tx, ty, 3).fill({ color, alpha });
+            if (ovl.passLanes) {
+              // Pass lane lines (green / red) + score labels
+              const lanes = getPassLanes(stateRef.current);
+              for (let i = 0; i < lanes.length; i++) {
+                const lane = lanes[i]!;
+                const { px: tx, py: ty } = toPixel(lane.toX, lane.toY);
+                const color = lane.open ? 0x22ff88 : 0xff4444;
+                const alpha = lane.open ? 0.55 : 0.28;
+                passLinesGfx.moveTo(hx, hy).lineTo(tx, ty).stroke({ width: 1.5, color, alpha });
+                passLinesGfx.circle(tx, ty, 3).fill({ color, alpha });
 
-              const lbl = laneLabelPool[i];
-              if (lbl) {
-                lbl.text    = lane.score.toFixed(2);
-                lbl.x       = (hx + tx) / 2;
-                lbl.y       = (hy + ty) / 2 - 6;
-                lbl.tint    = color;
-                lbl.alpha   = lane.open ? 0.95 : 0.65;
-                lbl.visible = true;
+                const lbl = laneLabelPool[i];
+                if (lbl) {
+                  lbl.text    = lane.score.toFixed(2);
+                  lbl.x       = (hx + tx) / 2;
+                  lbl.y       = (hy + ty) / 2 - 6;
+                  lbl.tint    = color;
+                  lbl.alpha   = lane.open ? 0.95 : 0.65;
+                  lbl.visible = true;
+                }
+              }
+
+              // Carry intention arrow (yellow) — only when passLanes is on
+              if (holderDecision?.type === 'carry') {
+                const ARROW_YDS = 10;
+                const { px: ex, py: ey } = toPixel(
+                  ballHolder.x + holderDecision.dx * ARROW_YDS,
+                  ballHolder.y + holderDecision.dy * ARROW_YDS,
+                );
+                passLinesGfx.moveTo(hx, hy).lineTo(ex, ey).stroke({ width: 2.5, color: 0xffcc00, alpha: 0.75 });
+                const ang = Math.atan2(ey - hy, ex - hx);
+                const H   = 9;
+                passLinesGfx.moveTo(ex, ey).lineTo(ex - H * Math.cos(ang - 0.45), ey - H * Math.sin(ang - 0.45)).stroke({ width: 2, color: 0xffcc00, alpha: 0.75 });
+                passLinesGfx.moveTo(ex, ey).lineTo(ex - H * Math.cos(ang + 0.45), ey - H * Math.sin(ang + 0.45)).stroke({ width: 2, color: 0xffcc00, alpha: 0.75 });
               }
             }
 
-            // Carry intention arrow (yellow)
-            if (holderDecision?.type === 'carry') {
-              const ARROW_YDS = 10;
-              const { px: ex, py: ey } = toPixel(
-                ballHolder.x + holderDecision.dx * ARROW_YDS,
-                ballHolder.y + holderDecision.dy * ARROW_YDS,
-              );
-              passLinesGfx.moveTo(hx, hy).lineTo(ex, ey).stroke({ width: 2.5, color: 0xffcc00, alpha: 0.75 });
-              const ang = Math.atan2(ey - hy, ex - hx);
-              const H   = 9;
-              passLinesGfx.moveTo(ex, ey).lineTo(ex - H * Math.cos(ang - 0.45), ey - H * Math.sin(ang - 0.45)).stroke({ width: 2, color: 0xffcc00, alpha: 0.75 });
-              passLinesGfx.moveTo(ex, ey).lineTo(ex - H * Math.cos(ang + 0.45), ey - H * Math.sin(ang + 0.45)).stroke({ width: 2, color: 0xffcc00, alpha: 0.75 });
-            }
-
             // ── xG label (orange) ────────────────────────────────────────
-            const attackDir  = ballHolder.attackDir as 1 | -1;
-            const goalX      = attackDir === 1 ? PITCH_SPEC.lengthYds : 0;
-            const distToGoal = Math.abs(goalX - ballHolder.x);
-            const openAngle  = computeOpenAngle(ballHolder.x, ballHolder.y, goalX);
-            const pressure   = stateRef.current.players
-              .filter(p => p.team !== ballHolder.team)
-              .filter(p => Math.hypot(p.x - ballHolder.x, p.y - ballHolder.y) < 5).length;
-            const xg = computeXG(distToGoal, openAngle, pressure);
-            shotLbl.text    = `xG ${Math.round(xg * 100)}%`;
-            shotLbl.x       = hx;
-            shotLbl.y       = hy - 20;
-            shotLbl.visible = true;
+            if (ovl.xG) {
+              const attackDir  = ballHolder.attackDir as 1 | -1;
+              const goalX      = attackDir === 1 ? PITCH_SPEC.lengthYds : 0;
+              const distToGoal = Math.abs(goalX - ballHolder.x);
+              const openAngle  = computeOpenAngle(ballHolder.x, ballHolder.y, goalX);
+              const pressure   = stateRef.current.players
+                .filter(p => p.team !== ballHolder.team)
+                .filter(p => Math.hypot(p.x - ballHolder.x, p.y - ballHolder.y) < 5).length;
+              const xg = computeXG(distToGoal, openAngle, pressure);
+              shotLbl.text    = `xG ${Math.round(xg * 100)}%`;
+              shotLbl.x       = hx;
+              shotLbl.y       = hy - 20;
+              shotLbl.visible = true;
+            }
           }
         }
 
@@ -526,14 +668,12 @@ export function PixiPitch({
       });
 
       // ── Tactics-change handler ───────────────────────────────────────────
-      // Re-run the ball holder's decision whenever tactics change at runtime
-      // so the debug panel reflects the new weights even while paused.
+      // Run a zero-dt tick so decisions + targetPositions are recomputed with
+      // the new weights even while paused (ticker skips tickState when paused).
       const unsubTactics = gameBus.on('tacticsChanged', () => {
-        const s = stateRef.current;
-        const holder = s.players.find(p => p.id === s.ballHolderId);
-        if (holder) {
-          decide(holder, holder, true, false, s.players, null);
-        }
+        const { state: next } = tickState(stateRef.current, 0);
+        stateRef.current = next;
+        gameBus.emit('stateChanged', stateRef.current);
       });
 
       return () => { unsubTestCmd(); unsubTactics(); };

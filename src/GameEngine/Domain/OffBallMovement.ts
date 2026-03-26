@@ -4,6 +4,8 @@ import type { PlayerDecision } from '@/GameEngine/Domain/DecisionTree';
 import { roleEngine } from '@/GameEngine/Domain/roleEngineData';
 import { OFF_BALL_CONFIG, getOffBallCarryConfig } from '@/GameEngine/Configs/OffBallConfig';
 import { getTeamCarryConfig, getTeamAttackWidth, ATTACK_CONFIG } from '@/GameEngine/Configs/AttackConfig';
+import { isDebugEnabled } from '@/GameEngine/Suport/DebugLog';
+import { gameBus } from '@/GameEngine/Infrastructure/EventBus';
 
 const PITCH_LENGTH   = 115;
 const PITCH_CENTER_Y = 37;
@@ -174,9 +176,12 @@ export function evaluateOffBall(
   // roles automatically favour the correct side.
   const touchlineDir = player.y < PITCH_CENTER_Y ? -1 : 1;
 
-  let bestScore = -Infinity;
-  let bestDx    = baseDx;
-  let bestDy    = baseDy;
+  let bestScore        = -Infinity;
+  let bestDx           = baseDx;
+  let bestDy           = baseDy;
+  let bestCarryLike    = 0;
+  let bestPassScore    = 0;
+  let bestSeparation   = 0;
 
   for (let i = 0; i < lanes.length; i++) {
     const lane = lanes[i]!;
@@ -229,20 +234,43 @@ export function evaluateOffBall(
     }
 
     if (score > bestScore) {
-      bestScore = score;
-      bestDx    = lane.dx;
-      bestDy    = lane.dy;
+      bestScore      = score;
+      bestDx         = lane.dx;
+      bestDy         = lane.dy;
+      bestCarryLike  = carryLikeScore;
+      bestPassScore  = passScore;
+      bestSeparation = separationScore;
     }
   }
 
   if (bestScore < OFF_BALL_CONFIG.MIN_SCORE_THRESHOLD) {
-    // Only offensive roles create space; defenders fall back to standard positioning
     if (roleBias >= CREATE_SPACE_MIN_BIAS) {
       const away = createSpaceDirection(player, allPlayers);
+      if (isDebugEnabled()) {
+        gameBus.emit('offBallScores', {
+          playerId: player.id, playerName: player.name,
+          bestScore, carryLikeScore: bestCarryLike, passScore: bestPassScore,
+          separationScore: bestSeparation, decision: 'create_space',
+        });
+      }
       return { type: 'create_space', dx: away.dx, dy: away.dy };
+    }
+    if (isDebugEnabled()) {
+      gameBus.emit('offBallScores', {
+        playerId: player.id, playerName: player.name,
+        bestScore, carryLikeScore: bestCarryLike, passScore: bestPassScore,
+        separationScore: bestSeparation, decision: 'idle',
+      });
     }
     return { type: 'idle' };
   }
 
+  if (isDebugEnabled()) {
+    gameBus.emit('offBallScores', {
+      playerId: player.id, playerName: player.name,
+      bestScore, carryLikeScore: bestCarryLike, passScore: bestPassScore,
+      separationScore: bestSeparation, decision: 'support_run',
+    });
+  }
   return { type: 'support_run', dx: bestDx, dy: bestDy };
 }

@@ -38,3 +38,5 @@ src/Data/teams
 src/Data/squads
 src/Data/leagueData.json
 src/Data/*
+
+data_process/ToProcess/*

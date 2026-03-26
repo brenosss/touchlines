@@ -15,7 +15,6 @@ export interface PlayerStatsRecord {
 
 export interface PlayerProfile {
   summary: string;
-  traits: string[];
   archetype: string;
 }
 

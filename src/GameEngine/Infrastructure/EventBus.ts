@@ -52,6 +52,16 @@ export interface GameEvents {
     dribble: number;
     best: 'shoot' | 'pass' | 'carry' | 'dribble';
   };
+  /** Emitted every tick for each off-ball attacker when debug mode is on. */
+  offBallScores: {
+    playerId: number;
+    playerName: string;
+    bestScore: number;
+    carryLikeScore: number;
+    passScore: number;
+    separationScore: number;
+    decision: 'support_run' | 'create_space' | 'idle';
+  };
 
   // ── Test / debug commands ────────────────────────────────────────────────
   /** Emitted by the TestScreen to directly mutate engine state for debugging. */

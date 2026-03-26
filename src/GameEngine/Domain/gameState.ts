@@ -510,35 +510,6 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
         }
       }
 
-      // Pass interception pursuit — opponent near the pass trajectory sprints to intercept
-      if (s.pass !== null && player.team !== holder.team) {
-        const receiver = s.players.find(p => p.id === s.pass!.toId)!;
-        const vx = receiver.x - ballPos.x;
-        const vy = receiver.y - ballPos.y;
-        const lenSq = vx * vx + vy * vy;
-        if (lenSq > 1) {
-          const ox    = player.x - ballPos.x;
-          const oy    = player.y - ballPos.y;
-          const tProj = Math.max(0, Math.min(1, (ox * vx + oy * vy) / lenSq));
-          const cx    = ballPos.x + tProj * vx;
-          const cy    = ballPos.y + tProj * vy;
-          const distToLine = Math.sqrt((player.x - cx) ** 2 + (player.y - cy) ** 2);
-          if (distToLine < player.stats.withoutBall.pressRange) {
-            const dx   = cx - player.x;
-            const dy   = cy - player.y;
-            const dist = Math.sqrt(dx * dx + dy * dy);
-            if (dist < 0.01) return { ...player, targetPosition: { x: cx, y: cy } };
-            const recoveryMult = player.recoveryTime > 0 ? DUEL_RECOVERY_SPEED_FACTOR : 1;
-            const step = Math.min(player.stats.withoutBall.pressSpeed * recoveryMult * dt, dist);
-            return {
-              ...player,
-              x: player.x + (dx / dist) * step,
-              y: player.y + (dy / dist) * step,
-              targetPosition: { x: cx, y: cy },
-            };
-          }
-        }
-      }
 
       const decision = s.decisions[player.id];
       const phase = teamHasBall(s, player.team) ? 'attacking' : 'defending';
