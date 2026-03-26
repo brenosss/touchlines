@@ -54,13 +54,18 @@ export interface GameEvents {
   };
   /** Emitted every tick for each off-ball attacker when debug mode is on. */
   offBallScores: {
-    playerId: number;
-    playerName: string;
-    bestScore: number;
-    carryLikeScore: number;
-    passScore: number;
-    separationScore: number;
-    decision: 'support_run' | 'create_space' | 'idle';
+    playerId:         number;
+    playerName:       string;
+    bestScore:        number;
+    currentPassScore: number;
+    intent:           'support_behind_ball' | 'lateral_unmark' | 'forward_penetration' | 'width_gain';
+    intentScores: {
+      support_behind_ball: number;
+      lateral_unmark:      number;
+      forward_penetration: number;
+      width_gain:          number;
+    };
+    decision:         'support_run' | 'create_space' | 'idle';
   };
 
   // ── Test / debug commands ────────────────────────────────────────────────

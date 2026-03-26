@@ -144,16 +144,52 @@ function getWidthScore(_receiver: GamePlayer): number {
 // ── Public API ────────────────────────────────────────────────────────────────
 
 /**
- * Score all pass candidates from `holder` to each teammate.
+ * Score a single pass from `holder` to `receiver`.
+ *
+ * Single-receiver version of the full scoring logic — used by both
+ * evaluatePassLanes (all teammates) and OffBallMovement (off-ball positioning).
  *
  * Formula (per pass.md):
  *   baseScore      = progress·W + lane·W + receiverSpace·W + goalProximity·W − distance·W
  *   playerModifier = passingSkill·W + vision·W + receiverControl·W
  *   tacticalModifier = widthScore × WIDTH_PREFERENCE_WEIGHT  (reserved)
  *
- * The scoring weights (PROGRESS_WEIGHT, LANE_WEIGHT, etc.) come from
- * getTeamPassConfig(holder.team) which merges PASS_CONFIG defaults with
- * per-team build_up overrides — see DefenseConfig.ts BUILD_UP_PASS.
+ * Weights come from getTeamPassConfig(holder.team) so build_up tactics apply.
+ */
+export function scorePassToReceiver(
+  holder:    GamePlayer,
+  receiver:  GamePlayer,
+  opponents: GamePlayer[],
+): number {
+  const cfg = getTeamPassConfig(holder.team);
+
+  const laneScore          = getLaneScore(holder, receiver, opponents);
+  const progressScore      = getProgressScore(holder, receiver);
+  const receiverSpaceScore = getReceiverSpaceScore(receiver, opponents);
+  const distancePenalty    = getDistancePenalty(holder, receiver);
+  const goalProximityBonus = getGoalProximityBonus(holder, receiver);
+
+  const baseScore =
+    progressScore      * cfg.PROGRESS_WEIGHT         +
+    laneScore          * cfg.LANE_WEIGHT              +
+    receiverSpaceScore * cfg.RECEIVER_SPACE_WEIGHT    +
+    goalProximityBonus * cfg.GOAL_PROXIMITY_WEIGHT    -
+    distancePenalty    * cfg.DISTANCE_PENALTY_WEIGHT;
+
+  const playerModifier =
+    holder.stats.withBall.passingSkill  * PASS_CONFIG.PASSING_SKILL_WEIGHT    +
+    holder.stats.withBall.vision        * PASS_CONFIG.VISION_WEIGHT           +
+    receiver.stats.withBall.firstTouch  * PASS_CONFIG.RECEIVER_CONTROL_WEIGHT;
+
+  const tacticalModifier =
+    getWidthScore(receiver) * PASS_CONFIG.WIDTH_PREFERENCE_WEIGHT;
+
+  return Math.max(0, baseScore + playerModifier + tacticalModifier);
+}
+
+/**
+ * Score all pass candidates from `holder` to each teammate.
+ * Delegates to scorePassToReceiver for each candidate.
  */
 export function evaluatePassLanes(
   holder:    GamePlayer,
@@ -163,29 +199,7 @@ export function evaluatePassLanes(
   const cfg = getTeamPassConfig(holder.team);
 
   return teammates.map(receiver => {
-    const laneScore           = getLaneScore(holder, receiver, opponents);
-    const progressScore       = getProgressScore(holder, receiver);
-    const receiverSpaceScore  = getReceiverSpaceScore(receiver, opponents);
-    const distancePenalty     = getDistancePenalty(holder, receiver);
-    const goalProximityBonus  = getGoalProximityBonus(holder, receiver);
-
-    const baseScore =
-      progressScore      * cfg.PROGRESS_WEIGHT         +
-      laneScore          * cfg.LANE_WEIGHT              +
-      receiverSpaceScore * cfg.RECEIVER_SPACE_WEIGHT    +
-      goalProximityBonus * cfg.GOAL_PROXIMITY_WEIGHT    -
-      distancePenalty    * cfg.DISTANCE_PENALTY_WEIGHT;
-
-    const playerModifier =
-      holder.stats.withBall.passingSkill  * PASS_CONFIG.PASSING_SKILL_WEIGHT    +
-      holder.stats.withBall.vision        * PASS_CONFIG.VISION_WEIGHT           +
-      receiver.stats.withBall.firstTouch  * PASS_CONFIG.RECEIVER_CONTROL_WEIGHT;
-
-    const tacticalModifier =
-      getWidthScore(receiver) * PASS_CONFIG.WIDTH_PREFERENCE_WEIGHT;
-
-    const score = Math.max(0, baseScore + playerModifier + tacticalModifier);
-
+    const score = scorePassToReceiver(holder, receiver, opponents);
     return {
       toId:  receiver.id,
       toX:   receiver.x,

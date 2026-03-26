@@ -4,13 +4,17 @@ export interface PlayerStatsRecord {
   passing: number;
   vision: number;
   finishing: number;
-  shotPower: number;
-  pressing: number;
-  tackling: number;
+  dribbling: number;
   speed: number;
   acceleration: number;
-  firstTouch: number;
-  dribbling: number;
+  tackling: number;
+  pressing: number;
+  stamina: number;
+  heading: number;
+  strength: number;
+  positioning: number;
+  reflex: number;
+  jump: number;
 }
 
 export interface PlayerProfile {
@@ -43,22 +47,28 @@ export function emptySeasonLog(): PlayerSeasonLog {
 
 /** Development points accumulated per attribute. Persisted on the player. */
 export interface DevelopmentProgress {
-  passing:       number;
-  vision:        number;
-  finishing:     number;
-  shotPower:     number;
-  pressing:      number;
-  tackling:      number;
-  speed:         number;
-  acceleration:  number;
-  firstTouch:    number;
-  dribbling:     number;
+  passing:      number;
+  vision:       number;
+  finishing:    number;
+  dribbling:    number;
+  speed:        number;
+  acceleration: number;
+  tackling:     number;
+  pressing:     number;
+  stamina:      number;
+  heading:      number;
+  strength:     number;
+  positioning:  number;
+  reflex:       number;
+  jump:         number;
 }
 
 export function emptyDevelopmentProgress(): DevelopmentProgress {
   return {
-    passing: 0, vision: 0, finishing: 0, shotPower: 0, pressing: 0,
-    tackling: 0, speed: 0, acceleration: 0, firstTouch: 0, dribbling: 0,
+    passing: 0, vision: 0, finishing: 0, dribbling: 0,
+    speed: 0, acceleration: 0, tackling: 0, pressing: 0,
+    stamina: 0, heading: 0, strength: 0, positioning: 0,
+    reflex: 0, jump: 0,
   };
 }
 
@@ -111,7 +121,9 @@ export interface LeagueData {
 
 export function isAttributeId(key: string): key is AttributeId {
   return [
-    "passing", "vision", "finishing", "shotPower", "pressing",
-    "tackling", "speed", "acceleration", "firstTouch", "dribbling",
+    "passing", "vision", "finishing", "dribbling",
+    "speed", "acceleration", "tackling", "pressing",
+    "stamina", "heading", "strength", "positioning",
+    "reflex", "jump",
   ].includes(key);
 }

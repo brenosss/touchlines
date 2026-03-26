@@ -15,7 +15,8 @@ import {
   BUILD_UP_OPTIONS,
 } from "@/types/tacticsTypes";
 import type { PressingStyle, DefensiveLine, TeamWidth, BuildUpStyle, TacticsSave } from "@/types/tacticsTypes";
-import type { Squad, RosterPlayer, PlayerStatsRecord } from "@/types/playerTypes";
+import type { Squad, RosterPlayer } from "@/types/playerTypes";
+import { computeWeightedScore } from "@/GameInterface/playerHelpers";
 import { getMainRole, MAIN_ROLE_ABBR } from "@/GameInterface/positionHelpers";
 import { ratingTextClass10 } from "@/GameInterface/scoreColors";
 
@@ -41,11 +42,6 @@ const TACTIC_META: {
   { key: "width", title: "Team Width", icon: ArrowLeftRight },
   { key: "build_up", title: "Build-up Style", icon: TrendingUp },
 ];
-
-function computeAvg(stats: PlayerStatsRecord): number {
-  const values = Object.values(stats);
-  return values.length === 0 ? 5.0 : values.reduce((a, b) => a + b, 0) / values.length;
-}
 
 function getEnergyColor(energy: number) {
   if (energy >= 80) return "bg-emerald-500";
@@ -472,7 +468,8 @@ function SquadPlayerRow({
   highlight?: boolean;
   onClick?: () => void;
 }) {
-  const avg = computeAvg(player.stats);
+  const pos = slotLabel ?? player.positions[0] ?? "CM";
+  const avg = computeWeightedScore(player.stats, pos);
   const energy = player.seasonLog?.fitness ?? 100;
   const mainRole = getMainRole(slotLabel ?? player.positions[0] ?? "");
   const textColor = ROLE_BADGE_COLORS[mainRole] ?? "text-muted-foreground";
@@ -666,7 +663,7 @@ function FormationPitch({
           const topPct = 100 - slot.y;
           const player = players[i];
           const isSelected = selectedSlotIdx === i;
-          const avg = player ? computeAvg(player.stats) : 0;
+          const avg = player ? computeWeightedScore(player.stats, slot.role ?? player.positions[0] ?? "CM") : 0;
           const energy = player?.seasonLog?.fitness ?? 100;
           const tipAlign =
             slot.x < 38 ? "left" : slot.x > 62 ? "right" : "center";

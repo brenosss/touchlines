@@ -1,7 +1,8 @@
 import { useState, useEffect } from "react";
 import { Cloud, MapPin, Clock, User, ChevronRight, Settings, Search, Gauge, Shield, ArrowLeftRight, TrendingUp } from "lucide-react";
 import { useGameSave } from "@/GameInterface/GameSaveProvider";
-import type { Squad, RosterPlayer, PlayerStatsRecord } from "@/types/playerTypes";
+import type { Squad, RosterPlayer } from "@/types/playerTypes";
+import { computeWeightedScore } from "@/GameInterface/playerHelpers";
 import type { Fixture } from "@/types/calendarTypes";
 import {
   PRESSING_OPTIONS,
@@ -16,11 +17,6 @@ import { ClubLogo } from "@/GameInterface/Components/ClubLogo";
 import { ratingTextClassDisplay100 } from "@/GameInterface/scoreColors";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
-
-function computeAvg(stats: PlayerStatsRecord): number {
-  const values = Object.values(stats);
-  return values.length === 0 ? 5.0 : values.reduce((a, b) => a + b, 0) / values.length;
-}
 
 function toDisplayRating(avg: number): number {
   return Math.round(avg * 10);
@@ -115,9 +111,9 @@ function RoleBadge({ role, align }: { role: string; align: "left" | "right" }) {
 }
 
 function HomePlayerRow({ player, slotRole }: { player: RosterPlayer; slotRole?: string }) {
-  const avg = computeAvg(player.stats);
-  const rating = toDisplayRating(avg);
   const role = slotRole ?? player.positions[0] ?? "CM";
+  const avg = computeWeightedScore(player.stats, role);
+  const rating = toDisplayRating(avg);
   const lastName = player.name.split(" ").pop() ?? player.name;
   return (
     <div className="flex items-center gap-2 py-[3px]">
@@ -131,9 +127,9 @@ function HomePlayerRow({ player, slotRole }: { player: RosterPlayer; slotRole?: 
 }
 
 function AwayPlayerRow({ player, slotRole }: { player: RosterPlayer; slotRole?: string }) {
-  const avg = computeAvg(player.stats);
-  const rating = toDisplayRating(avg);
   const role = slotRole ?? player.positions[0] ?? "CM";
+  const avg = computeWeightedScore(player.stats, role);
+  const rating = toDisplayRating(avg);
   const lastName = player.name.split(" ").pop() ?? player.name;
   return (
     <div className="flex items-center gap-2 py-[3px]">

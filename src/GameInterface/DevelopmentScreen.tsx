@@ -10,7 +10,8 @@ import { DevelopmentExplanation } from "@/GameInterface/Development/DevelopmentE
 import { DevelopmentWarnings } from "@/GameInterface/Development/DevelopmentWarnings";
 import { ATTRIBUTE_LABELS } from "@/GameInterface/AttributeLabels";
 import type { AttributeId } from "@/GameInterface/AttributeLabels";
-import type { Squad, RosterPlayer, DevelopmentProgress, PlayerStatsRecord } from "@/types/playerTypes";
+import type { Squad, RosterPlayer, DevelopmentProgress } from "@/types/playerTypes";
+import ROLES from "@/Data/roles.json";
 import type { AgePhase, DevStatus } from "@/GameInterface/Development/PlayerProfile";
 import type { DevAttribute, AttrFocus } from "@/GameInterface/Development/AttributesPanel";
 import type { PlayerOption } from "@/GameInterface/Development/PlayerSelector";
@@ -31,39 +32,24 @@ function getDevStatus(age: number, progress: DevelopmentProgress | undefined): D
   return "stable";
 }
 
-const PRIMARY_ATTRS: Record<string, AttributeId[]> = {
-  ST:  ["finishing", "shotPower"],
-  CF:  ["finishing", "firstTouch"],
-  LW:  ["dribbling", "speed"],
-  RW:  ["dribbling", "speed"],
-  AM:  ["vision", "passing"],
-  CM:  ["passing", "vision"],
-  CDM: ["tackling", "pressing"],
-  DM:  ["tackling", "pressing"],
-  CB:  ["tackling", "pressing"],
-  LB:  ["speed", "tackling"],
-  RB:  ["speed", "tackling"],
-  GK:  ["firstTouch", "passing"],
-};
+const ALL_ATTR_IDS: AttributeId[] = [
+  "passing", "vision", "finishing", "dribbling",
+  "speed", "acceleration", "tackling", "pressing",
+  "stamina", "heading", "strength", "positioning",
+  "reflex", "jump",
+];
 
-const SECONDARY_ATTRS: Record<string, AttributeId[]> = {
-  ST:  ["speed", "firstTouch"],
-  CF:  ["dribbling", "vision"],
-  LW:  ["finishing", "acceleration"],
-  RW:  ["finishing", "acceleration"],
-  AM:  ["dribbling", "firstTouch"],
-  CM:  ["firstTouch", "tackling"],
-  CDM: ["passing", "vision"],
-  DM:  ["passing", "vision"],
-  CB:  ["speed", "acceleration"],
-  LB:  ["passing", "acceleration"],
-  RB:  ["passing", "acceleration"],
-  GK:  ["vision", "acceleration"],
-};
+type RolesType = Record<string, { attrWeights?: Record<string, number> }>;
+
+function getVisibleAttrs(position: string): AttributeId[] {
+  const weights = (ROLES as RolesType)[position]?.attrWeights ?? {};
+  return ALL_ATTR_IDS.filter((id) => (weights[id] ?? 0) > 0);
+}
 
 function getAttrFocus(attrId: AttributeId, position: string): AttrFocus {
-  if (PRIMARY_ATTRS[position]?.includes(attrId)) return "primary";
-  if (SECONDARY_ATTRS[position]?.includes(attrId)) return "secondary";
+  const w = (ROLES as RolesType)[position]?.attrWeights?.[attrId] ?? 0;
+  if (w >= 0.8) return "primary";
+  if (w >= 0.5) return "secondary";
   return "limited";
 }
 
@@ -83,7 +69,7 @@ function dpRequired(value: number): number {
 function buildDevAttributes(player: RosterPlayer): DevAttribute[] {
   const pos = player.positions[0] ?? "CM";
   const stats = player.stats as unknown as Record<string, number>;
-  const attrIds: AttributeId[] = ["passing", "vision", "finishing", "shotPower", "pressing", "tackling", "speed", "acceleration", "firstTouch", "dribbling"];
+  const attrIds = getVisibleAttrs(pos);
   return attrIds.map((id) => {
     const value = stats[id] ?? 0;
     const dp    = player.progress?.[id as keyof DevelopmentProgress];
@@ -100,12 +86,16 @@ function buildDevAttributes(player: RosterPlayer): DevAttribute[] {
 
 function buildRoleFocus(player: RosterPlayer): { primary: string[]; secondary: string[]; limited: string[] } {
   const pos = player.positions[0] ?? "CM";
-  const primary = (PRIMARY_ATTRS[pos] ?? []).map((id) => ATTRIBUTE_LABELS[id].label);
-  const secondary = (SECONDARY_ATTRS[pos] ?? []).map((id) => ATTRIBUTE_LABELS[id].label);
-  const allPrimSec = new Set([...(PRIMARY_ATTRS[pos] ?? []), ...(SECONDARY_ATTRS[pos] ?? [])]);
-  const limited = (Object.keys(ATTRIBUTE_LABELS) as AttributeId[])
-    .filter((id) => !allPrimSec.has(id))
-    .map((id) => ATTRIBUTE_LABELS[id].label);
+  const visible = getVisibleAttrs(pos);
+  const primary: string[] = [];
+  const secondary: string[] = [];
+  const limited: string[] = [];
+  for (const id of visible) {
+    const focus = getAttrFocus(id, pos);
+    if (focus === "primary") primary.push(ATTRIBUTE_LABELS[id].label);
+    else if (focus === "secondary") secondary.push(ATTRIBUTE_LABELS[id].label);
+    else limited.push(ATTRIBUTE_LABELS[id].label);
+  }
   return { primary, secondary, limited };
 }
 

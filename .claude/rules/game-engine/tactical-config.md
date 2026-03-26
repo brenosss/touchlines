@@ -84,11 +84,13 @@ Used by `OffBallMovement.ts` to scale `widthBias` on off-ball runs — narrow ta
 
 ### `build_up` → pass scoring weights
 
-| Style      | PROGRESS_WEIGHT | LANE_WEIGHT | RECEIVER_SPACE_WEIGHT | DISTANCE_PENALTY_WEIGHT | MIN_PASS_SCORE |
-|------------|-----------------|-------------|----------------------|------------------------|----------------|
-| possession | 0.15            | 0.50        | 0.50                 | 0.25                   | 0.50           |
-| balanced   | defaults        | defaults    | defaults             | defaults               | 0.45           |
-| direct     | 0.60            | 0.20        | 0.15                 | 0.05                   | 0.35           |
+Positive weights (PROGRESS + LANE + SPACE + GOAL) sum to exactly **1.0** per style so `baseScore` never exceeds 1.0. Ratios preserved from design intent; DISTANCE_PENALTY and MIN_PASS_SCORE scaled by the same factor.
+
+| Style      | PROGRESS_WEIGHT | LANE_WEIGHT | RECEIVER_SPACE_WEIGHT | GOAL_PROXIMITY_WEIGHT | DISTANCE_PENALTY_WEIGHT | MIN_PASS_SCORE |
+|------------|-----------------|-------------|----------------------|-----------------------|------------------------|----------------|
+| possession | 0.12            | 0.38        | 0.38                 | 0.12                  | 0.19                   | 0.38           |
+| balanced   | 0.30            | 0.26        | 0.18                 | 0.26                  | 0.13                   | 0.39           |
+| direct     | 0.44            | 0.15        | 0.11                 | 0.30                  | 0.04                   | 0.26           |
 
 **possession** — safe, patient passing. Lane clarity and receiver space dominate. Long passes penalised more. Higher bar before a pass is attempted.
 

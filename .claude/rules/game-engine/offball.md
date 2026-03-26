@@ -62,7 +62,7 @@ Candidate lanes are generated in increasing numbers based on the player's `carry
 | > 0.6               | 7             | + ±45° |
 | > 0.8               | 10            | + ±60°, −90° (lateral) |
 
-**Drop lane:** When the player is ahead of the ball holder (positive `relativeAdvance`), an extra lane pointing back toward the holder is injected. The role's `dropLaneBias` flat bonus rewards this lane — CDM/CM heavily prefer it; forwards almost never take it.
+**Drop lane:** When the player is ahead of the ball holder (positive `relativeAdvance`), an extra lane pointing **straight backward** (against attack direction: `{ dx: -attackDir, dy: 0 }`) is injected. It does NOT point at the ball holder's position — it drops the player into receiving space in front of the holder rather than converging on the congested area around the ball. The role's `dropLaneBias` flat bonus rewards this lane — CDM/CM heavily prefer it; forwards almost never take it.
 
 ---
 
@@ -84,12 +84,19 @@ The carry config used is **role-aware**: `getOffBallCarryConfig(player.role, get
 
 ## Factor 2: Pass Availability Score (weight: 0.35)
 
-Evaluates whether the ball holder could realistically pass to the player's projected position.
+Evaluates whether the ball holder could realistically pass to the player's **current position** using the same scoring as `PassLanes.ts` — implemented via `scorePassToReceiver(ballHolder, player, opponents)`.
 
-Two sub-components:
+This is the full tactics-aware pass score, identical to what `evaluatePassLanes` computes per receiver:
 
-* **Pass lane clear** (weight: 0.6) — binary check: is there a clear passing lane from the ball holder to this player? An opponent within 2.5 yards of the pass line blocks it.
-* **Distance score** (weight: 0.4) — closer to ball holder = higher score. Formula: `min(1, 10 / distance)`.
+* **Lane quality** — continuous 0..1 ramp based on perpendicular clearance from opponents along the pass line (uses `BLOCK_RADIUS` / `CLEAR_RADIUS` thresholds)
+* **Forward progress** — how much the pass advances toward goal
+* **Receiver space** — nearest opponent distance + crowding count around the player
+* **Goal proximity bonus** — quadratic ramp inside the attacking third, weighted by open angle to goal
+* **Distance penalty** — grows with pass length
+* **Player modifier** — holder's `passingSkill` + `vision`, receiver's `firstTouch`
+* **Tactical weights** — comes from `getTeamPassConfig(holder.team)`, so `build_up` style (possession/balanced/direct) affects all these weights
+
+Note: the score is evaluated at the player's **current position** (same for every lane), so it acts as a player-level modifier rather than a lane-differentiating factor.
 
 ## Factor 3: Separation Score (weight: 0.25)
 
@@ -262,8 +269,6 @@ All tunable values in `OffBallConfig.ts`:
 | `IDEAL_SPACING` | 15 | Yards — optimal distance between teammates |
 | `CLUSTER_PENALTY_PER_PLAYER` | 0.35 | Score reduction per teammate inside IDEAL_SPACING |
 | `MIN_SCORE_THRESHOLD` | 0.3 | Below this → create_space or idle |
-| `PASS_LANE_WEIGHT` | 0.6 | Within pass score: weight of lane clarity |
-| `PASS_DISTANCE_WEIGHT` | 0.4 | Within pass score: weight of proximity to holder |
 | `FORMATION_PULL` | 0.3 | 0..1 — pull toward formation slot |
 | `BASE_LOOKAHEAD` | 8 | Yards — minimum projection distance |
 | `MAX_LOOKAHEAD` | 16 | Yards — maximum projection distance (at full vision) |
@@ -300,5 +305,6 @@ Offside-related values from `AttackConfig.ts`:
 | `OffBallMovement.ts` | Core evaluation: `evaluateOffBall()` |
 | `OffBallConfig.ts` | All tunable weights, thresholds, and `OFF_BALL_ROLE_CARRY_DELTAS` |
 | `DecisionTree.ts` | Exports `evaluateCarryLane()` and `rot()` for reuse |
+| `PassLanes.ts` | Exports `scorePassToReceiver()` — single-receiver pass score used for Factor 2 |
 | `gameState.ts` | Injects off-ball decisions; freezes during pass/shot flight; formation pull, offside clamp, phase guard |
 | `AttackConfig.ts` | `getTeamCarryConfig()`, `getTeamAttackWidth()`, `OFFSIDE_AWARENESS`, `OFFSIDE_MARGIN` |

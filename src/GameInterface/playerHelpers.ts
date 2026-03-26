@@ -1,4 +1,5 @@
 import type { RosterPlayer, PlayerStatsRecord } from "@/types/playerTypes";
+import ROLES from "@/Data/roles.json";
 
 export type StatusLevel = 1 | 2 | 3 | 4 | 5;
 
@@ -46,10 +47,24 @@ export function resolveSquadIdFromLeagues(
   return null;
 }
 
-function computeAvg(stats: PlayerStatsRecord): number {
-  const values = Object.values(stats);
-  if (values.length === 0) return 5.0;
-  return values.reduce((a, b) => a + b, 0) / values.length;
+export function computeWeightedScore(
+  stats: Record<string, number>,
+  position: string,
+): number {
+  const weights =
+    (ROLES as Record<string, { attrWeights?: Record<string, number> }>)[position]
+      ?.attrWeights ??
+    (ROLES as Record<string, { attrWeights?: Record<string, number> }>)["CM"]
+      ?.attrWeights ??
+    {};
+  let wSum = 0;
+  let wTotal = 0;
+  for (const [attr, val] of Object.entries(stats)) {
+    const w = weights[attr] ?? 0;
+    wSum += val * w;
+    wTotal += w;
+  }
+  return wTotal > 0 ? wSum / wTotal : 5.0;
 }
 
 function estimateValue(avg: number, age: number): string {
@@ -95,7 +110,7 @@ export function toDisplayPlayer(
   player: RosterPlayer,
   clubName: string,
 ): DisplayPlayer {
-  const avg = computeAvg(player.stats);
+  const avg = computeWeightedScore(player.stats, player.positions[0] ?? "CM");
   const log = player.seasonLog;
   return {
     id: player.id,

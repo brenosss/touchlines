@@ -7,13 +7,17 @@ export type AttributeId =
   | "passing"
   | "vision"
   | "finishing"
-  | "shotPower"
-  | "pressing"
-  | "tackling"
+  | "dribbling"
   | "speed"
   | "acceleration"
-  | "firstTouch"
-  | "dribbling";
+  | "tackling"
+  | "pressing"
+  | "stamina"
+  | "heading"
+  | "strength"
+  | "positioning"
+  | "reflex"
+  | "jump";
 
 export interface AttributeLabel {
   id: AttributeId;
@@ -25,35 +29,22 @@ export const ATTRIBUTE_LABELS: Record<AttributeId, AttributeLabel> = {
   passing: {
     id: "passing",
     label: "Passing",
-    description:
-      "How accurately the player delivers short and medium passes.",
+    description: "How accurately the player delivers short and medium passes.",
   },
   vision: {
     id: "vision",
     label: "Vision",
-    description:
-      "How well the player sees options, especially forward or difficult passes.",
+    description: "How well the player sees options, especially forward or difficult passes.",
   },
   finishing: {
     id: "finishing",
     label: "Finishing",
     description: "How accurate the player is when shooting at goal.",
   },
-  shotPower: {
-    id: "shotPower",
-    label: "Shot power",
-    description: "How hard the player strikes the ball.",
-  },
-  pressing: {
-    id: "pressing",
-    label: "Pressing",
-    description:
-      "How effectively the player closes down opponents and applies pressure.",
-  },
-  tackling: {
-    id: "tackling",
-    label: "Tackling",
-    description: "How well the player wins the ball in challenges.",
+  dribbling: {
+    id: "dribbling",
+    label: "Dribbling",
+    description: "How well the player carries the ball and beats pressure while moving.",
   },
   speed: {
     id: "speed",
@@ -63,38 +54,70 @@ export const ATTRIBUTE_LABELS: Record<AttributeId, AttributeLabel> = {
   acceleration: {
     id: "acceleration",
     label: "Acceleration",
-    description:
-      "How quickly the player reaches speed and reacts to movement changes.",
+    description: "How quickly the player reaches speed and reacts to movement changes.",
   },
-  firstTouch: {
-    id: "firstTouch",
-    label: "First touch",
-    description: "How cleanly the player controls the ball on reception.",
+  tackling: {
+    id: "tackling",
+    label: "Tackling",
+    description: "How well the player wins the ball in challenges.",
   },
-  dribbling: {
-    id: "dribbling",
-    label: "Dribbling",
-    description:
-      "How well the player carries the ball and beats pressure while moving.",
+  pressing: {
+    id: "pressing",
+    label: "Pressing",
+    description: "How effectively the player closes down opponents and applies pressure.",
+  },
+  stamina: {
+    id: "stamina",
+    label: "Stamina",
+    description: "How well the player maintains performance across 90 minutes.",
+  },
+  heading: {
+    id: "heading",
+    label: "Heading",
+    description: "How effectively the player wins and directs aerial duels.",
+  },
+  strength: {
+    id: "strength",
+    label: "Strength",
+    description: "Physical power in duels, holding up play, and shot force.",
+  },
+  positioning: {
+    id: "positioning",
+    label: "Positioning",
+    description: "How well the player reads the game and occupies optimal positions.",
+  },
+  reflex: {
+    id: "reflex",
+    label: "Reflex",
+    description: "Goalkeeper reaction ability for close-range and fast shots.",
+  },
+  jump: {
+    id: "jump",
+    label: "Jump",
+    description: "Goalkeeper reach and extension for high balls and long-range efforts.",
   },
 };
 
 /** All attribute entries in a stable order for listing in the UI. */
 export const ATTRIBUTE_LIST: AttributeLabel[] = Object.values(ATTRIBUTE_LABELS);
 
-/** Grouped by category for player profile layout (Technical / Mental / Physical). */
+/** Grouped by category for player profile layout. */
 export const ATTRIBUTE_GROUPS: { title: string; ids: AttributeId[] }[] = [
   {
     title: "Technical",
-    ids: ["passing", "firstTouch", "dribbling", "finishing", "shotPower"],
+    ids: ["passing", "dribbling", "finishing"],
   },
   {
     title: "Mental",
-    ids: ["vision", "pressing"],
+    ids: ["vision", "pressing", "positioning"],
   },
   {
     title: "Physical",
-    ids: ["speed", "acceleration", "tackling"],
+    ids: ["speed", "acceleration", "stamina", "heading", "strength", "tackling"],
+  },
+  {
+    title: "GK",
+    ids: ["reflex", "jump"],
   },
 ];
 

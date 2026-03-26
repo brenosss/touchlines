@@ -25,12 +25,28 @@ const ACTION_ROWS: { key: keyof Omit<GameEvents['decisionScores'], 'playerName' 
   { key: 'dribble', label: 'DRIBBLE', color: 'bg-fuchsia-500' },
 ];
 
-const OFF_BALL_ROWS: { key: keyof Omit<GameEvents['offBallScores'], 'playerId' | 'playerName' | 'decision'>; label: string; color: string }[] = [
-  { key: 'bestScore',      label: 'BEST',    color: 'bg-cyan-500'    },
-  { key: 'carryLikeScore', label: 'SPATIAL', color: 'bg-emerald-500' },
-  { key: 'passScore',      label: 'PASS',    color: 'bg-blue-500'    },
-  { key: 'separationScore',label: 'SPACING', color: 'bg-violet-500'  },
+type OffBallIntent = GameEvents['offBallScores']['intent'];
+
+const INTENT_ROWS: { key: OffBallIntent; label: string; activeColor: string }[] = [
+  { key: 'support_behind_ball', label: 'SUPPORT', activeColor: 'bg-emerald-500' },
+  { key: 'lateral_unmark',      label: 'UNMARK',  activeColor: 'bg-yellow-500'  },
+  { key: 'forward_penetration', label: 'RUN',     activeColor: 'bg-red-500'     },
+  { key: 'width_gain',          label: 'WIDTH',   activeColor: 'bg-violet-500'  },
 ];
+
+const INTENT_TEXT_COLOR: Record<OffBallIntent, string> = {
+  support_behind_ball: 'text-emerald-400',
+  lateral_unmark:      'text-yellow-400',
+  forward_penetration: 'text-red-400',
+  width_gain:          'text-violet-400',
+};
+
+const INTENT_LABEL: Record<OffBallIntent, string> = {
+  support_behind_ball: 'SUPPORT',
+  lateral_unmark:      'UNMARK',
+  forward_penetration: 'RUN',
+  width_gain:          'WIDTH',
+};
 
 const OFF_BALL_DECISION_COLOR: Record<GameEvents['offBallScores']['decision'], string> = {
   support_run:  'text-cyan-400',
@@ -152,23 +168,29 @@ export function DebugPanel({ gameState, selectedPlayerId, ballHolderId }: Props)
                   {offBallData.playerName}
                 </div>
                 <span className={`text-[10px] font-bold uppercase ${OFF_BALL_DECISION_COLOR[offBallData.decision]}`}>
-                  {offBallData.decision.replace('_', ' ')}
+                  {offBallData.decision.replace(/_/g, ' ')}
+                </span>
+                <span className={`text-[10px] font-bold uppercase ${INTENT_TEXT_COLOR[offBallData.intent]}`}>
+                  {INTENT_LABEL[offBallData.intent]}
                 </span>
               </div>
-              {OFF_BALL_ROWS.map(({ key, label, color }) => {
-                const val = offBallData[key] as number;
-                const isThreshold = key === 'bestScore';
+              {/* Intent score bars */}
+              {INTENT_ROWS.map(({ key, label, activeColor }) => {
+                const isWinner = offBallData.intent === key;
+                const raw = offBallData.intentScores[key];
+                const maxScore = Math.max(...Object.values(offBallData.intentScores), 0.01);
+                const pct = Math.min(100, (raw / maxScore) * 100);
                 return (
                   <div key={key} className="flex items-center gap-2">
-                    <span className={`text-[10px] w-14 font-bold shrink-0 ${isThreshold ? 'text-foreground' : 'text-muted-foreground'}`}>
+                    <span className={`text-[10px] w-14 font-bold shrink-0 ${isWinner ? 'text-foreground' : 'text-muted-foreground/60'}`}>
                       {label}
                     </span>
                     <div className="flex-1 h-1.5 bg-white/5 rounded-full overflow-hidden">
-                      <div className={`h-full rounded-full transition-all duration-75 ${isThreshold ? color : 'bg-white/20'}`}
-                        style={{ width: `${Math.min(100, Math.max(0, val) * 100).toFixed(1)}%` }} />
+                      <div className={`h-full rounded-full transition-all duration-75 ${isWinner ? activeColor : 'bg-white/20'}`}
+                        style={{ width: `${pct.toFixed(1)}%` }} />
                     </div>
-                    <span className={`text-[10px] w-8 text-right tabular-nums shrink-0 ${isThreshold ? 'text-foreground' : 'text-muted-foreground/60'}`}>
-                      {(val * 100).toFixed(0)}%
+                    <span className={`text-[10px] w-8 text-right tabular-nums shrink-0 ${isWinner ? 'text-foreground' : 'text-muted-foreground/60'}`}>
+                      {raw.toFixed(2)}
                     </span>
                   </div>
                 );

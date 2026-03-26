@@ -19,6 +19,13 @@ export interface RoleEngineTuning {
     dropLaneBias: number;
     widthBias: number;
   };
+  /** Base weights for off-ball intent selection — scaled by tactic multipliers and context. */
+  offBallIntentWeights: {
+    support_behind_ball: number;
+    lateral_unmark:      number;
+    forward_penetration: number;
+    width_gain:          number;
+  };
 }
 
 const roles = rolesJson as Record<PlayerRole, { engine: RoleEngineTuning }>;

@@ -1,19 +1,19 @@
 import { randomUUID } from "crypto";
 import { saveService } from "@/backend/SaveService";
-import type { Squad, RosterPlayer, PlayerStatsRecord } from "@/types/playerTypes";
+import type { Squad, RosterPlayer } from "@/types/playerTypes";
 import type { TransferRecord } from "@/types/transferTypes";
 import type { TransferRef } from "@/types/dayLogTypes";
+import { computeWeightedScore } from "@/GameInterface/playerHelpers";
 
 // ── AI decision ───────────────────────────────────────────────────────────────
 
-function playerOverallRating(stats: PlayerStatsRecord): number {
-  const vals = Object.values(stats) as number[];
-  return vals.reduce((a, b) => a + b, 0) / vals.length;
+function playerOverallRating(player: RosterPlayer): number {
+  return computeWeightedScore(player.stats, player.positions[0] ?? "CM");
 }
 
 function teamAvgRating(squad: Squad): number {
   if (squad.players.length === 0) return 5;
-  const sum = squad.players.reduce((s, p) => s + playerOverallRating(p.stats), 0);
+  const sum = squad.players.reduce((s, p) => s + playerOverallRating(p), 0);
   return sum / squad.players.length;
 }
 
@@ -40,7 +40,7 @@ function evaluateOffer(
     return { accepted: false, reason: "Squad depth is insufficient" };
   }
 
-  const pRating        = playerOverallRating(player.stats);
+  const pRating        = playerOverallRating(player);
   const teamAvg        = teamAvgRating(fromSquad);
   const relativeStrength = pRating - teamAvg;
 

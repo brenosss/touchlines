@@ -9,14 +9,16 @@
 
 export const PASS_CONFIG = {
   /** Minimum total score a candidate must reach to be considered a good pass. */
-  MIN_PASS_SCORE: 0.45,
+  MIN_PASS_SCORE: 0.39,
 
   // ── Base score weights ───────────────────────────────────────────────────
-  PROGRESS_WEIGHT:         0.35,
-  LANE_WEIGHT:             0.30,
-  RECEIVER_SPACE_WEIGHT:   0.20,
-  DISTANCE_PENALTY_WEIGHT: 0.15,
-  GOAL_PROXIMITY_WEIGHT:   0.30,
+  // Positive weights sum to 1.0 so baseScore cannot exceed 1.0.
+  // Ratios preserved from original (7 : 6 : 4 : 6).
+  PROGRESS_WEIGHT:         0.30,
+  LANE_WEIGHT:             0.26,
+  RECEIVER_SPACE_WEIGHT:   0.18,
+  DISTANCE_PENALTY_WEIGHT: 0.13,
+  GOAL_PROXIMITY_WEIGHT:   0.26,
 
   // ── Player modifier weights ──────────────────────────────────────────────
   PASSING_SKILL_WEIGHT:    0.15,

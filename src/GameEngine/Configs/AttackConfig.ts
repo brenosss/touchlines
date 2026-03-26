@@ -77,22 +77,28 @@ const PASS_WEIGHT_DEFAULTS: TeamPassWeights = {
  *              tighter lanes are acceptable; lower threshold to pass.
  */
 const BUILD_UP_PASS: Record<TacticsConfig['build_up'], TeamPassWeights> = {
+  // All positive weights (PROGRESS + LANE + SPACE + GOAL) sum to 1.0 per style.
+  // Ratios preserved; DISTANCE_PENALTY and MIN_PASS_SCORE scaled by the same factor.
   possession: {
-    PROGRESS_WEIGHT:         0.15,
-    LANE_WEIGHT:             0.50,
-    RECEIVER_SPACE_WEIGHT:   0.50,
-    DISTANCE_PENALTY_WEIGHT: 0.25,
-    GOAL_PROXIMITY_WEIGHT:   0.15,
-    MIN_PASS_SCORE:          0.50,
+    // Original positives summed to 1.30; scale factor 1/1.30.
+    // Ratios: PROGRESS=GOAL=0.15, LANE=SPACE=0.50 → 3:10:10:3.
+    PROGRESS_WEIGHT:         0.12,
+    LANE_WEIGHT:             0.38,
+    RECEIVER_SPACE_WEIGHT:   0.38,
+    DISTANCE_PENALTY_WEIGHT: 0.19,
+    GOAL_PROXIMITY_WEIGHT:   0.12,
+    MIN_PASS_SCORE:          0.38,
   },
   balanced: { ...PASS_WEIGHT_DEFAULTS },
   direct: {
-    PROGRESS_WEIGHT:         0.60,
-    LANE_WEIGHT:             0.20,
-    RECEIVER_SPACE_WEIGHT:   0.15,
-    DISTANCE_PENALTY_WEIGHT: 0.05,
-    GOAL_PROXIMITY_WEIGHT:   0.40,
-    MIN_PASS_SCORE:          0.35,
+    // Original positives summed to 1.35; scale factor 1/1.35.
+    // Ratios: PROGRESS=0.60, LANE=0.20, SPACE=0.15, GOAL=0.40 → 12:4:3:8.
+    PROGRESS_WEIGHT:         0.44,
+    LANE_WEIGHT:             0.15,
+    RECEIVER_SPACE_WEIGHT:   0.11,
+    DISTANCE_PENALTY_WEIGHT: 0.04,
+    GOAL_PROXIMITY_WEIGHT:   0.30,
+    MIN_PASS_SCORE:          0.26,
   },
 };
 
@@ -184,9 +190,33 @@ export function getTeamAttackWidth(team: TeamId): number {
   return TEAM_ATTACK_WIDTH[team];
 }
 
+// ── Per-team tactic name storage (for off-ball intent selection) ──────────────
+
+const TEAM_BUILD_UP: Record<TeamId, TacticsConfig['build_up']> = {
+  A: 'balanced',
+  B: 'balanced',
+};
+
+const TEAM_WIDTH: Record<TeamId, TacticsConfig['width']> = {
+  A: 'normal',
+  B: 'normal',
+};
+
+/** Returns the current build_up tactic name for the given team. */
+export function getTeamBuildUp(team: TeamId): TacticsConfig['build_up'] {
+  return TEAM_BUILD_UP[team];
+}
+
+/** Returns the current width tactic name for the given team. */
+export function getTeamWidth(team: TeamId): TacticsConfig['width'] {
+  return TEAM_WIDTH[team];
+}
+
 /** Apply attack-side tactics (build_up, width) to the given team. */
 export function applyTeamAttackConfig(team: TeamId, tactics: TacticsConfig): void {
   Object.assign(TEAM_PASS_WEIGHTS[team], BUILD_UP_PASS[tactics.build_up]);
   Object.assign(TEAM_CARRY_WEIGHTS[team], BUILD_UP_CARRY[tactics.build_up]);
   TEAM_ATTACK_WIDTH[team] = WIDTH_ATTACK_WIDTH[tactics.width];
+  TEAM_BUILD_UP[team]     = tactics.build_up;
+  TEAM_WIDTH[team]        = tactics.width;
 }

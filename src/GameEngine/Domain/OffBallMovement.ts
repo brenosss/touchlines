@@ -1,88 +1,81 @@
 import type { GamePlayer, PlayerRole } from '@/GameEngine/types';
 import { evaluateCarryLane, rot } from '@/GameEngine/Domain/CarryLaneEval';
 import type { PlayerDecision } from '@/GameEngine/Domain/DecisionTree';
+import { scorePassToReceiver } from '@/GameEngine/Domain/PassLanes';
 import { roleEngine } from '@/GameEngine/Domain/roleEngineData';
-import { OFF_BALL_CONFIG, getOffBallCarryConfig } from '@/GameEngine/Configs/OffBallConfig';
-import { getTeamCarryConfig, getTeamAttackWidth, ATTACK_CONFIG } from '@/GameEngine/Configs/AttackConfig';
+import {
+  OFF_BALL_CONFIG,
+  INTENT_BUILD_UP,
+  INTENT_WIDTH,
+  getOffBallCarryConfig,
+} from '@/GameEngine/Configs/OffBallConfig';
+import {
+  getTeamCarryConfig,
+  getTeamAttackWidth,
+  getTeamBuildUp,
+  getTeamWidth,
+  ATTACK_CONFIG,
+} from '@/GameEngine/Configs/AttackConfig';
 import { isDebugEnabled } from '@/GameEngine/Suport/DebugLog';
 import { gameBus } from '@/GameEngine/Infrastructure/EventBus';
 
+// ── Constants ─────────────────────────────────────────────────────────────────
+
 const PITCH_LENGTH   = 115;
+const PITCH_WIDTH    = 74;
 const PITCH_CENTER_Y = 37;
 const GOAL_Y_MIN     = 33;
 const GOAL_Y_MAX     = 41;
+const CREATE_SPACE_MIN_BIAS = 0.5;
+
+// ── Types ─────────────────────────────────────────────────────────────────────
+
+type OffBallIntent =
+  | 'support_behind_ball'
+  | 'lateral_unmark'
+  | 'forward_penetration'
+  | 'width_gain';
+
+const ALL_INTENTS: OffBallIntent[] = [
+  'support_behind_ball',
+  'lateral_unmark',
+  'forward_penetration',
+  'width_gain',
+];
+
+interface OffBallContext {
+  player:           GamePlayer;
+  ballHolder:       GamePlayer;
+  opponents:        GamePlayer[];
+  allPlayers:       GamePlayer[];
+  offsideLine:      number | null;
+  // Derived signals
+  currentPassScore: number;
+  isAheadOfBall:    boolean;
+  relativeAdvance:  number;
+  localPressure:    number;
+  localCrowding:    number;
+  visionNorm:       number;
+  roleBias:         number;
+  buildUpTactic:    'possession' | 'balanced' | 'direct';
+  widthTactic:      'narrow' | 'normal' | 'wide';
+  touchlineDir:     number;
+  goalX:            number;
+  goalTargetY:      number;
+  carryConfig:      ReturnType<typeof getOffBallCarryConfig>;
+}
+
+// ── Public role helpers ───────────────────────────────────────────────────────
 
 export function getOffBallBias(role: PlayerRole): number {
   return roleEngine(role).offBallBias;
 }
 
-function buildCandidateLanes(
-  baseDx: number, baseDy: number, visionNorm: number,
-): { dx: number; dy: number }[] {
-  const lanes: { dx: number; dy: number }[] = [
-    { dx: baseDx, dy: baseDy },
-    rot(baseDx, baseDy, -Math.PI / 6),
-    rot(baseDx, baseDy, +Math.PI / 6),
-  ];
-
-  if (visionNorm > 0.4) {
-    lanes.push(rot(baseDx, baseDy, -Math.PI / 12));
-    lanes.push(rot(baseDx, baseDy, +Math.PI / 12));
-  }
-  if (visionNorm > 0.6) {
-    lanes.push(rot(baseDx, baseDy, -Math.PI / 4));
-    lanes.push(rot(baseDx, baseDy, +Math.PI / 4));
-  }
-  if (visionNorm > 0.8) {
-    lanes.push(rot(baseDx, baseDy, -Math.PI / 3));
-    lanes.push(rot(baseDx, baseDy, +Math.PI / 3));
-    lanes.push(rot(baseDx, baseDy, -Math.PI / 2));
-  }
-  return lanes;
-}
-
-function isPassLaneClear(
-  from: GamePlayer, to: GamePlayer, opponents: GamePlayer[],
-): boolean {
-  const vx   = to.x - from.x;
-  const vy   = to.y - from.y;
-  const dist = Math.sqrt(vx * vx + vy * vy);
-  if (dist < 1) return true;
-
-  const ux = vx / dist;
-  const uy = vy / dist;
-
-  for (const opp of opponents) {
-    const ox   = opp.x - from.x;
-    const oy   = opp.y - from.y;
-    const proj = ox * ux + oy * uy;
-    if (proj < 0 || proj > dist) continue;
-    const perpX = ox - proj * ux;
-    const perpY = oy - proj * uy;
-    if (Math.sqrt(perpX * perpX + perpY * perpY) < 2.5) return false;
-  }
-  return true;
-}
-
-function getPassAvailabilityScore(
-  ballHolder: GamePlayer, player: GamePlayer, opponents: GamePlayer[],
-): number {
-  const clear = isPassLaneClear(ballHolder, player, opponents) ? 1 : 0;
-  const dist  = Math.sqrt(
-    (ballHolder.x - player.x) ** 2 + (ballHolder.y - player.y) ** 2,
-  );
-  const distScore = Math.min(1, 10 / Math.max(1, dist));
-  return clear * OFF_BALL_CONFIG.PASS_LANE_WEIGHT
-       + distScore * OFF_BALL_CONFIG.PASS_DISTANCE_WEIGHT;
-}
+// ── Shared helpers ────────────────────────────────────────────────────────────
 
 /**
- * Separation score for a projected target position.
- *
- * Evaluated at the lane's target (not the player's current position) so that
- * lanes pointing into crowded areas are penalised before the player commits.
- * All nearby teammates contribute — not just the nearest — so a cluster of
- * three players running to the same zone is punished more than two.
+ * Anti-clustering penalty evaluated at the projected target position.
+ * All nearby teammates contribute so a cluster of three is penalised more than two.
  */
 function getSeparationScore(
   targetX: number, targetY: number,
@@ -110,147 +103,354 @@ function createSpaceDirection(
     if (d < nearestDist) { nearestDist = d; nearestOpp = p; }
   }
   if (!nearestOpp || nearestDist < 0.1) return { dx: player.attackDir, dy: 0 };
-
   let awayDx = player.x - nearestOpp.x;
   let awayDy = player.y - nearestOpp.y;
   const len  = Math.sqrt(awayDx * awayDx + awayDy * awayDy);
   awayDx /= len;
   awayDy /= len;
-
   return { dx: awayDx, dy: awayDy };
 }
 
-const CREATE_SPACE_MIN_BIAS = 0.5;
+/** Candidate lane directions toward goal — used by forward_penetration. */
+function buildCandidateLanes(
+  baseDx: number, baseDy: number, visionNorm: number,
+): { dx: number; dy: number }[] {
+  const lanes: { dx: number; dy: number }[] = [
+    { dx: baseDx, dy: baseDy },
+    rot(baseDx, baseDy, -Math.PI / 6),
+    rot(baseDx, baseDy, +Math.PI / 6),
+  ];
+  if (visionNorm > 0.4) {
+    lanes.push(rot(baseDx, baseDy, -Math.PI / 12));
+    lanes.push(rot(baseDx, baseDy, +Math.PI / 12));
+  }
+  if (visionNorm > 0.6) {
+    lanes.push(rot(baseDx, baseDy, -Math.PI / 4));
+    lanes.push(rot(baseDx, baseDy, +Math.PI / 4));
+  }
+  if (visionNorm > 0.8) {
+    lanes.push(rot(baseDx, baseDy, -Math.PI / 3));
+    lanes.push(rot(baseDx, baseDy, +Math.PI / 3));
+    lanes.push(rot(baseDx, baseDy, -Math.PI / 2));
+  }
+  return lanes;
+}
 
-export function evaluateOffBall(
-  player: GamePlayer,
-  ballHolder: GamePlayer,
-  allPlayers: GamePlayer[],
+// ── Context builder ───────────────────────────────────────────────────────────
+
+function buildContext(
+  player:      GamePlayer,
+  ballHolder:  GamePlayer,
+  allPlayers:  GamePlayer[],
+  opponents:   GamePlayer[],
   offsideLine: number | null,
-): PlayerDecision {
-  const roleBias  = getOffBallBias(player.role);
-  const opponents = allPlayers.filter(p => p.team !== player.team);
+): OffBallContext {
+  const visionNorm      = Math.min(1, player.stats.withBall.carryVision / 18);
+  const relativeAdvance = (player.x - ballHolder.x) * player.attackDir;
+  const isAheadOfBall   = relativeAdvance > 0;
+
+  // Local pressure: opponent density near player (0..1)
+  let pressureCount = 0;
+  for (const opp of opponents) {
+    const d = Math.sqrt((opp.x - player.x) ** 2 + (opp.y - player.y) ** 2);
+    if (d < OFF_BALL_CONFIG.LOCAL_PRESSURE_RADIUS) pressureCount++;
+  }
+  const localPressure = Math.min(1, pressureCount / 2);
+
+  // Local crowding: teammate density near player (0..1)
+  let crowdCount = 0;
+  for (const p of allPlayers) {
+    if (p.id === player.id || p.team !== player.team) continue;
+    const d = Math.sqrt((p.x - player.x) ** 2 + (p.y - player.y) ** 2);
+    if (d < OFF_BALL_CONFIG.LOCAL_CROWDING_RADIUS) crowdCount++;
+  }
+  const localCrowding = Math.min(1, crowdCount / 2);
 
   const goalX       = player.attackDir === 1 ? PITCH_LENGTH : 0;
   const goalTargetY = Math.max(GOAL_Y_MIN, Math.min(GOAL_Y_MAX, player.y));
-  const tgDx        = goalX - player.x;
-  const tgDy        = goalTargetY - player.y;
-  const tgDist      = Math.sqrt(tgDx * tgDx + tgDy * tgDy);
+  const touchlineDir: number = player.y < PITCH_CENTER_Y ? -1 : 1;
 
-  if (tgDist < 0.01) return { type: 'idle' };
+  return {
+    player, ballHolder, opponents, allPlayers, offsideLine,
+    currentPassScore: scorePassToReceiver(ballHolder, player, opponents),
+    isAheadOfBall,
+    relativeAdvance,
+    localPressure,
+    localCrowding,
+    visionNorm,
+    roleBias:     roleEngine(player.role).offBallBias,
+    buildUpTactic: getTeamBuildUp(player.team),
+    widthTactic:   getTeamWidth(player.team),
+    touchlineDir,
+    goalX,
+    goalTargetY,
+    carryConfig: getOffBallCarryConfig(player.role, getTeamCarryConfig(player.team)),
+  };
+}
 
-  const baseDx = tgDx / tgDist;
-  const baseDy = tgDy / tgDist;
+// ── Stage 1: Intent selection ─────────────────────────────────────────────────
 
-  const visionNorm = Math.min(1, player.stats.withBall.carryVision / 18);
-  const lookahead  = OFF_BALL_CONFIG.BASE_LOOKAHEAD
-    + (OFF_BALL_CONFIG.MAX_LOOKAHEAD - OFF_BALL_CONFIG.BASE_LOOKAHEAD) * visionNorm;
-  const lanes      = buildCandidateLanes(baseDx, baseDy, visionNorm);
-  const cfg        = getOffBallCarryConfig(player.role, getTeamCarryConfig(player.team));
+/**
+ * Scores each off-ball intent family and returns the highest-scoring one
+ * alongside all raw scores (for debug).
+ *
+ * Formula per intent:
+ *   baseScore = roleWeight × buildUpMultiplier × widthMultiplier
+ *   then shaped by context (pass score, advance, pressure, crowding, position)
+ */
+function selectOffBallIntent(ctx: OffBallContext): {
+  intent: OffBallIntent;
+  scores: Record<OffBallIntent, number>;
+} {
+  const roleWeights  = roleEngine(ctx.player.role).offBallIntentWeights;
+  const buildUpMult  = INTENT_BUILD_UP[ctx.buildUpTactic];
+  const widthMult    = INTENT_WIDTH[ctx.widthTactic];
+  const movementUrgency = Math.max(0, 1 - ctx.currentPassScore); // high when player is a bad option
 
-  // How far this player is ahead of the ball holder in the attack direction.
-  // Positive = player is already in front of the ball.
-  const relativeAdvance = (player.x - ballHolder.x) * player.attackDir;
+  const scores: Record<OffBallIntent, number> = {
+    support_behind_ball: 0,
+    lateral_unmark:      0,
+    forward_penetration: 0,
+    width_gain:          0,
+  };
 
-  // When the player is ahead of the ball, add a drop lane pointing back toward
-  // the ball holder so the scorer can choose "drop short to receive" over a
-  // forward run that's penalised by the advance factor.
-  let dropLaneIndex = -1;
-  if (relativeAdvance > 0) {
-    const dx = ballHolder.x - player.x;
-    const dy = ballHolder.y - player.y;
-    const d  = Math.sqrt(dx * dx + dy * dy);
-    if (d > 0.1) {
-      dropLaneIndex = lanes.length;
-      lanes.push({ dx: dx / d, dy: dy / d });
-    }
+  // Base from role weights × tactic multipliers
+  for (const intent of ALL_INTENTS) {
+    scores[intent] = roleWeights[intent] * buildUpMult[intent] * widthMult[intent];
   }
 
-  const roleDeltas   = roleEngine(player.role).offBallCarryDeltas;
-  const dropLaneBias = roleDeltas.dropLaneBias;
-  // Scale role width preference by the team's tactical width setting:
-  // narrow (0.3) suppresses width runs, wide (0.9) amplifies them.
-  const widthBias    = roleDeltas.widthBias * getTeamAttackWidth(player.team);
-  // Direction toward the player's touchline: negative dy = toward y=0 (left),
-  // positive dy = toward y=74 (right). Derived from position so left/right
-  // roles automatically favour the correct side.
-  const touchlineDir = player.y < PITCH_CENTER_Y ? -1 : 1;
+  // support_behind_ball — less useful when already in front, more urgent when bad option
+  if (ctx.isAheadOfBall) scores.support_behind_ball *= 0.5;
+  scores.support_behind_ball *= (0.5 + movementUrgency * 0.5);
 
-  let bestScore        = -Infinity;
-  let bestDx           = baseDx;
-  let bestDy           = baseDy;
-  let bestCarryLike    = 0;
-  let bestPassScore    = 0;
-  let bestSeparation   = 0;
+  // lateral_unmark — primary answer to "I am a bad passing option"
+  if (ctx.currentPassScore < OFF_BALL_CONFIG.LOW_PASS_SCORE) {
+    scores.lateral_unmark *= 1 + (1 - ctx.currentPassScore) * 2.0;
+  }
+  scores.lateral_unmark *= (0.3 + ctx.localPressure * 0.7);
+  scores.lateral_unmark *= (0.3 + ctx.localCrowding * 0.7);
 
-  for (let i = 0; i < lanes.length; i++) {
-    const lane = lanes[i]!;
-    const projX = player.x + lane.dx * lookahead;
-    const projY = player.y + lane.dy * lookahead;
+  // forward_penetration — reduce if already very far ahead or very far behind
+  if (ctx.relativeAdvance > OFF_BALL_CONFIG.MAX_ADVANCE_THRESHOLD) {
+    const excess  = ctx.relativeAdvance - OFF_BALL_CONFIG.MAX_ADVANCE_THRESHOLD;
+    const range   = OFF_BALL_CONFIG.MAX_ADVANCE_AHEAD - OFF_BALL_CONFIG.MAX_ADVANCE_THRESHOLD;
+    const t       = Math.min(1, excess / range);
+    scores.forward_penetration *= (1 - t * 0.9);
+  }
+  if (ctx.relativeAdvance < -20) {
+    scores.forward_penetration *= 0.5; // too far behind to make a useful run
+  }
 
-    const carryLikeScore  = evaluateCarryLane(
-      player, lane.dx, lane.dy, goalTargetY, opponents, cfg,
-    );
-    const passScore       = getPassAvailabilityScore(ballHolder, player, opponents);
-    const separationScore = getSeparationScore(projX, projY, player, allPlayers);
-    const visionBonus     = visionNorm * OFF_BALL_CONFIG.VISION_WEIGHT;
+  // width_gain — reduce if already near the touchline
+  const touchlineY   = ctx.touchlineDir < 0 ? 0 : PITCH_WIDTH;
+  const distToLine   = Math.abs(ctx.player.y - touchlineY);
+  if (distToLine < 8) scores.width_gain *= 0.3;
 
-    let score =
-      carryLikeScore  * OFF_BALL_CONFIG.BASE_WEIGHT +
-      passScore       * OFF_BALL_CONFIG.PASS_WEIGHT +
-      separationScore * OFF_BALL_CONFIG.SEPARATION_WEIGHT +
-      visionBonus;
+  // Pick highest
+  let best: OffBallIntent = 'forward_penetration';
+  let bestScore = -Infinity;
+  for (const intent of ALL_INTENTS) {
+    if (scores[intent] > bestScore) {
+      bestScore = scores[intent];
+      best = intent;
+    }
+  }
+  return { intent: best, scores };
+}
 
-    // Penalise forward-going lanes when the player is already far ahead of the ball.
-    // Lateral/backward lanes are unaffected so the player can still drop to receive.
-    const isForwardLane = lane.dx * player.attackDir > 0.3;
-    if (isForwardLane && relativeAdvance > OFF_BALL_CONFIG.MAX_ADVANCE_THRESHOLD) {
-      const excess = relativeAdvance - OFF_BALL_CONFIG.MAX_ADVANCE_THRESHOLD;
-      const range  = OFF_BALL_CONFIG.MAX_ADVANCE_AHEAD - OFF_BALL_CONFIG.MAX_ADVANCE_THRESHOLD;
-      const t      = Math.min(1, excess / range);
-      const factor = 1 - t * (1 - OFF_BALL_CONFIG.MAX_ADVANCE_FLOOR);
-      score *= factor;
+// ── Stage 2: Target generation ────────────────────────────────────────────────
+
+function clampToPitch(x: number, y: number): { x: number; y: number } {
+  return {
+    x: Math.max(0, Math.min(PITCH_LENGTH, x)),
+    y: Math.max(0, Math.min(PITCH_WIDTH,  y)),
+  };
+}
+
+/**
+ * Produces candidate target positions for the chosen intent.
+ * All targets are clamped to pitch boundaries before being returned.
+ */
+function generateOffBallTargets(
+  intent: OffBallIntent,
+  ctx:    OffBallContext,
+): { x: number; y: number }[] {
+  const { player, ballHolder } = ctx;
+  const attackDir = player.attackDir;
+
+  switch (intent) {
+    case 'support_behind_ball': {
+      const back = OFF_BALL_CONFIG.SUPPORT_BEHIND_OFFSET;
+      const bx   = ballHolder.x;
+      const by   = ballHolder.y;
+      return [
+        clampToPitch(bx - attackDir * back,       by      ),
+        clampToPitch(bx - attackDir * back,       by +  8 ),
+        clampToPitch(bx - attackDir * back,       by -  8 ),
+        clampToPitch(bx - attackDir * (back / 2), by +  5 ),
+        clampToPitch(bx - attackDir * (back / 2), by -  5 ),
+        clampToPitch(bx,                          by + 10 ),
+        clampToPitch(bx,                          by - 10 ),
+      ];
     }
 
-    // Bonus for the drop lane, scaled by role preference for supporting the ball carrier.
-    if (i === dropLaneIndex) score += dropLaneBias;
-
-    // Width bonus: reward lanes that move the player toward their touchline.
-    // lane.dy * touchlineDir > 0 means the lane goes wider; clamp to [0,1].
-    if (widthBias > 0) {
-      const widthMovement = Math.max(0, lane.dy * touchlineDir);
-      score += widthBias * widthMovement;
+    case 'lateral_unmark': {
+      const ox = OFF_BALL_CONFIG.LATERAL_UNMARK_OFFSET;
+      return [
+        clampToPitch(player.x,                 player.y + ox),
+        clampToPitch(player.x,                 player.y - ox),
+        clampToPitch(player.x + attackDir * 4, player.y + ox),
+        clampToPitch(player.x + attackDir * 4, player.y - ox),
+        clampToPitch(player.x - attackDir * 4, player.y + ox),
+        clampToPitch(player.x - attackDir * 4, player.y - ox),
+      ];
     }
 
-    // Penalise lanes that project into offside territory
-    if (offsideLine !== null) {
-      const fwd        = player.attackDir;
-      const projectedX = player.x + lane.dx * lookahead;
-      const safeX      = offsideLine - fwd * ATTACK_CONFIG.OFFSIDE_MARGIN;
-      const overrun    = (projectedX - safeX) * fwd;
-      if (overrun > 0) {
-        score -= overrun * ATTACK_CONFIG.OFFSIDE_AWARENESS * 0.15;
-      }
+    case 'forward_penetration': {
+      const lookahead = OFF_BALL_CONFIG.FORWARD_PENETRATION_LOOKAHEAD;
+      const tgDx      = ctx.goalX - player.x;
+      const tgDy      = ctx.goalTargetY - player.y;
+      const tgDist    = Math.sqrt(tgDx * tgDx + tgDy * tgDy);
+      if (tgDist < 0.01) return [clampToPitch(player.x + attackDir * lookahead, player.y)];
+      const bDx   = tgDx / tgDist;
+      const bDy   = tgDy / tgDist;
+      const lanes = buildCandidateLanes(bDx, bDy, ctx.visionNorm);
+      return lanes.map(l => clampToPitch(
+        player.x + l.dx * lookahead,
+        player.y + l.dy * lookahead,
+      ));
     }
 
+    case 'width_gain': {
+      const tDir = ctx.touchlineDir;
+      const wo   = OFF_BALL_CONFIG.WIDTH_GAIN_OFFSET;
+      return [
+        clampToPitch(player.x,                 player.y + tDir * wo         ),
+        clampToPitch(player.x,                 player.y + tDir * (wo * 1.5) ),
+        clampToPitch(player.x + attackDir * 5, player.y + tDir * wo         ),
+        clampToPitch(player.x + attackDir * 5, player.y + tDir * (wo * 1.5) ),
+        clampToPitch(player.x - attackDir * 4, player.y + tDir * wo         ),
+      ];
+    }
+  }
+}
+
+// ── Stage 3: Target scoring ───────────────────────────────────────────────────
+
+/**
+ * Soft penalty for targets outside the player's movement bounds.
+ * Proportional to how far outside — targets inside bounds have zero penalty.
+ */
+function getRoleFitPenalty(player: GamePlayer, target: { x: number; y: number }): number {
+  const xOverrun = Math.max(0,
+    target.x - player.bounds.maxX,
+    player.bounds.minX - target.x,
+  );
+  const yOverrun = Math.max(0,
+    target.y - player.bounds.maxY,
+    player.bounds.minY - target.y,
+  );
+  return (xOverrun + yOverrun) * OFF_BALL_CONFIG.ROLE_FIT_PENALTY_SCALE;
+}
+
+/**
+ * Score a single candidate target for the chosen intent.
+ *
+ * Formula:
+ *   spaceScore × SPACE_WEIGHT
+ *   + separationScore × SEPARATION_WEIGHT
+ *   − roleFitPenalty × ROLE_FIT_WEIGHT
+ *   − ballRelPenalty × BALL_REL_WEIGHT
+ *   − offsidePenalty
+ */
+function scoreOffBallTarget(
+  intent: OffBallIntent,
+  target: { x: number; y: number },
+  ctx:    OffBallContext,
+): number {
+  const { player, opponents, allPlayers, offsideLine } = ctx;
+
+  // Space openness: evaluate carry lane pointing at target
+  const dx   = target.x - player.x;
+  const dy   = target.y - player.y;
+  const dist = Math.sqrt(dx * dx + dy * dy);
+  const dirX = dist > 0.1 ? dx / dist : player.attackDir;
+  const dirY = dist > 0.1 ? dy / dist : 0;
+  const spaceScore = Math.max(0, evaluateCarryLane(
+    player, dirX, dirY, ctx.goalTargetY, opponents, ctx.carryConfig,
+  ));
+
+  // Separation at target
+  const separationScore = getSeparationScore(target.x, target.y, player, allPlayers);
+
+  // Role-fit penalty
+  const roleFitPenalty = getRoleFitPenalty(player, target);
+
+  // Ball-relation penalty (intent-specific)
+  let ballRelPenalty = 0;
+  if (intent === 'forward_penetration' && ctx.relativeAdvance > OFF_BALL_CONFIG.MAX_ADVANCE_THRESHOLD) {
+    const excess = ctx.relativeAdvance - OFF_BALL_CONFIG.MAX_ADVANCE_THRESHOLD;
+    const range  = OFF_BALL_CONFIG.MAX_ADVANCE_AHEAD - OFF_BALL_CONFIG.MAX_ADVANCE_THRESHOLD;
+    ballRelPenalty = Math.min(1, excess / range) * 0.5;
+  }
+
+  // Offside penalty
+  let offsidePenalty = 0;
+  if (offsideLine !== null) {
+    const fwd    = player.attackDir;
+    const safeX  = offsideLine - fwd * ATTACK_CONFIG.OFFSIDE_MARGIN;
+    const overrun = (target.x - safeX) * fwd;
+    if (overrun > 0) offsidePenalty = overrun * ATTACK_CONFIG.OFFSIDE_AWARENESS * 0.15;
+  }
+
+  return spaceScore      * OFF_BALL_CONFIG.SPACE_WEIGHT
+       + separationScore * OFF_BALL_CONFIG.SEPARATION_WEIGHT
+       - roleFitPenalty  * OFF_BALL_CONFIG.ROLE_FIT_WEIGHT
+       - ballRelPenalty  * OFF_BALL_CONFIG.BALL_REL_WEIGHT
+       - offsidePenalty;
+}
+
+// ── Main evaluator ────────────────────────────────────────────────────────────
+
+export function evaluateOffBall(
+  player:      GamePlayer,
+  ballHolder:  GamePlayer,
+  allPlayers:  GamePlayer[],
+  offsideLine: number | null,
+): PlayerDecision {
+  const opponents = allPlayers.filter(p => p.team !== player.team);
+
+  // Build shared context (computes pass score, pressure, crowding, tactic lookups)
+  const ctx = buildContext(player, ballHolder, allPlayers, opponents, offsideLine);
+
+  // Stage 1: choose movement intent
+  const { intent, scores: intentScores } = selectOffBallIntent(ctx);
+
+  // Stage 2: generate candidate targets for that intent
+  const targets = generateOffBallTargets(intent, ctx);
+
+  // Stage 3: score each target and pick the best
+  let bestScore  = -Infinity;
+  let bestTarget = targets[0] ?? { x: player.x + player.attackDir, y: player.y };
+
+  for (const target of targets) {
+    const score = scoreOffBallTarget(intent, target, ctx);
     if (score > bestScore) {
-      bestScore      = score;
-      bestDx         = lane.dx;
-      bestDy         = lane.dy;
-      bestCarryLike  = carryLikeScore;
-      bestPassScore  = passScore;
-      bestSeparation = separationScore;
+      bestScore  = score;
+      bestTarget = target;
     }
   }
 
+  // Fallback when no target is good enough
   if (bestScore < OFF_BALL_CONFIG.MIN_SCORE_THRESHOLD) {
+    const roleBias = getOffBallBias(player.role);
     if (roleBias >= CREATE_SPACE_MIN_BIAS) {
       const away = createSpaceDirection(player, allPlayers);
       if (isDebugEnabled()) {
         gameBus.emit('offBallScores', {
           playerId: player.id, playerName: player.name,
-          bestScore, carryLikeScore: bestCarryLike, passScore: bestPassScore,
-          separationScore: bestSeparation, decision: 'create_space',
+          bestScore, intent, intentScores, decision: 'create_space',
+          currentPassScore: ctx.currentPassScore,
         });
       }
       return { type: 'create_space', dx: away.dx, dy: away.dy };
@@ -258,19 +458,26 @@ export function evaluateOffBall(
     if (isDebugEnabled()) {
       gameBus.emit('offBallScores', {
         playerId: player.id, playerName: player.name,
-        bestScore, carryLikeScore: bestCarryLike, passScore: bestPassScore,
-        separationScore: bestSeparation, decision: 'idle',
+        bestScore, intent, intentScores, decision: 'idle',
+        currentPassScore: ctx.currentPassScore,
       });
     }
     return { type: 'idle' };
   }
 
+  // Convert best target position to a direction vector
+  const ddx  = bestTarget.x - player.x;
+  const ddy  = bestTarget.y - player.y;
+  const ddist = Math.sqrt(ddx * ddx + ddy * ddy);
+  const dirX  = ddist > 0.1 ? ddx / ddist : player.attackDir;
+  const dirY  = ddist > 0.1 ? ddy / ddist : 0;
+
   if (isDebugEnabled()) {
     gameBus.emit('offBallScores', {
       playerId: player.id, playerName: player.name,
-      bestScore, carryLikeScore: bestCarryLike, passScore: bestPassScore,
-      separationScore: bestSeparation, decision: 'support_run',
+      bestScore, intent, intentScores, decision: 'support_run',
+      currentPassScore: ctx.currentPassScore,
     });
   }
-  return { type: 'support_run', dx: bestDx, dy: bestDy };
+  return { type: 'support_run', dx: dirX, dy: dirY };
 }
