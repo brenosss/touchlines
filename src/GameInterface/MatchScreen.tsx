@@ -67,6 +67,7 @@ export function MatchScreen() {
   } | null>(null);
   const [matchOverlay, setMatchOverlay] = useState<"halfTime" | "matchEnd" | null>(null);
   const [ratings, setRatings] = useState<Record<number, number>>(() => getAllRatings());
+  const [selectedPlayerId, setSelectedPlayerId] = useState<number | null>(null);
   const goalTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const overlayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -293,7 +294,10 @@ export function MatchScreen() {
           passFromId={passFromId}
           passToId={passToId}
           decisions={decisions}
+
           ratings={ratings}
+          selectedPlayerId={selectedPlayerId}
+          onSelectPlayer={setSelectedPlayerId}
         />
 
         <div className="flex-1 flex flex-col min-w-0">
@@ -310,7 +314,7 @@ export function MatchScreen() {
             />
           </div>
           {showStats && <StatsPanel players={gameState.players} />}
-          {debug && <DebugPanel gameState={gameState} />}
+          {debug && <DebugPanel gameState={gameState} selectedPlayerId={selectedPlayerId} ballHolderId={gameState.ballHolderId} />}
         </div>
 
         <TeamPanel
@@ -321,7 +325,10 @@ export function MatchScreen() {
           passFromId={passFromId}
           passToId={passToId}
           decisions={decisions}
+
           ratings={ratings}
+          selectedPlayerId={selectedPlayerId}
+          onSelectPlayer={setSelectedPlayerId}
         />
       </main>
     </div>

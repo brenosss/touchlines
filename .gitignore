@@ -39,4 +39,6 @@ src/Data/squads
 src/Data/leagueData.json
 src/Data/*
 
-data_process/ToProcess/*
+data_process/to_process/*
+data_process/.envrc
+data_process/__pycache__/*

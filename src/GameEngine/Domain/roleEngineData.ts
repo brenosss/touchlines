@@ -26,6 +26,14 @@ export interface RoleEngineTuning {
     forward_penetration: number;
     width_gain:          number;
   };
+  /** Base weights for defensive intent selection — scaled by tactic multipliers and context. */
+  defensiveIntentWeights: {
+    hold_shape:           number;
+    track_mark:           number;
+    press_holder:         number;
+    cover_pass_lane:      number;
+    step_into_carry_lane: number;
+  };
 }
 
 const roles = rolesJson as Record<PlayerRole, { engine: RoleEngineTuning }>;

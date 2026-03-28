@@ -52,6 +52,22 @@ export interface GameEvents {
     dribble: number;
     best: 'shoot' | 'pass' | 'carry' | 'dribble';
   };
+  /** Emitted every tick for each defending player when debug mode is on. */
+  defensiveScores: {
+    playerId:     number;
+    playerName:   string;
+    chosenIntent: import('@/GameEngine/Domain/DefensivePositioning').DefensiveIntent;
+    scores: {
+      hold_shape:           number;
+      track_mark:           number;
+      press_holder:         number;
+      cover_pass_lane:      number;
+      step_into_carry_lane: number;
+    };
+    holderThreat:   number;
+    markThreat:     number;
+    carryLaneBonus: number;
+  };
   /** Emitted every tick for each off-ball attacker when debug mode is on. */
   offBallScores: {
     playerId:         number;

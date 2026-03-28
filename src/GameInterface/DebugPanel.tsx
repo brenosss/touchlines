@@ -26,6 +26,7 @@ const ACTION_ROWS: { key: keyof Omit<GameEvents['decisionScores'], 'playerName' 
 ];
 
 type OffBallIntent = GameEvents['offBallScores']['intent'];
+type DefIntent    = GameEvents['defensiveScores']['chosenIntent'];
 
 const INTENT_ROWS: { key: OffBallIntent; label: string; activeColor: string }[] = [
   { key: 'support_behind_ball', label: 'SUPPORT', activeColor: 'bg-emerald-500' },
@@ -48,6 +49,22 @@ const INTENT_LABEL: Record<OffBallIntent, string> = {
   width_gain:          'WIDTH',
 };
 
+const DEF_INTENT_ROWS: { key: DefIntent; label: string; activeColor: string }[] = [
+  { key: 'hold_shape',           label: 'SHAPE',  activeColor: 'bg-blue-500'    },
+  { key: 'track_mark',           label: 'MARK',   activeColor: 'bg-cyan-500'    },
+  { key: 'press_holder',         label: 'PRESS',  activeColor: 'bg-orange-500'  },
+  { key: 'cover_pass_lane',      label: 'COVER',  activeColor: 'bg-yellow-500'  },
+  { key: 'step_into_carry_lane', label: 'STEP',   activeColor: 'bg-red-500'     },
+];
+
+const DEF_INTENT_TEXT_COLOR: Record<DefIntent, string> = {
+  hold_shape:           'text-blue-400',
+  track_mark:           'text-cyan-400',
+  press_holder:         'text-orange-400',
+  cover_pass_lane:      'text-yellow-400',
+  step_into_carry_lane: 'text-red-400',
+};
+
 const OFF_BALL_DECISION_COLOR: Record<GameEvents['offBallScores']['decision'], string> = {
   support_run:  'text-cyan-400',
   create_space: 'text-purple-400',
@@ -65,6 +82,7 @@ export function DebugPanel({ gameState, selectedPlayerId, ballHolderId }: Props)
   const [tab, setTab]                 = useState<"log" | "state">("log");
   const [scores, setScores]           = useState<GameEvents['decisionScores'] | null>(null);
   const [offBallMap, setOffBallMap]   = useState<Map<number, GameEvents['offBallScores']>>(new Map);
+  const [defMap, setDefMap]           = useState<Map<number, GameEvents['defensiveScores']>>(new Map);
   const selectedPlayerIdRef = useRef(selectedPlayerId);
   useEffect(() => { selectedPlayerIdRef.current = selectedPlayerId; }, [selectedPlayerId]);
 
@@ -77,10 +95,26 @@ export function DebugPanel({ gameState, selectedPlayerId, ballHolderId }: Props)
       return next;
     });
   }), []);
+  useEffect(() => gameBus.on('defensiveScores', data => {
+    setDefMap(prev => {
+      const next = new Map(prev);
+      next.set(data.playerId, data);
+      return next;
+    });
+  }), []);
 
-  // Determine what the right panel should show
+  const DEFENDING_TYPES = new Set(['hold_shape', 'track_mark', 'press', 'cover_pass_lane', 'step_into_carry_lane', 'tackle']);
   const showBallHolder = selectedPlayerId === null || selectedPlayerId === undefined || selectedPlayerId === ballHolderId;
-  const offBallData    = !showBallHolder && selectedPlayerId != null ? offBallMap.get(selectedPlayerId) ?? null : null;
+  const selectedDecision = selectedPlayerId != null ? gameState?.decisions?.[selectedPlayerId] : null;
+  const isDefendingByDecision = selectedDecision != null && DEFENDING_TYPES.has(selectedDecision.type);
+  const selectedPlayer  = selectedPlayerId != null ? gameState?.players.find(p => p.id === selectedPlayerId) : null;
+  const ballHolderTeam  = gameState?.players.find(p => p.id === ballHolderId)?.team;
+  const isDefendingByTeam = selectedPlayer != null && selectedPlayer.team !== ballHolderTeam;
+  const isDefending     = !showBallHolder && (isDefendingByDecision || isDefendingByTeam);
+  const offBallData     = !showBallHolder && !isDefending && selectedPlayerId != null ? offBallMap.get(selectedPlayerId) ?? null : null;
+  const defData         = !showBallHolder && isDefending && selectedPlayerId != null ? defMap.get(selectedPlayerId) ?? null : null;
+  // Show 'defensive' as soon as we know the player is defending — don't wait for first event
+  const rightPanelMode  = showBallHolder ? 'holder' : (isDefending ? 'defensive' : (offBallData ? 'offball' : 'none'));
 
   return (
     <div className="mt-3 card-arcade rounded-xl overflow-hidden flex">
@@ -127,12 +161,12 @@ export function DebugPanel({ gameState, selectedPlayerId, ballHolderId }: Props)
       {/* ── Right: live decision scores ───────────────────── */}
       <div className="w-52 shrink-0 flex flex-col">
         <div className="px-3 py-1.5 border-b border-border text-[10px] font-bold tracking-widest uppercase text-muted-foreground">
-          {showBallHolder ? 'Decision Scores' : 'Off-Ball Scores'}
+          {rightPanelMode === 'holder' ? 'Decision Scores' : rightPanelMode === 'offball' ? 'Off-Ball Scores' : rightPanelMode === 'defensive' ? 'Defensive Scores' : 'Scores'}
         </div>
         <div className="flex-1 flex flex-col justify-center px-3 py-2 gap-2">
 
           {/* ── Ball holder view ── */}
-          {showBallHolder && (scores ? (
+          {rightPanelMode === 'holder' && (scores ? (
             <>
               <div className="text-[11px] font-semibold text-foreground/80 truncate mb-1">
                 {scores.playerName}
@@ -161,7 +195,7 @@ export function DebugPanel({ gameState, selectedPlayerId, ballHolderId }: Props)
           ))}
 
           {/* ── Off-ball player view ── */}
-          {!showBallHolder && (offBallData ? (
+          {rightPanelMode === 'offball' && (offBallData ? (
             <>
               <div className="flex items-center gap-2 mb-1">
                 <div className="text-[11px] font-semibold text-foreground/80 truncate flex-1">
@@ -199,6 +233,52 @@ export function DebugPanel({ gameState, selectedPlayerId, ballHolderId }: Props)
           ) : (
             <span className="text-[11px] text-muted-foreground/40">select a player…</span>
           ))}
+
+          {/* ── Defensive player view ── */}
+          {rightPanelMode === 'defensive' && !defData && (
+            <span className="text-[11px] text-muted-foreground/40">waiting for debug data…</span>
+          )}
+          {rightPanelMode === 'defensive' && (defData ? (
+            <>
+              <div className="flex items-center gap-2 mb-1">
+                <div className="text-[11px] font-semibold text-foreground/80 truncate flex-1">
+                  {defData.playerName}
+                </div>
+                <span className={`text-[10px] font-bold uppercase ${DEF_INTENT_TEXT_COLOR[defData.chosenIntent]}`}>
+                  {defData.chosenIntent.replace(/_/g, ' ')}
+                </span>
+              </div>
+              {DEF_INTENT_ROWS.map(({ key, label, activeColor }) => {
+                const isWinner = defData.chosenIntent === key;
+                const raw = defData.scores[key];
+                const maxScore = Math.max(...Object.values(defData.scores), 0.01);
+                const pct = Math.min(100, (raw / maxScore) * 100);
+                return (
+                  <div key={key} className="flex items-center gap-2">
+                    <span className={`text-[10px] w-10 font-bold shrink-0 ${isWinner ? 'text-foreground' : 'text-muted-foreground/60'}`}>
+                      {label}
+                    </span>
+                    <div className="flex-1 h-1.5 bg-white/5 rounded-full overflow-hidden">
+                      <div className={`h-full rounded-full transition-all duration-75 ${isWinner ? activeColor : 'bg-white/20'}`}
+                        style={{ width: `${pct.toFixed(1)}%` }} />
+                    </div>
+                    <span className={`text-[10px] w-8 text-right tabular-nums shrink-0 ${isWinner ? 'text-foreground' : 'text-muted-foreground/60'}`}>
+                      {raw.toFixed(2)}
+                    </span>
+                  </div>
+                );
+              })}
+              <div className="mt-1 flex gap-2 text-[9px] text-muted-foreground/50">
+                <span>threat: {defData.holderThreat.toFixed(2)}</span>
+                <span>mark: {defData.markThreat.toFixed(2)}</span>
+                <span>carry+: {defData.carryLaneBonus.toFixed(2)}</span>
+              </div>
+            </>
+          ) : null)}
+
+          {rightPanelMode === 'none' && (
+            <span className="text-[11px] text-muted-foreground/40">select a player…</span>
+          )}
 
         </div>
       </div>

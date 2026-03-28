@@ -1,362 +1,225 @@
-Below is the **final structured document** for **Defensive Positioning**, following your preferred format:
+# Defensive Positioning — Current Implementation
 
-1. **Imperative Rules (business rules / source of truth)**
-2. **Implementation Guide (config + formulas + minimal guidance)**
+## Files
 
-This defines **how the defensive system behaves**, not the full implementation.
-
----
-
-# Defensive Positioning — Business Rules
-
-## Purpose
-
-Defensive positioning defines how players without possession organize themselves to **protect space, limit opponent progression, and recover the ball**.
-
-The defensive system prioritizes **team structure and space control** over individual chasing behavior.
-
-Players should generally maintain their role within the defensive block and only step out of structure when tactical conditions justify pressing or tackling.
+| File | Role |
+|------|------|
+| `Domain/DefensivePositioning.ts` | `computeDefensivePosition()` + `assignMarkTargets()` |
+| `Configs/DefenseConfig.ts` | Per-team weights; `applyTeamTacticsConfig()` |
+| `Domain/DecisionTree.ts` | Press/tackle decisions (rank-based coordinated press) |
+| `Domain/gameState.ts` | Calls positioning; executes movement |
 
 ---
 
-# Defensive Phase
+## Entry Point
 
-The defensive phase begins when the opponent has possession.
+`computeDefensivePosition(player, ballPos, allPlayers, formation, ballHolderId, playerDecision, markTargetId)`
 
-During this phase the team organizes into a **defensive block**.
+Called from `computeTargetPosition()` in `Positioning.ts` when the player's team does not have the ball.
+Returns `{ x, y }` — hard-clamped to `player.bounds` before returning.
 
-The defensive block shifts across the field following the ball while maintaining compact spacing between players.
-
-Players prioritize:
-
-* protecting central space
-* blocking passing lanes
-* delaying opponent progression
-* maintaining team structure
+Mark assignments are pre-computed once per tick via `assignMarkTargets(allPlayers, defendingTeam)` in `gameState.ts` and passed in as a `Map<defenderId, opponentId>`.
 
 ---
 
-# Defensive Block Structure
+## Stage 1 — X: Ball-Relative Depth Tracking
 
-The team maintains a defensive structure derived from the formation.
-
-Each role has a **defensive formation slot** representing its default defensive position.
-
-The defensive block moves as a unit relative to the ball location.
-
-When the opponent moves the ball laterally, the entire defensive structure shifts toward that side of the pitch.
-
-This prevents large gaps and keeps defensive coverage consistent.
-
----
-
-# Defensive Line Height
-
-The defensive line height determines how high the team positions its defensive structure.
-
-The manager can instruct the team to defend deeper or higher up the field.
-
-A higher defensive line compresses space and increases pressure on the opponent's build-up.
-
-A deeper defensive line protects space behind the defense but allows the opponent more possession.
-
-The defensive line height shifts the base position of the entire defensive block.
-
----
-
-# Pressing Line
-
-The pressing line defines where the team begins actively applying pressure to the opponent.
-
-When the opponent has possession beyond this line, players may step out of structure to challenge the ball carrier.
-
-If the ball is outside the pressing line, the team prioritizes maintaining shape rather than pressing.
-
-This allows tactical styles such as high pressing, mid-block defending, or low defensive blocks.
-
----
-
-# Defensive Compactness
-
-Compactness defines how tightly the team maintains its defensive shape.
-
-## Horizontal Compactness
-
-Horizontal compactness determines how narrow the defensive block becomes.
-
-High horizontal compactness concentrates players in central areas, making central progression difficult.
-
-Lower horizontal compactness spreads players wider to defend wide areas.
-
----
-
-## Vertical Compactness
-
-Vertical compactness determines the distance between defensive and midfield lines.
-
-High vertical compactness keeps lines close together and reduces space between them.
-
-Lower compactness increases the distance between lines and allows more movement between defensive layers.
-
----
-
-# Defensive Block Shifting
-
-The defensive block should shift laterally and vertically relative to the ball position.
-
-When the ball moves across the field, the entire defensive block slides in that direction.
-
-Players on the weak side move inward toward the center to maintain compactness.
-
-This shifting behavior keeps the team connected and prevents open spaces.
-
----
-
-# Pressing Behavior
-
-Pressing is controlled and coordinated.
-
-One player becomes the **primary presser**, usually the closest defender to the ball carrier.
-
-Additional nearby players may join the press depending on tactical instructions and situational awareness.
-
-Players that join the press should not attack the same point. Instead they should:
-
-* support pressure
-* cut passing lanes
-* trap the ball carrier
-
-Players not involved in the press maintain defensive structure and block passing lanes.
-
----
-
-# Pressing Intensity
-
-Pressing intensity determines how aggressively the team attempts to pressure opponents.
-
-Higher pressing intensity increases the probability that nearby players step out of shape to challenge the ball.
-
-Lower pressing intensity causes players to prioritize structure and delay rather than immediate pressure.
-
----
-
-# Tackling Aggression
-
-Tackling aggression determines how frequently players attempt tackles when pressing.
-
-Low aggression encourages players to delay the opponent and contain play.
-
-High aggression increases tackle attempts and turnover opportunities but may increase defensive risk.
-
-Pressing and tackling are separate behaviors; a player may press without attempting a tackle.
-
----
-
-# Defensive Lane Protection
-
-Most defensive players should prioritize **blocking passing lanes** rather than chasing the ball.
-
-Players position themselves between the opponent with the ball and dangerous pass targets.
-
-Blocking passing lanes forces the opponent into lower-value passing options.
-
-Protecting central passing lanes is generally prioritized over wide lanes.
-
----
-
-# Defensive Role Responsibilities
-
-Each role maintains specific defensive responsibilities.
-
-Center backs protect central areas and maintain the defensive line.
-
-Fullbacks defend wide channels and challenge wide attackers.
-
-Midfielders contest space in midfield and intercept passes.
-
-Wingers support wide defensive coverage and help close passing lanes to fullbacks.
-
-Strikers initiate pressure on opposing defenders and block central passing lanes.
-
-These responsibilities influence defensive positioning and pressing decisions.
-
----
-
-# Defensive Target Position
-
-Each player continuously computes a defensive target position based on the current game state.
-
-The defensive target position is influenced by:
-
-* the player's defensive formation slot
-* the current position of the defensive block
-* pressing adjustments
-* pass lane protection
-
-Players move toward this target position while maintaining their defensive role.
-
----
-
-# Defensive Discipline
-
-Maintaining defensive shape is the default behavior.
-
-Players should avoid abandoning structure unless tactical conditions justify pressing.
-
-Defensive discipline ensures that the team remains compact and difficult to break down.
-
----
-
-# Tactical Identity
-
-Different tactical configurations produce different defensive styles.
-
-High pressing teams apply pressure earlier and maintain a higher defensive line.
-
-Mid-block teams defend around midfield and apply selective pressure.
-
-Low block teams defend deeper and prioritize compact structure.
-
-These tactical instructions should produce visibly different defensive behaviors.
-
----
-
-# Defensive Positioning Implementation Guide
-
-This section provides **minimal implementation guidance**.
-
-The goal is to show how tactical parameters and spatial calculations influence defensive positioning.
-
----
-
-# Defensive Configuration
-
-Defensive behavior should be controlled through configurable parameters.
+Instead of a static formation slot, the block tracks the ball on X and sits a configurable depth behind it.
 
 ```ts
-export const DEFENSE_CONFIG = {
-  DEFENSIVE_LINE_HEIGHT: 0.5,
-  PRESSING_LINE_HEIGHT: 0.55,
-
-  HORIZONTAL_COMPACTNESS: 0.6,
-  VERTICAL_COMPACTNESS: 0.6,
-
-  PRESS_INTENSITY: 0.5,
-  TACKLE_AGGRESSION: 0.4,
-
-  BLOCK_SHIFT_WEIGHT: 0.8,
-  LANE_BLOCK_WEIGHT: 0.4
-};
+const depthOffset = (1.0 - cfg.DEFENSIVE_LINE_HEIGHT) * DEPTH_OFFSET_RANGE + DEPTH_OFFSET_BASE;
+const ballLineX   = ballPos.x - player.attackDir * depthOffset;
+rawX += (ballLineX - rawX) * X_TRACK_WEIGHT * player.ballSupportScale;
 ```
 
-These values should be modified dynamically by tactical instructions.
+| Constant | Value | Meaning |
+|---|---|---|
+| `DEPTH_OFFSET_BASE` | 10 yds | Minimum depth behind ball (highest line) |
+| `DEPTH_OFFSET_RANGE` | 40 yds | Extra depth range from high to deep |
+| `X_TRACK_WEIGHT` | 0.6 | 60% ball-relative, 40% formation anchor |
+
+`player.ballSupportScale` is set at lineup creation per role — CBs have low scale (hold depth), CMs/STs have higher (compress aggressively toward the ball).
+
+Effective depth behind ball by tactic:
+
+| `defensive_line` | DLH | Depth behind ball |
+|---|---|---|
+| `deep`   | 0.40 | ≈ 34 yds |
+| `normal` | 0.60 | ≈ 26 yds |
+| `high`   | 0.75 | ≈ 20 yds |
+
+GK is excluded from depth tracking.
 
 ---
 
-# Defensive Block Center
+## Stage 2 — Y: Lateral Block Shift
 
-The defensive block shifts relative to the ball position.
-
-Example concept:
+The shape slides laterally toward the ball's Y position.
 
 ```ts
-blockCenterX = ballX - defensiveLineOffset
-blockCenterY = ballY
+const blockShiftY = (ballPos.y - base.y) * ballSupportScale * cfg.BLOCK_SHIFT_WEIGHT * 0.15;
+rawY = base.y + blockShiftY;
 ```
-
-The defensive line height determines the value of `defensiveLineOffset`.
 
 ---
 
-# Defensive Slot Position
+## Stage 3 — Y: Horizontal Compactness
 
-Each role has a defensive formation slot.
-
-Example:
+Squeezes all defenders toward pitch center Y (37 yards).
 
 ```ts
-targetX = roleSlotX + blockCenterX
-targetY = roleSlotY + blockCenterY
+rawY += (PITCH_CENTER_Y - rawY) * cfg.HORIZONTAL_COMPACTNESS * 0.12;
 ```
 
-These values are then clamped to the pitch boundaries.
+Wide tactic → low compactness (spread out), narrow → high compactness (central).
 
 ---
 
-# Pressing Decision
+## Stage 4 — X: Lane Blocking
 
-Players within a pressing radius may evaluate pressing.
-
-Example concept:
+Nudges defenders toward the corridor between the ball and their own goal — a basic central passing-lane cover.
 
 ```ts
-if distanceToBall < pressRadius:
-    evaluatePressOpportunity()
+const laneTarget = ownGoalX + ballSide * 0.7;
+rawX += (laneTarget - rawX) * cfg.LANE_BLOCK_WEIGHT * 0.15;
 ```
 
-The probability of pressing depends on tactical pressing intensity and player attributes.
+This is the implementation of what was previously described as "lane gravity".
 
 ---
 
-# Press Assignment
+## Stage 5 — Threat-Based Marking
 
-The closest defender becomes the primary presser.
+Activated for all non-pressing, non-tackling defenders that have a mark assignment.
 
-Nearby defenders may join the press depending on probability influenced by tactics and player awareness.
+**Assignment** — `assignMarkTargets()`: greedy 1:1 by `distance² + |slotIndex difference| * 5` (CBs naturally pair with STs, FBs with wingers, CMs with CMs). At most one defender per opponent.
 
-Other players maintain structure and block passing lanes.
-
----
-
-# Lane Blocking
-
-Players not pressing should attempt to block likely passing lanes.
-
-Example concept:
+**Threat** — scales by how close the marked opponent is to the defender's own goal:
 
 ```ts
-interceptPoint = projectPointOntoLane(ballPosition, opponentTarget)
+const threat = Math.max(0, 1 - distFromOwnGoal / cfg.THREAT_HORIZON);
+// THREAT_HORIZON = 100 yds
+// opponent near own goal → threat ≈ 1.0
+// opponent near midfield → threat ≈ 0.5
 ```
 
-Players move toward interception points when feasible.
-
----
-
-# Final Target Position
-
-The final defensive target position combines all influences.
+**Positioning** — blends two behaviours by threat level:
 
 ```ts
-targetPosition =
-    defensiveSlot
-  + blockShift
-  + pressingAdjustment
-  + laneBlockingAdjustment
+const laneT   = MARK_LANE_T_FAR + (MARK_LANE_T_CLOSE - MARK_LANE_T_FAR) * threat;
+const laneX   = ballHolder.x + (markTarget.x - ballHolder.x) * laneT;
+const laneY   = ballHolder.y + (markTarget.y - ballHolder.y) * laneT;
+const targetX = markTarget.x + (laneX - markTarget.x) * threat;
+const targetY = markTarget.y + (laneY - markTarget.y) * threat;
+const pull    = MARK_PULL_MIN + (MARK_PULL_MAX - MARK_PULL_MIN) * threat;
+rawX += (targetX - rawX) * pull;
+rawY += (targetY - rawY) * pull;
 ```
 
-Players move toward this position each simulation tick.
+Low threat → weak pull toward the mark (stay aware, keep shape).
+High threat → strong pull onto the ball→mark passing lane (cut the pass).
+
+| Constant | Value | Meaning |
+|---|---|---|
+| `MARK_PULL_MAX` | 0.90 | Pull strength when opponent is near goal |
+| `MARK_PULL_MIN` | 0.30 | Pull strength when opponent is far |
+| `MARK_LANE_T_CLOSE` | 0.75 | Position on ball→mark line at high threat |
+| `MARK_LANE_T_FAR` | 0.30 | Position on ball→mark line at low threat |
+| `THREAT_HORIZON` | 100 yds | Distance at which threat reaches 0 |
+
+Marking is suppressed when `playerDecision === 'press'` or `'tackle'`.
 
 ---
 
-# Design Principles
+## Pressing Decisions (DecisionTree.ts)
 
-The defensive system should remain:
+### Decision Priority (defensive player without ball)
 
-* tactically configurable
-* structurally stable
-* spatially aware
-* coordinated at the team level
+```
+dist ≤ TACKLE_RANGE (2.0 yds)           → tackle
+rank === 0 AND dist ≤ pressRange + bonus → press  (primary presser)
+rank === 1 AND dist ≤ 20×INTENSITY + ... → press  (secondary presser)
+else                                     → idle   (Positioning.ts handles movement)
+```
 
-All tuning parameters must remain configurable to allow gameplay balancing without modifying core logic.
+GK always returns `idle` (never presses).
+
+### Coordinated Rank Assignment
+
+All teammates sorted by distance to ball holder. `rank 0` = closest.
+
+```ts
+const accelBonus     = wb.acceleration * cfg.PRESS_ACCEL_RANGE_BONUS;  // up to +5 yds
+// Primary
+rank === 0 && dist <= wb.pressRange + accelBonus           → press
+// Secondary
+rank === 1 && dist <= 20 * cfg.PRESS_INTENSITY + accelBonus * 0.5  → press
+```
+
+Rank 2+ maintain defensive structure via `computeDefensivePosition`.
+
+### Commit Ticks
+
+`press: 8` ticks — prevents the presser abandoning pursuit each re-evaluation.
 
 ---
 
-The **next logical design step** should be **Attacking Positioning**, which will determine:
+## DefenseConfig — Defaults and Tactic Mappings
 
-* support runs
-* attacking width
-* player spacing
-* passing triangles
-* chance creation
+### Defaults
 
-Attacking positioning will interact strongly with the **carry and passing systems** already defined.
+| Key | Default | Meaning |
+|---|---|---|
+| `DEFENSIVE_LINE_HEIGHT` | 0.50 | 0 = deep, 1 = high line |
+| `PRESSING_LINE_HEIGHT` | 0.55 | Configured but not yet used in movement |
+| `HORIZONTAL_COMPACTNESS` | 0.60 | Y squeeze toward center |
+| `PRESS_INTENSITY` | 0.50 | Secondary press range multiplier |
+| `PRESS_ACCEL_RANGE_BONUS` | 5 yds | Max extra press reach from acceleration |
+| `PRESS_ACCEL_SPEED_BOOST` | 1.0 yds/s | Speed added when actively pressing |
+| `TACKLE_AGGRESSION` | 0.40 | Configured but not yet used in decisions |
+| `BLOCK_SHIFT_WEIGHT` | 0.80 | Lateral block-follows-ball strength |
+| `LANE_BLOCK_WEIGHT` | 0.40 | X nudge toward ball-goal corridor |
+| `MARK_PULL_MAX` | 0.90 | |
+| `MARK_PULL_MIN` | 0.30 | |
+| `MARK_LANE_T_CLOSE` | 0.75 | |
+| `MARK_LANE_T_FAR` | 0.30 | |
+| `THREAT_HORIZON` | 100 yds | |
+
+### Tactic → Config Mappings
+
+**`pressing_style`:**
+
+| Style | PRESSING_LINE_HEIGHT | PRESS_INTENSITY | TACKLE_AGGRESSION |
+|---|---|---|---|
+| `low_block` | 0.28 | 0.20 | 0.25 |
+| `mid_block` | 0.55 | 0.50 | 0.40 |
+| `high_press` | 0.80 | 0.85 | 0.65 |
+
+**`defensive_line`:**
+
+| Line | DEFENSIVE_LINE_HEIGHT |
+|---|---|
+| `deep` | 0.40 |
+| `normal` | 0.60 |
+| `high` | 0.75 |
+
+**`width`:**
+
+| Width | HORIZONTAL_COMPACTNESS | BLOCK_SHIFT_WEIGHT |
+|---|---|---|
+| `narrow` | 0.80 | 0.70 |
+| `normal` | 0.60 | 0.80 |
+| `wide` | 0.30 | 0.90 |
+
+---
+
+## What Is Not Yet Score-Based
+
+The system is **positional/heuristic only** — no decision scores exist for defensive behavior:
+
+- Pressing is triggered purely by rank + range check, not urgency score
+- Mark assignment is greedy distance + slot affinity, not quality score
+- `TACKLE_AGGRESSION` is configured but unused in decision logic
+- `PRESSING_LINE_HEIGHT` is configured but unused in movement
+
+The next iteration should introduce a score-based defensive decision system similar to off-ball attacking (`selectOffBallIntent` / `scoreOffBallTarget`), covering: press urgency, mark priority, and lane-cut aggressiveness.

@@ -7,15 +7,19 @@ export const TEAM_COLORS: Record<string, string> = {
 };
 
 const DECISION_BADGE: Record<PlayerDecision["type"], { label: string; className: string }> = {
-  carry:        { label: "CARRY",   className: "text-emerald-400 border-emerald-400" },
-  shoot:        { label: "SHOOT",   className: "text-red-400 border-red-400" },
-  pass:         { label: "PASS",    className: "text-blue-400 border-blue-400" },
-  dribble:      { label: "DRIBBLE", className: "text-fuchsia-400 border-fuchsia-400" },
-  tackle:       { label: "TACKLE",  className: "text-orange-400 border-orange-400" },
-  press:        { label: "PRESS",   className: "text-yellow-400 border-yellow-400" },
-  support_run:  { label: "RUN",     className: "text-purple-400 border-purple-400" },
-  create_space: { label: "SPACE",   className: "text-pink-400 border-pink-400" },
-  idle:         { label: "IDLE",    className: "text-muted-foreground/20 border-muted-foreground/20" },
+  carry:                { label: "CARRY",   className: "text-emerald-400 border-emerald-400" },
+  shoot:                { label: "SHOOT",   className: "text-red-400 border-red-400" },
+  pass:                 { label: "PASS",    className: "text-blue-400 border-blue-400" },
+  dribble:              { label: "DRIBBLE", className: "text-fuchsia-400 border-fuchsia-400" },
+  tackle:               { label: "TACKLE",  className: "text-orange-400 border-orange-400" },
+  press:                { label: "PRESS",   className: "text-yellow-400 border-yellow-400" },
+  support_run:          { label: "RUN",     className: "text-purple-400 border-purple-400" },
+  create_space:         { label: "SPACE",   className: "text-pink-400 border-pink-400" },
+  hold_shape:           { label: "SHAPE",   className: "text-blue-400 border-blue-400" },
+  track_mark:           { label: "MARK",    className: "text-cyan-400 border-cyan-400" },
+  cover_pass_lane:      { label: "COVER",   className: "text-violet-400 border-violet-400" },
+  step_into_carry_lane: { label: "STEP",    className: "text-red-400 border-red-400" },
+  idle:                 { label: "IDLE",    className: "text-muted-foreground/20 border-muted-foreground/20" },
 };
 
 function ratingColor(r: number): string {
@@ -33,6 +37,8 @@ function PlayerRow({
   decision,
   rating,
   side,
+  isSelected,
+  onSelect,
 }: {
   player:     GamePlayer;
   isHolder:   boolean;
@@ -41,6 +47,8 @@ function PlayerRow({
   decision?:  PlayerDecision;
   rating?:    number;
   side:       "left" | "right";
+  isSelected?: boolean;
+  onSelect?:  (id: number) => void;
 }) {
   const color = TEAM_COLORS[player.team];
   const highlighted = isHolder || isPassFrom || isPassTo;
@@ -48,10 +56,13 @@ function PlayerRow({
 
   return (
     <div
-      className={`flex items-center gap-2 px-3 py-2 border-b border-border/30 hover:bg-secondary/30 transition-colors ${
-        isLeft ? "" : "flex-row-reverse"
-      } ${highlighted ? "bg-secondary/40" : ""}`}
-      style={{ borderLeft: isHolder && isLeft ? `2px solid ${color}` : undefined, borderRight: isHolder && !isLeft ? `2px solid ${color}` : undefined }}
+      onClick={() => onSelect?.(player.id)}
+      className={`flex items-center gap-2 px-3 py-2 border-b border-border/30 transition-colors ${
+        onSelect ? "cursor-pointer" : ""
+      } ${isLeft ? "" : "flex-row-reverse"} ${
+        isSelected ? "bg-primary/10 border-l-2 border-primary" : highlighted ? "bg-secondary/40" : "hover:bg-secondary/30"
+      }`}
+      style={{ borderLeft: isSelected ? undefined : (isHolder && isLeft ? `2px solid ${color}` : undefined), borderRight: isHolder && !isLeft ? `2px solid ${color}` : undefined }}
     >
       <div className={`w-2 h-2 rounded-full shrink-0`} style={{ background: color }} />
       <span className="w-8 text-xs font-bold text-muted-foreground uppercase">{player.role}</span>
@@ -65,9 +76,9 @@ function PlayerRow({
         </span>
       )}
 
-      {decision ? (
-        <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase border ${DECISION_BADGE[decision.type].className}`}>
-          {DECISION_BADGE[decision.type].label}
+      {decision && DECISION_BADGE[decision.type] ? (
+        <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase border ${DECISION_BADGE[decision.type]!.className}`}>
+          {DECISION_BADGE[decision.type]!.label}
         </span>
       ) : (
         <span className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase bg-secondary/50 text-muted-foreground border border-border/50">
@@ -87,15 +98,19 @@ export function TeamPanel({
   passToId,
   decisions,
   ratings,
+  selectedPlayerId,
+  onSelectPlayer,
 }: {
-  team:         "A" | "B";
-  players:      GamePlayer[];
-  score:        number;
-  ballHolderId: number;
-  passFromId?:  number;
-  passToId?:    number;
-  decisions?:   Record<number, PlayerDecision>;
-  ratings?:     Record<number, number>;
+  team:             "A" | "B";
+  players:          GamePlayer[];
+  score:            number;
+  ballHolderId:     number;
+  passFromId?:      number;
+  passToId?:        number;
+  decisions?:       Record<number, PlayerDecision>;
+  ratings?:         Record<number, number>;
+  selectedPlayerId?: number | null;
+  onSelectPlayer?:  (id: number) => void;
 }) {
   const color = TEAM_COLORS[team];
   const side = team === "A" ? "left" : "right";
@@ -124,6 +139,8 @@ export function TeamPanel({
             decision={decisions?.[p.id]}
             rating={ratings?.[p.id]}
             side={side}
+            isSelected={selectedPlayerId === p.id}
+            onSelect={onSelectPlayer}
           />
         ))}
       </div>

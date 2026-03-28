@@ -17,7 +17,7 @@ A tackle attempt is only possible when:
 * the defending player is within **tackle range** of the ball holder
 * no global **tackle cooldown** is active
 
-Tackle range is **fixed at 1 yard for all players**. Players are roughly the same physical size — tackle range does not vary by attribute.
+Tackle range is **fixed at 2 yards for all players**. Players are roughly the same physical size — tackle range does not vary by attribute.
 
 ---
 
@@ -82,8 +82,8 @@ When a tackle succeeds:
 
 Recovery durations:
 
-* Tackler (winner): `0.6 seconds` at `35% speed` — regaining composure after the challenge
-* Holder (loser): `1.2 seconds` at `35% speed` — stumbling after being dispossessed
+* Tackler (winner): `0.3 seconds` at `35% speed` — regaining composure after the challenge
+* Holder (loser): `1.5 seconds` at `35% speed` — stumbling after being dispossessed
 
 ---
 
@@ -97,7 +97,7 @@ When a tackle fails:
 
 Recovery:
 
-* Tackler (failed): `0.5 seconds` at `35% speed`
+* Tackler (failed): `1.0 seconds` at `35% speed`
 
 A failed tackle still costs the defending team time and space.
 
@@ -119,7 +119,7 @@ In practice this rarely occurs given the goalkeeper's positioning, but the rule 
 
 **Interception:** Interceptions use the same cooldown as tackles. Both are physical challenge mechanics. An interception attempt during a pass in flight delays the next tackle window.
 
-**Carry:** A player carrying the ball is subject to tackle attempts like any holder. The carrier's dribbling and speed do not currently protect against tackles — this is a future enhancement.
+**Carry / Dribble:** The carrier's `dribbling` stat reduces the effective tackle chance: `chance = (base + angleMod) * (1 - dribbling * 0.4)`. A fully skilled dribbler reduces tackle success by 40%.
 
 ---
 
@@ -139,7 +139,7 @@ A better tackler wins more often, but never guaranteed. Positional angle also ma
 
 ### Fixed tackle range
 
-All players have the same tackle range (1 yard). This reflects physical reality — everyone has roughly the same reach. Only the probability of success scales with the tackling attribute.
+All players have the same tackle range (2 yards). This reflects physical reality — everyone has roughly the same reach. Only the probability of success scales with the tackling attribute.
 
 ### Recovery phase enforces consequence
 
@@ -152,13 +152,13 @@ Both participants are briefly slowed after a tackle. This makes tackles feel phy
 ## Constants (`ActionOutcomes.ts`)
 
 ```ts
-export const TACKLE_RANGE    = 1.0;  // yards — fixed for all players
+export const TACKLE_RANGE    = 2.0;  // yards — fixed for all players
 export const TACKLE_COOLDOWN = 1.2;  // seconds — global cooldown shared with interception
 
-export const TACKLE_RECOVERY_WINNER_DURATION = 0.6;   // seconds
-export const TACKLE_RECOVERY_LOSER_DURATION  = 1.2;   // seconds
-export const TACKLE_RECOVERY_FAILED_DURATION = 0.5;   // seconds
-export const TACKLE_RECOVERY_SPEED_FACTOR    = 0.35;  // movement multiplier during recovery
+export const DUEL_TACKLE_WIN_RECOVERY    = 0.3;   // seconds — tackler regains composure
+export const DUEL_TACKLE_LOSS_RECOVERY   = 1.5;   // seconds — dispossessed player stumbles
+export const DUEL_TACKLE_FAILED_RECOVERY = 1.0;   // seconds — missed lunge, off balance
+export const DUEL_RECOVERY_SPEED_FACTOR  = 0.35;  // movement multiplier during recovery
 ```
 
 ## Stat (`TeamLineup.ts`)
@@ -193,10 +193,11 @@ if (dist <= TACKLE_RANGE) {
 
 ```ts
 export function resolveTackle(tackler: GamePlayer, holder: GamePlayer): TackleResult {
-  const base     = tackler.stats.withoutBall.tackleChance;
-  const angleMod = tackleAngleModifier(tackler, holder);  // from PositionalAwareness
-  const chance   = Math.max(0, Math.min(1, base + angleMod));
-  const success  = Math.random() < chance;
+  const base             = tackler.stats.withoutBall.tackleChance;
+  const angleMod         = tackleAngleModifier(tackler, holder);  // from PositionalAwareness
+  const dribbleReduction = 1 - holder.stats.withBall.dribbling * 0.4;
+  const chance           = Math.max(0, Math.min(1, (base + angleMod) * dribbleReduction));
+  const success          = Math.random() < chance;
   return { success, chance };
 }
 ```
@@ -205,5 +206,4 @@ export function resolveTackle(tackler: GamePlayer, holder: GamePlayer): TackleRe
 
 | Gap | Description | Priority |
 |---|---|---|
-| Carrier resistance | Carrier's dribbling/speed/acceleration do not reduce tackle success chance | Medium |
 | Foul system | No foul risk on tackle attempts (tackles from behind should risk a foul) | Future |

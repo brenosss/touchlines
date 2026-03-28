@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import { Gauge, Shield, ArrowLeftRight, TrendingUp, Save, Users, UserPlus, Star, Zap } from "lucide-react";
+import { Gauge, Shield, ArrowLeftRight, TrendingUp, Save, Users, UserPlus, Star, Zap, AlertTriangle } from "lucide-react";
 import { TopNavigation } from "@/GameInterface/Components/TopNavigation";
 import { StatusBar } from "@/GameInterface/Components/StatusBar";
 import { updateSaveFormation, updateSaveTactics, saveFormationAndTactics } from "@/GameInterface/gameSession";
@@ -19,6 +19,7 @@ import type { Squad, RosterPlayer } from "@/types/playerTypes";
 import { computeWeightedScore } from "@/GameInterface/playerHelpers";
 import { getMainRole, MAIN_ROLE_ABBR } from "@/GameInterface/positionHelpers";
 import { ratingTextClass10 } from "@/GameInterface/scoreColors";
+import { autoFillLineup, isOutOfPosition } from "@/GameInterface/lineupHelpers";
 
 interface FormationOption {
   id: string;
@@ -66,6 +67,7 @@ export function FormationScreen() {
   const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved">("idle");
   const [selectedSlotIdx, setSelectedSlotIdx] = useState<number | null>(null);
   const [benchTab, setBenchTab] = useState<"starting" | "bench">("starting");
+  const [lineupReady, setLineupReady] = useState(false);
 
   const formationId = session?.formation ?? DEFAULT_FORMATION;
 
@@ -90,9 +92,16 @@ export function FormationScreen() {
           build_up: t.build_up,
           offside_trap: t.offside_trap,
         });
+        setLineupReady(true);
       })
-      .catch(() => {});
+      .catch(() => { setLineupReady(true); });
   }, [session?.saveId, mergeSession]);
+
+  // Auto-fill lineup when no saved lineup exists and both slots and squad are available.
+  useEffect(() => {
+    if (!lineupReady || !squad || slots.length === 0 || lineup.length > 0) return;
+    setLineup(autoFillLineup(slots, squad.players));
+  }, [lineupReady, slots, squad, lineup.length]);
 
   useEffect(() => {
     fetch("/api/formations")
@@ -131,6 +140,12 @@ export function FormationScreen() {
     } finally {
       setTacticsUpdating(false);
     }
+  }
+
+  function handleAutoFill() {
+    if (!squad || slots.length === 0) return;
+    setLineup(autoFillLineup(slots, squad.players));
+    setSelectedSlotIdx(null);
   }
 
   async function handleSave() {
@@ -262,15 +277,26 @@ export function FormationScreen() {
                 Formation defines where players operate; tactics define how they behave. Click Save to write to your game file.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={handleSave}
-              disabled={saveStatus === "saving" || !session}
-              className="flex items-center gap-2 py-3 px-6 rounded-xl bg-primary text-primary-foreground font-bold text-sm uppercase tracking-wider glow-primary-sm cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed hover:scale-[1.02] active:scale-[0.98] transition-transform border-0"
-            >
-              <Save className="w-4 h-4" />
-              {saveStatus === "saving" ? "Saving…" : saveStatus === "saved" ? "Saved!" : "Save"}
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleAutoFill}
+                disabled={!squad || slots.length === 0}
+                className="flex items-center gap-2 py-3 px-4 rounded-xl bg-secondary text-foreground font-bold text-sm uppercase tracking-wider cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed hover:scale-[1.02] active:scale-[0.98] transition-transform border border-border/50 hover:border-primary/40 hover:bg-primary/10"
+              >
+                <Users className="w-4 h-4" />
+                Auto Position
+              </button>
+              <button
+                type="button"
+                onClick={handleSave}
+                disabled={saveStatus === "saving" || !session}
+                className="flex items-center gap-2 py-3 px-6 rounded-xl bg-primary text-primary-foreground font-bold text-sm uppercase tracking-wider glow-primary-sm cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed hover:scale-[1.02] active:scale-[0.98] transition-transform border-0"
+              >
+                <Save className="w-4 h-4" />
+                {saveStatus === "saving" ? "Saving…" : saveStatus === "saved" ? "Saved!" : "Save"}
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
@@ -346,6 +372,7 @@ export function FormationScreen() {
                 players={starting}
                 selectedSlotIdx={selectedSlotIdx}
                 onSlotClick={handleSlotClick}
+                getOutOfPosition={(player, slotRole) => isOutOfPosition(player, slotRole)}
               />
             </div>
 
@@ -396,6 +423,7 @@ export function FormationScreen() {
                         slotLabel={slots[idx]?.role}
                         showSlot
                         selected={selectedSlotIdx === idx}
+                        outOfPosition={slots[idx] ? isOutOfPosition(player, slots[idx]!.role) : false}
                         onClick={() => handleSlotClick(idx)}
                       />
                     ))
@@ -459,6 +487,7 @@ function SquadPlayerRow({
   showSlot,
   selected,
   highlight,
+  outOfPosition,
   onClick,
 }: {
   player: RosterPlayer;
@@ -466,6 +495,7 @@ function SquadPlayerRow({
   showSlot?: boolean;
   selected?: boolean;
   highlight?: boolean;
+  outOfPosition?: boolean;
   onClick?: () => void;
 }) {
   const pos = slotLabel ?? player.positions[0] ?? "CM";
@@ -479,25 +509,35 @@ function SquadPlayerRow({
       className={`flex items-center gap-2 ${onClick ? "cursor-pointer" : ""}`}
       onClick={onClick}
     >
-      {showSlot && slotLabel && (
-        <div className={`flex items-center justify-center shrink-0 ${
-          selected ? "bg-primary" : textColor
-        }`}>
+      {(showSlot && slotLabel) ? (
+        <div className="flex items-center justify-center shrink-0">
+          <span className={`text-[9px] font-black uppercase tracking-wider ${textColor}`}>
+            {MAIN_ROLE_ABBR[mainRole]}
+          </span>
+        </div>
+      ) : (
+        <div className="shrink-0">
           <span className={`text-[9px] font-black uppercase tracking-wider ${textColor}`}>
             {MAIN_ROLE_ABBR[mainRole]}
           </span>
         </div>
       )}
-      {!showSlot && (
-        <div className={`shrink-0`}>
-          <span className={`text-[9px] font-black uppercase tracking-wider ${textColor}`}>
-            {MAIN_ROLE_ABBR[mainRole]}
-          </span>
-        </div>
-      )}
-      <div className={`flex-1 flex items-center gap-3 p-2 rounded-lg border transition-colors ${highlight ? "bg-primary/10 border-primary/40 hover:bg-primary/20" : selected ? "bg-primary/20 border-primary/50" : "bg-secondary/30 border-border/30"}`}>
+      <div className={`flex-1 flex items-center gap-3 p-2 rounded-lg border transition-colors ${
+        highlight
+          ? "bg-primary/10 border-primary/40 hover:bg-primary/20"
+          : selected
+          ? "bg-primary/20 border-primary/50"
+          : outOfPosition
+          ? "bg-amber-500/10 border-amber-500/40"
+          : "bg-secondary/30 border-border/30"
+      }`}>
         <div className="flex-1 min-w-0">
-          <p className="font-semibold text-sm text-foreground truncate m-0">{player.name}</p>
+          <div className="flex items-center gap-1.5">
+            <p className="font-semibold text-sm text-foreground truncate m-0">{player.name}</p>
+            {outOfPosition && (
+              <AlertTriangle className="w-3 h-3 text-amber-400 shrink-0" title="Out of position" />
+            )}
+          </div>
           <div className="flex items-center gap-3 text-[10px] mt-0.5">
             <div className="flex items-center gap-1">
               <Star className="w-3 h-3 text-muted-foreground" />
@@ -625,12 +665,14 @@ function FormationPitch({
   players,
   selectedSlotIdx,
   onSlotClick,
+  getOutOfPosition,
 }: {
   slots: FormationSlot[];
   formationId: string;
   players: RosterPlayer[];
   selectedSlotIdx: number | null;
   onSlotClick: (slotIdx: number) => void;
+  getOutOfPosition?: (player: RosterPlayer, slotRole: string) => boolean;
 }) {
 
   return (
@@ -663,6 +705,7 @@ function FormationPitch({
           const topPct = 100 - slot.y;
           const player = players[i];
           const isSelected = selectedSlotIdx === i;
+          const oop = player && getOutOfPosition ? getOutOfPosition(player, slot.role) : false;
           const avg = player ? computeWeightedScore(player.stats, slot.role ?? player.positions[0] ?? "CM") : 0;
           const energy = player?.seasonLog?.fitness ?? 100;
           const tipAlign =
@@ -701,24 +744,40 @@ function FormationPitch({
                 </span>
               </button>
 
+              {oop && !isSelected && (
+                <div className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-amber-400 flex items-center justify-center pointer-events-none">
+                  <AlertTriangle className="w-2.5 h-2.5 text-amber-900" />
+                </div>
+              )}
+
               {player && (
                 <>
                   <div className={`absolute -bottom-5 left-1/2 -translate-x-1/2 whitespace-nowrap text-[10px] font-semibold px-2 py-0.5 rounded ${
-                    isSelected ? "bg-primary text-primary-foreground" : "bg-background/80 text-foreground"
+                    isSelected
+                      ? "bg-primary text-primary-foreground"
+                      : oop
+                      ? "bg-amber-500/20 text-amber-300"
+                      : "bg-background/80 text-foreground"
                   }`}>
                     {player.name.split(" ").pop()}
                   </div>
 
                   <div className="opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none">
                     <div
-                      className={`absolute z-[100] bottom-full mb-2 w-48 p-3 rounded-xl bg-card border border-border shadow-xl ${tipPanelPos}`}
+                      className={`absolute z-[100] bottom-full mb-2 w-48 p-3 rounded-xl bg-card border shadow-xl ${oop ? "border-amber-500/40" : "border-border"} ${tipPanelPos}`}
                     >
                       <div className="flex items-center justify-between mb-2">
                         <span className="font-bold text-foreground text-xs">{player.name}</span>
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-primary/20 text-primary font-semibold">
+                        <span className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${oop ? "bg-amber-500/20 text-amber-400" : "bg-primary/20 text-primary"}`}>
                           {player.positions[0]}
                         </span>
                       </div>
+                      {oop && (
+                        <div className="flex items-center gap-1 mb-2 text-[10px] text-amber-400">
+                          <AlertTriangle className="w-3 h-3" />
+                          <span>Out of position — natural: {player.positions.join(", ")}</span>
+                        </div>
+                      )}
                       <div className="space-y-2">
                         <div className="flex items-center justify-between">
                           <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -741,7 +800,7 @@ function FormationPitch({
                         </div>
                       </div>
                       <div
-                        className={`absolute -bottom-2 w-4 h-4 bg-card border-r border-b border-border rotate-45 ${tipArrowPos}`}
+                        className={`absolute -bottom-2 w-4 h-4 bg-card border-r border-b rotate-45 ${oop ? "border-amber-500/40" : "border-border"} ${tipArrowPos}`}
                       />
                     </div>
                   </div>

@@ -58,6 +58,20 @@ const TEAM_CONFIGS: Record<TeamId, DefenseConfigValues> = {
   B: { ...DEFAULTS },
 };
 
+/** Stores the raw tactic key strings for each team so intent selection can look them up. */
+const TEAM_TACTIC_KEYS: Record<TeamId, {
+  pressingStyle: TacticsConfig['pressing_style'];
+  defensiveLine: TacticsConfig['defensive_line'];
+}> = {
+  A: { pressingStyle: 'mid_block', defensiveLine: 'normal' },
+  B: { pressingStyle: 'mid_block', defensiveLine: 'normal' },
+};
+
+/** Returns the raw tactic key strings for intent multiplier lookup. */
+export function getDefenseTacticKeys(team: TeamId) {
+  return TEAM_TACTIC_KEYS[team];
+}
+
 /** Returns the defensive config for the given team. */
 export function getDefenseConfig(team: TeamId): DefenseConfigValues {
   return TEAM_CONFIGS[team];
@@ -91,6 +105,8 @@ function mapTacticsToDefense(t: TacticsConfig): Partial<DefenseConfigValues> {
 /** Apply defense-side tactics (pressing_style, defensive_line, width) to the given team. */
 export function applyTeamTacticsConfig(team: TeamId, tactics: TacticsConfig): void {
   Object.assign(TEAM_CONFIGS[team], mapTacticsToDefense(tactics));
+  TEAM_TACTIC_KEYS[team].pressingStyle = tactics.pressing_style;
+  TEAM_TACTIC_KEYS[team].defensiveLine = tactics.defensive_line;
 }
 
 // ── Legacy preset API ─────────────────────────────────────────────────────────

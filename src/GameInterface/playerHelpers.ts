@@ -48,7 +48,7 @@ export function resolveSquadIdFromLeagues(
 }
 
 export function computeWeightedScore(
-  stats: Record<string, number>,
+  stats: PlayerStatsRecord,
   position: string,
 ): number {
   const weights =

@@ -41,15 +41,19 @@ const SPEEDS = [
 ];
 
 const DECISION_BADGE: Record<PlayerDecision["type"], { label: string; cls: string }> = {
-  carry:  { label: "CARRY",  cls: "text-emerald-400 border-emerald-400/50" },
-  shoot:  { label: "SHOOT",  cls: "text-red-400 border-red-400/50"         },
-  pass:   { label: "PASS",   cls: "text-blue-400 border-blue-400/50"       },
-  tackle:  { label: "TACKLE",   cls: "text-orange-400 border-orange-400/50"  },
-  dribble: { label: "DRIBBLE",  cls: "text-fuchsia-400 border-fuchsia-400/50" },
-  press:        { label: "PRESS",  cls: "text-yellow-400 border-yellow-400/50"   },
-  support_run:  { label: "RUN",   cls: "text-cyan-400 border-cyan-400/50"       },
-  create_space: { label: "SPACE", cls: "text-purple-400 border-purple-400/50"   },
-  idle:         { label: "IDLE",  cls: "text-muted-foreground/30 border-muted-foreground/20" },
+  carry:                { label: "CARRY",   cls: "text-emerald-400 border-emerald-400/50" },
+  shoot:                { label: "SHOOT",   cls: "text-red-400 border-red-400/50" },
+  pass:                 { label: "PASS",    cls: "text-blue-400 border-blue-400/50" },
+  dribble:              { label: "DRIBBLE", cls: "text-fuchsia-400 border-fuchsia-400/50" },
+  tackle:               { label: "TACKLE",  cls: "text-orange-400 border-orange-400/50" },
+  press:                { label: "PRESS",   cls: "text-yellow-400 border-yellow-400/50" },
+  support_run:          { label: "RUN",     cls: "text-cyan-400 border-cyan-400/50" },
+  create_space:         { label: "SPACE",   cls: "text-purple-400 border-purple-400/50" },
+  hold_shape:           { label: "SHAPE",   cls: "text-blue-400 border-blue-400/50" },
+  track_mark:           { label: "MARK",    cls: "text-cyan-400 border-cyan-400/50" },
+  cover_pass_lane:      { label: "COVER",   cls: "text-violet-400 border-violet-400/50" },
+  step_into_carry_lane: { label: "STEP",    cls: "text-red-400 border-red-400/50" },
+  idle:                 { label: "IDLE",    cls: "text-muted-foreground/30 border-muted-foreground/20" },
 };
 
 type RolesJson = Record<string, {
@@ -722,6 +726,7 @@ export function TestScreen() {
                 const dec = liveStateRef.current.decisions[livePlayer.id];
                 if (!dec) return <div className="text-muted-foreground">—</div>;
                 const badge = DECISION_BADGE[dec.type];
+                if (!badge) return <div className="text-muted-foreground">{dec.type}</div>;
                 return (
                   <div className="space-y-2">
                     <div className={`inline-block px-2 py-0.5 rounded border font-bold text-sm ${badge.cls}`}>

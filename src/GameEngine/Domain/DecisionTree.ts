@@ -19,8 +19,8 @@
 import type { GamePlayer } from '@/GameEngine/types';
 import { roleEngine } from '@/GameEngine/Domain/roleEngineData';
 import { CARRY_CONFIG } from '@/GameEngine/Configs/CarryConfig';
-import { getDefenseConfig } from '@/GameEngine/Configs/DefenseConfig';
 import { getTeamCarryConfig } from '@/GameEngine/Configs/AttackConfig';
+import { evaluateDefensiveDecision } from '@/GameEngine/Domain/DefensivePositioning';
 import { evaluateCarryLane, rot } from '@/GameEngine/Domain/CarryLaneEval';
 import { evaluateOffBall } from '@/GameEngine/Domain/OffBallMovement';
 import {
@@ -44,7 +44,11 @@ export type PlayerDecision =
   | { type: 'press';  targetId: number }                // withoutBall → sprinting toward the ball holder
   | { type: 'support_run';  dx: number; dy: number }   // offBall   → move into receiving position
   | { type: 'create_space'; dx: number; dy: number }   // offBall   → move away from pressure
-  | { type: 'idle' }                                    // withoutBall → out of range, no action
+  | { type: 'hold_shape' }                              // defending → maintain formation shape
+  | { type: 'track_mark'; markTargetId: number }        // defending → track assigned mark
+  | { type: 'cover_pass_lane' }                         // defending → cover passing lane to mark
+  | { type: 'step_into_carry_lane' }                    // defending → block carry path to goal
+  | { type: 'idle' }                                    // fallback  → no action
 
 // ── Decision short-term memory ────────────────────────────────────────────────
 
@@ -65,15 +69,19 @@ export const EMPTY_DECISION_MEMORY: DecisionMemory = { path: null, decision: nul
  * 0 = re-decide every tick. Higher values prevent flickering between decisions.
  */
 export const COMMIT_TICKS: Record<PlayerDecision['type'], number> = {
-  shoot:        0,
-  carry:        5,
-  pass:         0,
-  dribble:      4,
-  tackle:       0,
-  press:        8,  // prevents presser from abandoning pursuit each tick
-  support_run:  5,
-  create_space: 5,
-  idle:         0,
+  shoot:                0,
+  carry:                5,
+  pass:                 0,
+  dribble:              4,
+  tackle:               0,
+  press:                8,
+  support_run:          5,
+  create_space:         5,
+  hold_shape:           3,
+  track_mark:           4,
+  cover_pass_lane:      4,
+  step_into_carry_lane: 3,
+  idle:                 0,
 };
 
 // ── Carry lane scoring (from CarryLaneEval) ───────────────────────────────────
@@ -339,49 +347,16 @@ export function decide(
   const dy   = ballHolder.y - player.y;
   const dist = Math.sqrt(dx * dx + dy * dy);
 
-  const wb = player.stats.withoutBall;
-
   // Tackle is always available regardless of press rank
   if (dist <= TACKLE_RANGE) {
     return { type: 'tackle', targetId: ballHolder.id };
   }
 
-  // ── Coordinated press assignment ─────────────────────────────────────────
-  // Rank all teammates (same defending team) by distance to the ball holder.
-  //   Rank 0 = primary presser  — the single closest defender
-  //   Rank 1 = secondary presser — may join if within PRESS_INTENSITY-gated range
-  //   Rank 2+ = maintain defensive structure (handled by Positioning.ts)
-  //
   // GK never presses — always holds position.
   if (player.role === 'GK') {
     return { type: 'idle' };
   }
 
-  const defenders = allPlayers.filter(p => p.team === player.team);
-  const ranked = defenders
-    .map(p => {
-      const ddx = ballHolder.x - p.x;
-      const ddy = ballHolder.y - p.y;
-      return { id: p.id, dist: Math.sqrt(ddx * ddx + ddy * ddy) };
-    })
-    .sort((a, b) => a.dist - b.dist);
-
-  const rank = ranked.findIndex(o => o.id === player.id);
-
-  const cfg = getDefenseConfig(player.team);
-  const accelBonus = wb.acceleration * cfg.PRESS_ACCEL_RANGE_BONUS;
-
-  // Primary: closest defender uses their full pressRange + acceleration bonus
-  if (rank === 0 && dist <= wb.pressRange + accelBonus) {
-    return { type: 'press', targetId: ballHolder.id };
-  }
-
-  // Secondary: second-closest may join within a range gated by PRESS_INTENSITY.
-  // PRESS_INTENSITY 0 = no secondary pressing; 1 = secondary presses up to 20 yds
-  const secondaryRange = 20 * cfg.PRESS_INTENSITY;
-  if (rank === 1 && dist <= secondaryRange + accelBonus * 0.5) {
-    return { type: 'press', targetId: ballHolder.id };
-  }
-
-  return { type: 'idle' };
+  // ── Defending decision (score-based, mirrors evaluateOffBall pattern) ────
+  return evaluateDefensiveDecision(player, ballHolder, allPlayers);
 }
