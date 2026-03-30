@@ -4,7 +4,13 @@ import type { DebugOverlays } from "@/GraficsEngine/PixiPitch";
 import { DebugPanel } from "@/GameInterface/DebugPanel";
 import { Icon } from "@/GameInterface/Icons";
 import { setDebugMode, clearDebugLog } from "@/GameEngine/Suport/DebugLog";
+import {
+  clearBroadcastLine,
+  getBroadcastLine,
+  onBroadcastLine,
+} from "@/GameInterface/Broadcast/BroadcastLog";
 import "@/GameEngine/Suport/DebugSubscriber";
+import "@/GameInterface/Broadcast/BroadcastSubscriber";
 import { TEST_SCENARIOS } from "@/GameEngine/Suport/TestCases";
 import type { TestScenario } from "@/GameEngine/Suport/TestCases";
 import { createMatchState } from "@/GameEngine/Domain/gameState";
@@ -18,11 +24,17 @@ import {
 import type { TacticsConfig } from "@/types/tacticsTypes";
 import type { GameState, GamePlayer, Formation } from "@/GameEngine/types";
 import type { PlayerDecision } from "@/GameEngine/Domain/DecisionTree";
-import type { RosterPlayer } from "@/types/playerTypes";
+import type { PlayerStatsRecord, RosterPlayer } from "@/types/playerTypes";
 import playersJson from "@/Data/players.json";
 import rolesJson from "@/Data/roles.json";
+import formation433Fallback from "@/Data/formations/4-3-3.json";
 
 // ── Constants ────────────────────────────────────────────────────────────────
+
+/** If `/api/formations` is unreachable (wrong dev server, no Bun, etc.), still populate dropdowns. */
+const FORMATION_IDS_FALLBACK = [
+  "3-4-3", "3-5-2", "4-1-4-1", "4-2-2-2", "4-2-3-1", "4-3-1-2", "4-3-3", "4-4-2", "4-5-1", "5-3-2",
+] as const;
 
 const ALL_PLAYERS = playersJson as RosterPlayer[];
 const TEAM_RED    = ALL_PLAYERS.filter(p => p.squadId === 'team_red');
@@ -70,10 +82,10 @@ const MINI_SCENARIOS = TEST_SCENARIOS.filter(s => s.id !== '11v11-classic');
 function applyAttrOverride(players: GamePlayer[], a: number, b: number): GamePlayer[] {
   return players.map(p => {
     const v = p.team === 'A' ? a : b;
-    const raw = {
-      passing: v, vision: v, finishing: v, shotPower: v,
+    const raw: PlayerStatsRecord = {
+      passing: v, vision: v, finishing: v, dribbling: v,
       pressing: v, tackling: v, speed: v, acceleration: v,
-      firstTouch: v, dribbling: v,
+      stamina: v, heading: v, strength: v, positioning: v, reflex: v, jump: v,
     };
     return { ...p, stats: teamLineup(raw, p.role) };
   });
@@ -181,6 +193,7 @@ export function TestScreen() {
   const [paused, setPaused]       = useState(false);
   const [speed, setSpeed]         = useState(1);
   const [debug, setDebug]         = useState(true);
+  const [broadcastLine, setBroadcastLine] = useState(() => getBroadcastLine());
   const [debugOverlays, setDebugOverlays] = useState<DebugOverlays>(() => {
     try {
       const s = localStorage.getItem('futsim-debug-overlays');
@@ -216,15 +229,43 @@ export function TestScreen() {
     if (loadedState) setPlayerList(loadedState.players);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => onBroadcastLine(setBroadcastLine), []);
+
   useEffect(() => {
     setDebugMode(true);
-    fetch('/api/formations')
-      .then(r => r.json())
-      .then((list: { id: string }[]) => setFormations(list.map(f => f.id)));
+    fetch("/api/formations")
+      .then(r => {
+        if (!r.ok) throw new Error(String(r.status));
+        return r.json() as Promise<{ id: string }[]>;
+      })
+      .then(list => setFormations(list.map(f => f.id)))
+      .catch(() => {
+        console.warn(
+          "[Test] /api/formations failed — open this app via `bun dev` (same origin as the API). Using bundled formation list.",
+        );
+        setFormations([...FORMATION_IDS_FALLBACK]);
+      });
   }, []);
 
-  useEffect(() => { fetch(`/api/formations/${formIdA}`).then(r => r.json()).then(setFormObjA); }, [formIdA]);
-  useEffect(() => { fetch(`/api/formations/${formIdB}`).then(r => r.json()).then(setFormObjB); }, [formIdB]);
+  useEffect(() => {
+    fetch(`/api/formations/${formIdA}`)
+      .then(r => {
+        if (!r.ok) throw new Error(String(r.status));
+        return r.json() as Promise<Formation>;
+      })
+      .then(setFormObjA)
+      .catch(() => setFormObjA(formation433Fallback as Formation));
+  }, [formIdA]);
+
+  useEffect(() => {
+    fetch(`/api/formations/${formIdB}`)
+      .then(r => {
+        if (!r.ok) throw new Error(String(r.status));
+        return r.json() as Promise<Formation>;
+      })
+      .then(setFormObjB)
+      .catch(() => setFormObjB(formation433Fallback as Formation));
+  }, [formIdB]);
 
   useEffect(() => {
     if (!formObjA || !formObjB) return;
@@ -275,6 +316,7 @@ export function TestScreen() {
     setResetKey(k => k + 1);
     setPaused(false);
     clearDebugLog();
+    clearBroadcastLine();
     setSelectedPlayerId(null);
     setLivePlayer(null);
     if (mode === 'scenario') setScenarioState(scenario.createState());
@@ -318,6 +360,7 @@ export function TestScreen() {
     setResetKey(k => k + 1);
     setPaused(false);
     clearDebugLog();
+    clearBroadcastLine();
     setSelectedPlayerId(null);
     setLivePlayer(null);
   }, []);
@@ -396,7 +439,7 @@ export function TestScreen() {
         {(['11v11', 'scenario'] as Mode[]).map(m => (
           <button
             key={m}
-            onClick={() => { setMode(m); setResetKey(k => k + 1); clearDebugLog(); }}
+            onClick={() => { setMode(m); setResetKey(k => k + 1); clearDebugLog(); clearBroadcastLine(); }}
             className={`px-4 py-1.5 rounded-lg text-xs font-bold tracking-wider uppercase border transition-colors cursor-pointer ${
               mode === m
                 ? 'bg-primary/20 border-primary/40 text-primary'
@@ -562,6 +605,16 @@ export function TestScreen() {
           }`}>
           <Icon name={debug ? 'debug-active' : 'debug'} size={14} />Debug
         </button>
+      </div>
+
+      {/* ── Live broadcast (commentary ticker) ── */}
+      <div className="card-arcade rounded-xl px-4 py-3 border border-primary/20 bg-primary/5">
+        <div className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest mb-1.5">
+          Broadcast
+        </div>
+        <p className="text-sm text-foreground leading-snug min-h-[1.25rem]">
+          {broadcastLine || <span className="text-muted-foreground italic">Waiting for action…</span>}
+        </p>
       </div>
 
       {/* ── Debug overlay toggles ── */}

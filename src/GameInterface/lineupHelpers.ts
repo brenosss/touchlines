@@ -1,6 +1,6 @@
 import type { RosterPlayer } from "@/types/playerTypes";
 import type { FormationSlot } from "@/types/formationSlots";
-import { computeWeightedScore } from "@/GameInterface/playerHelpers";
+import { Player } from "@/Domain/Player";
 
 /**
  * Auto-fills a lineup from available players for a given set of formation slots.
@@ -20,7 +20,7 @@ export function autoFillLineup(slots: FormationSlot[], players: RosterPlayer[]):
     const role = slots[i]!.role;
     const candidates = players
       .filter(p => !used.has(p.id) && p.positions.includes(role))
-      .sort((a, b) => computeWeightedScore(b.stats, role) - computeWeightedScore(a.stats, role));
+      .sort((a, b) => Player.weightedScore(b.stats, role) - Player.weightedScore(a.stats, role));
 
     if (candidates[0]) {
       result[i] = candidates[0].id;
@@ -34,7 +34,7 @@ export function autoFillLineup(slots: FormationSlot[], players: RosterPlayer[]):
     const role = slots[i]!.role;
     const remaining = players
       .filter(p => !used.has(p.id))
-      .sort((a, b) => computeWeightedScore(b.stats, role) - computeWeightedScore(a.stats, role));
+      .sort((a, b) => Player.weightedScore(b.stats, role) - Player.weightedScore(a.stats, role));
 
     if (remaining[0]) {
       result[i] = remaining[0].id;

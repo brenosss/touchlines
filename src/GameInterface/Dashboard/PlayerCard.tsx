@@ -6,23 +6,23 @@ import { getMainRole, MAIN_ROLE_ABBR } from "@/GameInterface/positionHelpers";
 import { StatHoverPopover } from "@/GameInterface/Components/StatHoverPopover";
 import { ratingBarFillClass10, ratingRingStrokeHex10, ratingTextClass10 } from "@/GameInterface/scoreColors";
 
-const STAT_ABBR: Record<keyof PlayerStatsRecord, string> = {
+const STAT_ABBR: Partial<Record<keyof PlayerStatsRecord, string>> = {
   finishing:    "FIN",
-  shotPower:    "PWR",
+  strength:     "PWR",
   dribbling:    "DRB",
   speed:        "SPD",
   acceleration: "ACC",
   passing:      "PAS",
   vision:       "VIS",
-  firstTouch:   "FTC",
+  positioning:  "POS",
   pressing:     "PRS",
   tackling:     "TAC",
 };
 
 const STAT_GROUPS: { label: string; keys: (keyof PlayerStatsRecord)[] }[] = [
-  { label: "Attack",  keys: ["finishing", "shotPower", "dribbling"] },
+  { label: "Attack",  keys: ["finishing", "strength", "dribbling"] },
   { label: "Speed",   keys: ["speed", "acceleration"] },
-  { label: "Passing", keys: ["passing", "vision", "firstTouch"] },
+  { label: "Passing", keys: ["passing", "vision", "positioning"] },
   { label: "Defense", keys: ["pressing", "tackling"] },
 ];
 

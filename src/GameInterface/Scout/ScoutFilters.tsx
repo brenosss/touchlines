@@ -1,5 +1,5 @@
-import { Search, RotateCcw, ChevronDown, Check } from "lucide-react";
-import { Listbox, ListboxButton, ListboxOption, ListboxOptions } from "@headlessui/react";
+import { Search, RotateCcw } from "lucide-react";
+import { SelectListbox, formSelectBoxClass } from "@/GameInterface/Components/SelectListbox";
 
 export interface ScoutFilterState {
   name: string;
@@ -26,50 +26,7 @@ const statusOptions = [
   { value: "5", label: "Top" },
 ];
 
-const inputClass =
-  "w-full bg-input border border-border rounded-lg px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary transition-all";
-
-function FilterListbox({
-  label,
-  value,
-  onChange,
-  options,
-}: {
-  label: string;
-  value: string;
-  onChange: (v: string) => void;
-  options: { value: string; label: string }[];
-}) {
-  const selected = options.find((o) => o.value === value) ?? options[0]!;
-
-  return (
-    <div>
-      <span className="block text-xs text-muted-foreground mb-2 font-semibold uppercase tracking-wider">
-        {label}
-      </span>
-      <Listbox value={value} onChange={onChange}>
-        <div className="relative">
-          <ListboxButton className={`${inputClass} flex items-center justify-between cursor-pointer`}>
-            <span>{selected.label}</span>
-            <ChevronDown className="w-4 h-4 text-muted-foreground" />
-          </ListboxButton>
-          <ListboxOptions className="absolute z-50 mt-1 w-full max-h-60 overflow-auto rounded-lg bg-card border border-border shadow-xl py-1 text-sm focus:outline-none">
-            {options.map((opt) => (
-              <ListboxOption
-                key={opt.value}
-                value={opt.value}
-                className="group flex items-center justify-between px-3 py-2 cursor-pointer transition-colors data-[focus]:bg-primary/10 data-[selected]:text-primary"
-              >
-                <span className="font-medium">{opt.label}</span>
-                <Check className="w-4 h-4 opacity-0 group-data-[selected]:opacity-100 text-primary" />
-              </ListboxOption>
-            ))}
-          </ListboxOptions>
-        </div>
-      </Listbox>
-    </div>
-  );
-}
+const inputClass = formSelectBoxClass;
 
 export function ScoutFilters({
   filters,
@@ -133,7 +90,7 @@ export function ScoutFilters({
         </div>
 
         {/* Position */}
-        <FilterListbox
+        <SelectListbox
           label="Position"
           value={filters.position}
           onChange={(v) => setFilters({ ...filters, position: v })}
@@ -221,7 +178,7 @@ export function ScoutFilters({
         </div>
 
         {/* Phase */}
-        <FilterListbox
+        <SelectListbox
           label="Phase"
           value={filters.phase}
           onChange={(v) => setFilters({ ...filters, phase: v })}
@@ -229,7 +186,7 @@ export function ScoutFilters({
         />
 
         {/* Training */}
-        <FilterListbox
+        <SelectListbox
           label="Training"
           value={filters.training}
           onChange={(v) => setFilters({ ...filters, training: v })}
@@ -237,7 +194,7 @@ export function ScoutFilters({
         />
 
         {/* Moral */}
-        <FilterListbox
+        <SelectListbox
           label="Moral"
           value={filters.moral}
           onChange={(v) => setFilters({ ...filters, moral: v })}

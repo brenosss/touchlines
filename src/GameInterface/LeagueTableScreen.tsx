@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
-import { ArrowLeft, ChevronLeft, ChevronRight, X, Star } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, Trophy, X, Star } from "lucide-react";
 import { Modal } from "@/GameInterface/Components/Modal";
+import { SelectCombobox } from "@/GameInterface/Components/SelectCombobox";
 import type { LeagueData, LeagueTeam, StandingRow } from "@/types/playerTypes";
 import type { Fixture } from "@/types/calendarTypes";
 import type { DayLog, MatchEvent } from "@/types/dayLogTypes";
@@ -157,7 +158,6 @@ function FixturesPanel({
   currentDate: string;
   onClickFixture: (fixture: Fixture) => void;
 }) {
-  const logoUrl = (squadId: string) => teamLogoUrl(squadId, activeLeagueSlug);
   const leagueFixtures = fixtures.filter(f => f.competition === activeLeagueSlug);
   const maxRound = leagueFixtures.reduce((m, f) => Math.max(m, f.round), 0);
 
@@ -529,23 +529,18 @@ export function LeagueTableScreen({ leagueSlug }: { leagueSlug?: string }) {
           )}
         </div>
 
-        {/* League tabs */}
-        <div className="flex gap-1 p-1 card-arcade rounded-xl w-fit">
-          {leagues.map((l) => (
-            <button
-              key={l.slug}
-              type="button"
-              onClick={() => setActiveSlug(l.slug)}
-              className={`px-4 py-2 rounded-lg text-sm font-bold uppercase tracking-wide transition-all cursor-pointer border-0 ${
-                l.slug === activeSlug
-                  ? "bg-primary text-primary-foreground glow-primary-sm"
-                  : "text-muted-foreground hover:text-foreground hover:bg-secondary/50 bg-transparent"
-              }`}
-            >
-              {l.name}
-            </button>
-          ))}
-        </div>
+        {leagues.length > 0 && (
+          <SelectCombobox
+            label="League"
+            labelId="league-table-league"
+            value={activeSlug}
+            onChange={setActiveSlug}
+            options={leagues.map((l) => ({ value: l.slug, label: l.name }))}
+            leadingIcon={<Trophy className="w-4 h-4 text-primary shrink-0" aria-hidden />}
+            placeholder="Search leagues…"
+            className="w-full max-w-sm"
+          />
+        )}
 
         {active && (
           <>

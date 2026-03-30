@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { Cloud, MapPin, Clock, User, ChevronRight, Settings, Search, Gauge, Shield, ArrowLeftRight, TrendingUp } from "lucide-react";
 import { useGameSave } from "@/GameInterface/GameSaveProvider";
 import type { Squad, RosterPlayer } from "@/types/playerTypes";
-import { computeWeightedScore } from "@/GameInterface/playerHelpers";
+import { Player } from "@/Domain/Player";
 import type { Fixture } from "@/types/calendarTypes";
 import {
   PRESSING_OPTIONS,
@@ -112,7 +112,7 @@ function RoleBadge({ role, align }: { role: string; align: "left" | "right" }) {
 
 function HomePlayerRow({ player, slotRole }: { player: RosterPlayer; slotRole?: string }) {
   const role = slotRole ?? player.positions[0] ?? "CM";
-  const avg = computeWeightedScore(player.stats, role);
+  const avg = Player.weightedScore(player.stats, role);
   const rating = toDisplayRating(avg);
   const lastName = player.name.split(" ").pop() ?? player.name;
   return (
@@ -128,7 +128,7 @@ function HomePlayerRow({ player, slotRole }: { player: RosterPlayer; slotRole?: 
 
 function AwayPlayerRow({ player, slotRole }: { player: RosterPlayer; slotRole?: string }) {
   const role = slotRole ?? player.positions[0] ?? "CM";
-  const avg = computeWeightedScore(player.stats, role);
+  const avg = Player.weightedScore(player.stats, role);
   const rating = toDisplayRating(avg);
   const lastName = player.name.split(" ").pop() ?? player.name;
   return (

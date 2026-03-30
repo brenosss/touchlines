@@ -16,7 +16,7 @@ import {
 } from "@/types/tacticsTypes";
 import type { PressingStyle, DefensiveLine, TeamWidth, BuildUpStyle, TacticsSave } from "@/types/tacticsTypes";
 import type { Squad, RosterPlayer } from "@/types/playerTypes";
-import { computeWeightedScore } from "@/GameInterface/playerHelpers";
+import { Player } from "@/Domain/Player";
 import { getMainRole, MAIN_ROLE_ABBR } from "@/GameInterface/positionHelpers";
 import { ratingTextClass10 } from "@/GameInterface/scoreColors";
 import { autoFillLineup, isOutOfPosition } from "@/GameInterface/lineupHelpers";
@@ -499,7 +499,7 @@ function SquadPlayerRow({
   onClick?: () => void;
 }) {
   const pos = slotLabel ?? player.positions[0] ?? "CM";
-  const avg = computeWeightedScore(player.stats, pos);
+  const avg = Player.weightedScore(player.stats, pos);
   const energy = player.seasonLog?.fitness ?? 100;
   const mainRole = getMainRole(slotLabel ?? player.positions[0] ?? "");
   const textColor = ROLE_BADGE_COLORS[mainRole] ?? "text-muted-foreground";
@@ -706,7 +706,7 @@ function FormationPitch({
           const player = players[i];
           const isSelected = selectedSlotIdx === i;
           const oop = player && getOutOfPosition ? getOutOfPosition(player, slot.role) : false;
-          const avg = player ? computeWeightedScore(player.stats, slot.role ?? player.positions[0] ?? "CM") : 0;
+          const avg = player ? Player.weightedScore(player.stats, slot.role ?? player.positions[0] ?? "CM") : 0;
           const energy = player?.seasonLog?.fitness ?? 100;
           const tipAlign =
             slot.x < 38 ? "left" : slot.x > 62 ? "right" : "center";

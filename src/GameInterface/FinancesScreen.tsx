@@ -10,7 +10,7 @@ import { StatusBar } from "@/GameInterface/Components/StatusBar";
 import { useGameSave } from "@/GameInterface/GameSaveProvider";
 import type { GameSession } from "@/GameInterface/gameSession";
 import type { Squad, RosterPlayer } from "@/types/playerTypes";
-import { computeWeightedScore } from "@/GameInterface/playerHelpers";
+import { Player } from "@/Domain/Player";
 
 interface FinanceData {
   balance: number;
@@ -39,7 +39,7 @@ interface FinanceData {
 }
 
 function estimatePlayerSalary(p: RosterPlayer): number {
-  const avg = computeWeightedScore(p.stats, p.positions[0] ?? "CM");
+  const avg = Player.weightedScore(p.stats, p.positions[0] ?? "CM");
   return Math.round(avg * 800);
 }
 

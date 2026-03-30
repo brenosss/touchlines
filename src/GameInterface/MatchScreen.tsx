@@ -7,6 +7,7 @@ import { setDebugMode } from "@/GameEngine/Suport/DebugLog";
 import { initRatings, getAllRatings } from "@/GameEngine/Domain/PlayerRating";
 import { initStats } from "@/GameEngine/Domain/Statistics";
 import "@/GameEngine/Suport/DebugSubscriber";
+import "@/GameInterface/Broadcast/BroadcastSubscriber";
 import "@/GameEngine/Domain/Statistics";
 import type { GameState, TeamId, Formation } from "@/GameEngine/types";
 import type { RosterPlayer } from "@/types/playerTypes";

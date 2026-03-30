@@ -5,7 +5,7 @@ import { useGameSave } from "@/GameInterface/GameSaveProvider";
 import { ClubLogo, clubLogoUrl } from "@/GameInterface/Components/ClubLogo";
 import { getPositionColor, getPositionGroup, getMainRole, MAIN_ROLE_ABBR, POSITION_GROUP_ORDER } from "@/GameInterface/positionHelpers";
 import { AvgBadge } from "@/GameInterface/Components/AvgBadge";
-import { computeWeightedScore } from "@/GameInterface/playerHelpers";
+import { Player } from "@/Domain/Player";
 
 function groupByPosition(players: RosterPlayer[]): Map<string, RosterPlayer[]> {
   const map = new Map<string, RosterPlayer[]>();
@@ -24,7 +24,7 @@ function groupByPosition(players: RosterPlayer[]): Map<string, RosterPlayer[]> {
 }
 
 function avgStat(player: RosterPlayer): number {
-  return Math.round(computeWeightedScore(player.stats, player.positions[0] ?? "CM") * 10) / 10;
+  return Math.round(Player.weightedScore(player.stats, player.positions[0] ?? "CM") * 10) / 10;
 }
 
 export function SquadScreen({ league, club }: { league: string; club: string }) {
