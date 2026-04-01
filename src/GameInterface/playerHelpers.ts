@@ -24,12 +24,14 @@ export interface DisplayPlayer {
   status: "fit" | "injured" | "suspended";
   club: string;
   stats: PlayerStatsRecord;
-  archetype: string;
-  summary: string;
   preferredFoot: "left" | "right";
   /** When set (e.g. scout), used for `/player/:leagueSlug/:clubSlug/:id`. */
   leagueSlug?: string;
   clubSlug?: string;
+  /** Market value in millions of £ (same basis as `value` label). */
+  valueMillions: number;
+  /** Nationality label for lists / filters; may be inferred from club country. */
+  nationality: string;
 }
 
 /** Split `squadId` (e.g. `premier_league_arsenal`) using known league slugs (longest match first). */
@@ -50,10 +52,15 @@ export function resolveSquadIdFromLeagues(
 export function toDisplayPlayer(
   player: RosterPlayer,
   clubName: string,
+  options?: { squadCountry?: string | null },
 ): DisplayPlayer {
   const avg = Player.weightedScore(player.stats, player.positions[0] ?? "CM");
   const domain = new Player(avg, player.age);
   const log = player.seasonLog;
+  const nat =
+    (player.nationality && String(player.nationality).trim()) ||
+    (options?.squadCountry && String(options.squadCountry).trim()) ||
+    "";
   return {
     id: player.id,
     squadId: player.squadId,
@@ -65,6 +72,8 @@ export function toDisplayPlayer(
     energy: log ? Math.round(log.fitness) : 100,
     salary: domain.salaryLabel,
     value: domain.priceLabel,
+    valueMillions: domain.valueMillions,
+    nationality: nat,
     goals: log?.goals ?? 0,
     avgRating: log ? Math.round((log.avgRating ?? 0) * 10) / 10 : 0,
     phase: log ? Player.fitnessToStatus(log.fitness) : (3 as StatusLevel),
@@ -73,8 +82,6 @@ export function toDisplayPlayer(
     status: "fit",
     club: clubName,
     stats: player.stats,
-    archetype: player.profile.archetype,
-    summary: player.profile.summary,
     preferredFoot: player.preferredFoot,
   };
 }

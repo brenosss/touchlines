@@ -4,13 +4,13 @@ import { tickState, getBallPos } from "@/GameEngine/Domain/gameState";
 import { getPassLanes } from "@/GameEngine/Domain/PassLanes";
 import { playerInterceptionCorridor, computeXG, computeOpenAngle } from "@/GameEngine/Infrastructure/ActionOutcomes";
 import { gameBus } from "@/GameEngine/Infrastructure/EventBus";
-import { GOAL_Y_MIN, GOAL_Y_MAX } from "@/GameEngine/Infrastructure/ActionOutcomes";
+import { PITCH_LENGTH, PITCH_WIDTH, GOAL_Y_MIN, GOAL_Y_MAX } from "@/GameEngine/Domain/pitch";
 import { decide } from "@/GameEngine/Domain/DecisionTree";
 import { assignMarkTargets } from "@/GameEngine/Domain/DefensivePositioning";
 
 const PITCH_SPEC = {
-  lengthYds: 115,
-  widthYds: 74,
+  lengthYds: PITCH_LENGTH,
+  widthYds: PITCH_WIDTH,
   centreCircleRadiusYds: 10,
   goalAreaDepthYds: 6,
   goalAreaWidthYds: 18,
@@ -78,10 +78,10 @@ function drawYardReferences(g: Graphics, labels: Container, m: PitchMetrics) {
   });
 
   // ── X axis: vertical grid lines + ticks + labels just INSIDE the top touchline ──
-  for (let xYd = 0; xYd <= 115; xYd += 10) {
+  for (let xYd = 0; xYd <= PITCH_LENGTH; xYd += 10) {
     const px = ox + xYd * scale;
 
-    if (xYd > 0 && xYd < 115) {
+    if (xYd > 0 && xYd < PITCH_LENGTH) {
       g.moveTo(px, oy).lineTo(px, oy + height).stroke(GRID);
     }
 
@@ -97,10 +97,10 @@ function drawYardReferences(g: Graphics, labels: Container, m: PitchMetrics) {
   }
 
   // ── Y axis: horizontal grid lines + ticks + labels just INSIDE the left touchline ──
-  for (let yYd = 0; yYd <= 74; yYd += 10) {
+  for (let yYd = 0; yYd <= PITCH_WIDTH; yYd += 10) {
     const py = oy + yYd * scale;
 
-    if (yYd > 0 && yYd < 74) {
+    if (yYd > 0 && yYd < PITCH_WIDTH) {
       g.moveTo(ox, py).lineTo(ox + width, py).stroke(GRID);
     }
 

@@ -103,7 +103,13 @@ interface DefensiveIntentContext {
   markThreat: number;
   holderInMyCorridor: boolean;
   canGetGoalSideOfHolder: boolean;
-  holderHasBeatenFrontDefender: boolean;
+  /**
+   * 0..1 — how much goal-side coverage the carrier already faces.
+   * Includes this player themselves; rises as more defenders are in front.
+   * 0 = no one between carrier and goal → step-in urgency high.
+   * 1 = well-covered from the front → urgency drops, switch to track/press.
+   */
+  frontBlocker: number;
   // Local mark quality signals
   markIsGoalSideDanger: boolean; // mark has gotten goal-side of this defender
   markIsPassReachable: boolean;  // mark is within passing reach of holder
@@ -337,52 +343,64 @@ function computePassLaneCoverTarget(
 // ── Context helpers ─────────────────────────────────────────────────────────────
 
 /**
- * Improved front-defender detection.
- * Returns true if any teammate is properly positioned goal-side of the holder.
- * Uses lateral/depth bounds instead of the ballSupportScale proxy.
+ * How much front coverage the ball carrier already faces from teammates (0..1).
+ * Does NOT include the player themselves — this measures "are other defenders
+ * already covering the run?" driving urgency for this player to step in.
+ *
+ * The transition "I've already arrived → switch to track/press" is handled
+ * separately via `selfIsGoalSide` in the scorer.
+ *
+ * 0   = no teammates in front → carrier has a free run.
+ * 0.5 = one teammate in front → partial coverage.
+ * 1   = two or more teammates in front → well-covered.
  */
-function detectFrontDefenderGoalSide(
+function computeFrontBlocker(
   player: GamePlayer,
   ballHolder: GamePlayer,
   allPlayers: GamePlayer[],
-): boolean {
-  return allPlayers.some(p => {
+): number {
+  const count = allPlayers.filter(p => {
     if (p.team !== player.team) return false;
     if (p.role === 'GK') return false;
-    if (p.id === player.id) return false;
+    if (p.id === player.id) return false; // exclude self — use selfIsGoalSide for that
 
-    // Must be goal-side of holder
     const isGoalSide = player.attackDir === 1
       ? p.x < ballHolder.x
       : p.x > ballHolder.x;
     if (!isGoalSide) return false;
 
-    // Must be within reasonable lateral distance — not a wide player on the far side
     const lateralDist = Math.abs(p.y - ballHolder.y);
     if (lateralDist > FRONT_DEF_LATERAL_LIMIT) return false;
 
-    // Must be close enough in depth to be protecting this area
     const depth = Math.abs(p.x - ballHolder.x);
     if (depth > FRONT_DEF_DEPTH_LIMIT) return false;
 
     return true;
-  });
+  }).length;
+
+  // 0 teammates → 0, 1 → 0.5, 2+ → 1.0
+  return Math.min(1, count / 2);
 }
 
 /**
  * Composite carry-lane urgency signal.
  * 0 = holder is no real immediate threat for this defender.
  * 1 = full emergency — step into carry lane, abandon mark tracking.
+ *
+ * `frontBlocker` (0..1, teammates only) reduces urgency when others are
+ * already covering the run. The self-transition (I've arrived goal-side)
+ * is handled directly inside scoreStepIntoCarryLaneIntent via selfIsGoalSide.
  */
 function computeCarryLaneUrgency(
   holderThreat: number,
   holderInMyCorridor: boolean,
-  holderHasBeatenFrontDefender: boolean,
+  frontBlocker: number,
   canGetGoalSideOfHolder: boolean,
 ): number {
   let urgency = holderThreat * 0.35;
   if (holderInMyCorridor) urgency += 0.25;
-  if (holderHasBeatenFrontDefender) urgency += 0.30;
+  // Inversely proportional to front coverage: 0 blockers → full +0.70; fully covered → 0.
+  urgency += (1 - frontBlocker) * 0.70;
   if (canGetGoalSideOfHolder) urgency += 0.10;
   return Math.min(1, urgency);
 }
@@ -426,11 +444,9 @@ function buildDefensiveIntentContext(
       : player.x >= ballHolder.x
   );
 
-  // Improved: uses positional bounds instead of ballSupportScale proxy
-  const frontDefenderExists = ballHolder != null
-    ? detectFrontDefenderGoalSide(player, ballHolder, allPlayers)
-    : false;
-  const holderHasBeatenFrontDefender = ballHolder != null && !frontDefenderExists;
+  const frontBlocker = ballHolder != null
+    ? computeFrontBlocker(player, ballHolder, allPlayers)
+    : 0;
 
   // Mark is goal-side of defender — mark has gotten behind (dangerous)
   const markIsGoalSideDanger = markTarget != null && (
@@ -451,7 +467,7 @@ function buildDefensiveIntentContext(
   const carryLaneUrgency = computeCarryLaneUrgency(
     holderThreat,
     holderInMyCorridor,
-    holderHasBeatenFrontDefender,
+    frontBlocker,
     canGetGoalSideOfHolder,
   );
 
@@ -473,7 +489,7 @@ function buildDefensiveIntentContext(
     markThreat,
     holderInMyCorridor,
     canGetGoalSideOfHolder,
-    holderHasBeatenFrontDefender,
+    frontBlocker,
     markIsGoalSideDanger,
     markIsPassReachable,
     markDistFactor,
@@ -495,7 +511,11 @@ function scoreHoldShapeIntent(
 ): number {
   let s = w.hold_shape * press.hold_shape * line.hold_shape;
   if (ctx.holderThreat < 0.25) s *= 1.15;
-  if (ctx.markTarget && ctx.markThreat > 0.25) s *= 0.80;
+  if (ctx.markTarget) {
+    // Mark closer to our goal → care less about generic shape (track/press/cover win).
+    const nearGoalFactor = Math.max(0.35, 1 - ctx.markThreat * 0.65);
+    s *= nearGoalFactor;
+  }
   if (ctx.holderInMyCorridor && ctx.distToHolder < 20) s *= 0.75;
   return s;
 }
@@ -551,7 +571,8 @@ function scoreCoverPassLaneIntent(
   let s = w.cover_pass_lane * press.cover_pass_lane * line.cover_pass_lane;
   s *= (0.3 + ctx.holderThreat * 0.4 + ctx.markThreat * 0.3);
   if (!ctx.markTarget) s *= 0.3;
-  if (ctx.holderHasBeatenFrontDefender) s *= 0.4;
+  // Suppress lane-cover when carrier is already well-covered from the front.
+  s *= Math.max(0.3, 1 - ctx.frontBlocker * 0.7);
   return s;
 }
 
@@ -562,11 +583,36 @@ function scoreStepIntoCarryLaneIntent(
   press: IntentTacticMult,
   line: IntentTacticMult,
 ): { score: number; carryLaneBonus: number } {
+  if (!ctx.canGetGoalSideOfHolder) {
+    return { score: 0, carryLaneBonus: 0 };
+  }
+
   let s = w.step_into_carry_lane * press.step_into_carry_lane * line.step_into_carry_lane;
-  s *= (0.15 + ctx.carryLaneUrgency * 0.85);
-  if (!ctx.holderInMyCorridor) s *= 0.3;
-  const carryLaneBonus = ctx.canGetGoalSideOfHolder ? 0.4 : 0;
-  if (ctx.canGetGoalSideOfHolder) s *= 1.4;
+
+  // Two dominant signals:
+  s *= (0.10 + ctx.holderThreat * 0.90);
+  s *= Math.max(0.10, 1 - ctx.frontBlocker * 0.90);
+
+  if (!ctx.holderInMyCorridor) s *= 0.4;
+
+  // Continuous "already blocking" suppression: if I'm goal-side of the carrier,
+  // scale down proportionally to how directly I'm in their path.
+  if (ctx.ballHolder) {
+    const { player } = ctx;
+    const goalSide = player.attackDir === 1
+      ? player.x < ctx.ballHolder.x
+      : player.x > ctx.ballHolder.x;
+    if (goalSide) {
+      const lateralDist = Math.abs(player.y - ctx.ballHolder.y);
+      const corridorW = DEFENSIVE_INTENT_CONFIG.CORRIDOR_HALF_WIDTH;
+      // 1.0 when right on the carrier's line, 0 at corridor edge or beyond
+      const blockingAmount = Math.max(0, 1 - lateralDist / corridorW);
+      s *= (1 - blockingAmount * 0.85);
+    }
+  }
+
+  const carryLaneBonus = 0.4;
+  s *= 1.4;
   return { score: s, carryLaneBonus };
 }
 

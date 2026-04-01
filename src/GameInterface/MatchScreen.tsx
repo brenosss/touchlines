@@ -143,7 +143,11 @@ export function MatchScreen() {
             name: data.opponentSquad.name,
             primaryColor: data.opponentSquad.colors[0],
             secondaryColor: data.opponentSquad.colors[1],
-            logoUrl: squadLogoUrl(data.opponentSquad.id, data.save.leagueSlug),
+            logoUrl: squadLogoUrl(
+              data.opponentSquad.id,
+              data.save.leagueSlug,
+              data.opponentSquad.slug,
+            ),
           });
         }
       })

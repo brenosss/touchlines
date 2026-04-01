@@ -12,7 +12,8 @@ import type { DisplayPlayer } from "@/GameInterface/playerHelpers";
 import type { DayLog } from "@/types/dayLogTypes";
 
 export function DashboardScreen() {
-  const { session, squad, fixtures, loading: saveLoading, refresh, currentDate: dateFromSave } = useGameSave();
+  const { session, squad, fixtures, loading: saveLoading, refresh, currentDate: dateFromSave } =
+    useGameSave();
 
   const [currentDate, setCurrentDate] = useState("");
   const [selectedPlayer, setSelectedPlayer] = useState<DisplayPlayer | null>(null);
@@ -41,7 +42,7 @@ export function DashboardScreen() {
   const handleAdvanceDay = useCallback(async () => {
     if (!session || advancing) return;
 
-    const mySquadId = `${session.leagueSlug}_${session.clubSlug}`;
+    const mySquadId = squad?.id ?? `${session.leagueSlug}_${session.clubSlug}`;
     const todayFixture = fixtures.find(
       (f) =>
         f.date === currentDate &&
@@ -64,7 +65,7 @@ export function DashboardScreen() {
     } finally {
       setAdvancing(false);
     }
-  }, [session, advancing, fixtures, currentDate]);
+  }, [session, squad?.id, advancing, fixtures, currentDate]);
 
   useKeybinds("dashboard", { advanceDay: handleAdvanceDay });
 
@@ -76,7 +77,7 @@ export function DashboardScreen() {
     );
   }
 
-  const mySquadId = `${session.leagueSlug}_${session.clubSlug}`;
+  const mySquadId = squad?.id ?? `${session.leagueSlug}_${session.clubSlug}`;
 
   return (
     <div className="min-h-screen bg-background flex flex-col">

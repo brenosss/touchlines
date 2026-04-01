@@ -8,6 +8,8 @@ import {
   type ReactNode,
 } from "react";
 import type { SaveMeta } from "@/backend/SaveService";
+import type { TrainingIntensity } from "@/types/developmentTypes";
+import { DEFAULT_MIN_ENERGY_TO_TRAIN, DEFAULT_TRAINING_INTENSITY } from "@/types/developmentTypes";
 import { loadSession, saveSession, type GameSession } from "@/GameInterface/gameSession";
 import type { Fixture, SeasonData } from "@/types/calendarTypes";
 import type { Squad } from "@/types/playerTypes";
@@ -42,6 +44,14 @@ function sessionFromSaveJson(s: GameSession, raw: GameSaveApiResponse): GameSess
     width: raw.width ?? s.width,
     build_up: raw.build_up ?? s.build_up,
     offside_trap: raw.offside_trap !== undefined ? raw.offside_trap : s.offside_trap,
+    min_energy_to_train:
+      raw.min_energy_to_train != null
+        ? Math.min(100, Math.max(0, Number(raw.min_energy_to_train)))
+        : (s.min_energy_to_train ?? DEFAULT_MIN_ENERGY_TO_TRAIN),
+    training_intensity:
+      (raw.training_intensity as TrainingIntensity | undefined) ??
+      s.training_intensity ??
+      DEFAULT_TRAINING_INTENSITY,
   };
 }
 

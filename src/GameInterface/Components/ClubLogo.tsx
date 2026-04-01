@@ -6,12 +6,9 @@ export function clubLogoUrl(league: string, club: string): string {
   return `/api/logos/${league}/${club}`;
 }
 
-/** Derives a logo URL from a full squad ID (e.g. "premier_league_arsenal"). */
+/** Logo URL from calendar/standings squad id. Uses squadId directly (numeric or slug). */
 export function squadLogoUrl(squadId: string, leagueSlug: string): string {
-  const club = squadId.startsWith(leagueSlug + "_")
-    ? squadId.slice(leagueSlug.length + 1)
-    : squadId;
-  return clubLogoUrl(leagueSlug, club);
+  return clubLogoUrl(leagueSlug, squadId);
 }
 
 /**

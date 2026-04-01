@@ -13,16 +13,19 @@ import type {
 } from "@/types/dayLogTypes";
 import { applyDevelopment, type RoleDPWeights } from "@/GameEngine/PlayerDevelopment";
 import rolesData from "@/Data/roles.json";
+import { clubSlugFromSquadId, squadIdToClubSlugMap } from "@/backend/squadIdResolve";
+import type { SaveMeta } from "@/backend/SaveService";
+import type { TrainingIntensity } from "@/types/developmentTypes";
+import {
+  DEFAULT_MIN_ENERGY_TO_TRAIN,
+  DEFAULT_TRAINING_INTENSITY,
+  trainingFatigueBias,
+  trainingIntensityScale,
+} from "@/types/developmentTypes";
 
 const DEFAULT_DP_WEIGHTS: RoleDPWeights = {
-  shooting: 0.10, passing: 0.30, defending: 0.20, positioning: 0.25, physical: 0.15,
+  shooting: 0.10, passing: 0.30, defending: 0.20, technical: 0.25, physical: 0.15,
 };
-
-function clubSlugFromSquadId(squadId: string, leagueSlug: string): string {
-  return squadId.startsWith(leagueSlug + "_")
-    ? squadId.slice(leagueSlug.length + 1)
-    : squadId;
-}
 
 function ensureSeasonLog(player: RosterPlayer): RosterPlayer {
   if (player.seasonLog) return player;
@@ -200,13 +203,49 @@ interface TrainingResult {
   updatedSquad: Squad;
 }
 
-function buildTrainingEvent(squadId: string, squad: Squad): TrainingResult {
-  const effects = squad.players.slice(0, 11).map((p) => ({
-    playerId:     String(p.id),
-    name:         p.name,
-    fitnessDelta: +(Math.random() * 2 - 0.5).toFixed(1),
-    moraleDelta:  +(Math.random() * 2 - 0.5).toFixed(1),
-  }));
+function resolveTrainingPolicy(meta: SaveMeta, squadClubSlug: string): {
+  minEnergyToTrain: number;
+  intensity: TrainingIntensity;
+} {
+  const userClub = squadClubSlug === meta.clubSlug;
+  if (!userClub) {
+    return {
+      minEnergyToTrain: DEFAULT_MIN_ENERGY_TO_TRAIN,
+      intensity:        DEFAULT_TRAINING_INTENSITY,
+    };
+  }
+  return {
+    minEnergyToTrain: meta.min_energy_to_train ?? DEFAULT_MIN_ENERGY_TO_TRAIN,
+    intensity:        meta.training_intensity ?? DEFAULT_TRAINING_INTENSITY,
+  };
+}
+
+function buildTrainingEvent(
+  squadId: string,
+  squad: Squad,
+  policy: { minEnergyToTrain: number; intensity: TrainingIntensity },
+): TrainingResult {
+  const scale   = trainingIntensityScale(policy.intensity);
+  const fatigue = trainingFatigueBias(policy.intensity);
+
+  const eligible = squad.players.filter((p) => {
+    const pl = ensureSeasonLog(p);
+    return (pl.seasonLog?.fitness ?? 0) >= policy.minEnergyToTrain;
+  });
+  const trainingPool = eligible.slice(0, 11);
+
+  const effects = trainingPool.map((p) => {
+    const rawF = Math.random() * 2 - 0.5;
+    const rawM = Math.random() * 2 - 0.5;
+    const fitnessDelta = +((rawF * scale - fatigue * Math.random()).toFixed(1));
+    const moraleDelta  = +((rawM * scale).toFixed(1));
+    return {
+      playerId:     String(p.id),
+      name:         p.name,
+      fitnessDelta,
+      moraleDelta,
+    };
+  });
 
   const effectMap = new Map(effects.map((e) => [e.playerId, e]));
 
@@ -251,14 +290,30 @@ export const advanceDayRoutes = {
     const todayFixtures = calendar.filter((f) => f.date === currentDate && !f.played);
     const leagueSlug    = meta.leagueSlug;
 
+    const DATA_DIR = new URL("../Data", import.meta.url).pathname;
+    const leagueFile = Bun.file(`${DATA_DIR}/leagueData.json`);
+    let idToClubSlug: Map<string, string> | undefined;
+    let standingsForLeague: Array<{ squadId: string; slug?: string }> | undefined;
+    if (await leagueFile.exists()) {
+      const leagues = (await leagueFile.json()) as Array<{
+        slug: string;
+        standings: Array<{ squadId: string; slug?: string }>;
+      }>;
+      const league = leagues.find((l) => l.slug === leagueSlug);
+      if (league) {
+        standingsForLeague = league.standings;
+        idToClubSlug = squadIdToClubSlugMap(league.standings);
+      }
+    }
+
     const dayEvents: StoredDayLog["events"] = [];
     const squadWrites: Array<{ league: string; club: string; squad: Squad }> = [];
     const teamsPlaying = new Set<string>();
 
     // ── Simulate all fixtures for today ────────────────────────────────────
     for (const fixture of todayFixtures) {
-      const homeClub = clubSlugFromSquadId(fixture.home, leagueSlug);
-      const awayClub = clubSlugFromSquadId(fixture.away, leagueSlug);
+      const homeClub = clubSlugFromSquadId(fixture.home, leagueSlug, idToClubSlug);
+      const awayClub = clubSlugFromSquadId(fixture.away, leagueSlug, idToClubSlug);
 
       const [homeSquad, awaySquad] = await Promise.all([
         saveService.getSquad(saveId, leagueSlug, homeClub),
@@ -281,24 +336,16 @@ export const advanceDayRoutes = {
     }
 
     // ── Training for teams not playing ────────────────────────────────────
-    const DATA_DIR  = new URL("../Data", import.meta.url).pathname;
-    const leagueFile = Bun.file(`${DATA_DIR}/leagueData.json`);
-    if (await leagueFile.exists()) {
-      const leagues = (await leagueFile.json()) as Array<{
-        slug: string;
-        standings: Array<{ squadId: string }>;
-      }>;
-      const league = leagues.find((l) => l.slug === leagueSlug);
-      if (league) {
-        for (const row of league.standings) {
-          if (teamsPlaying.has(row.squadId)) continue;
-          const club  = clubSlugFromSquadId(row.squadId, leagueSlug);
-          const squad = await saveService.getSquad(saveId, leagueSlug, club);
-          if (squad) {
-            const { event, updatedSquad } = buildTrainingEvent(row.squadId, squad);
-            dayEvents.push(event);
-            squadWrites.push({ league: leagueSlug, club, squad: updatedSquad });
-          }
+    if (standingsForLeague && idToClubSlug) {
+      for (const row of standingsForLeague) {
+        if (teamsPlaying.has(row.squadId)) continue;
+        const club  = clubSlugFromSquadId(row.squadId, leagueSlug, idToClubSlug);
+        const squad = await saveService.getSquad(saveId, leagueSlug, club);
+        if (squad) {
+          const policy = resolveTrainingPolicy(meta, club);
+          const { event, updatedSquad } = buildTrainingEvent(row.squadId, squad, policy);
+          dayEvents.push(event);
+          squadWrites.push({ league: leagueSlug, club, squad: updatedSquad });
         }
       }
     }

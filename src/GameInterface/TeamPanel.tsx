@@ -1,5 +1,6 @@
 import type { GamePlayer } from "@/GameEngine/types";
 import type { PlayerDecision } from "@/GameEngine/Domain/DecisionTree";
+import { ratingTextClass10 } from "@/GameInterface/scoreColors";
 
 export const TEAM_COLORS: Record<string, string> = {
   A: "#2d6cdf",
@@ -21,13 +22,6 @@ const DECISION_BADGE: Record<PlayerDecision["type"], { label: string; className:
   step_into_carry_lane: { label: "STEP",    className: "text-red-400 border-red-400" },
   idle:                 { label: "IDLE",    className: "text-muted-foreground/20 border-muted-foreground/20" },
 };
-
-function ratingColor(r: number): string {
-  if (r >= 7) return "text-emerald-400";
-  if (r >= 6.5) return "text-primary";
-  if (r >= 6) return "text-yellow-400";
-  return "text-red-400";
-}
 
 function PlayerRow({
   player,
@@ -71,7 +65,7 @@ function PlayerRow({
       </span>
 
       {rating !== undefined && (
-        <span className={`text-sm font-bold tabular-nums ${ratingColor(rating)}`}>
+        <span className={`text-sm font-bold tabular-nums ${ratingTextClass10(rating)}`}>
           {rating.toFixed(1)}
         </span>
       )}

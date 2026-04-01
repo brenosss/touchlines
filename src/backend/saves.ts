@@ -2,6 +2,7 @@ import { saveService } from "@/backend/SaveService";
 import type { SaveMeta } from "@/backend/SaveService";
 import { DEFAULT_TACTICS } from "@/types/tacticsTypes";
 import type { TacticsSave } from "@/types/tacticsTypes";
+import type { TrainingIntensity } from "@/types/developmentTypes";
 
 // Re-export SaveMeta as SaveFile so existing imports keep working
 export type SaveFile = SaveMeta;
@@ -65,6 +66,17 @@ export const saveRoutes = {
       if (body.offside_trap   !== undefined) patch.offside_trap   = body.offside_trap   as boolean;
       if (body.currentDate    !== undefined) patch.currentDate    = body.currentDate    as string;
       if (body.clubMoney      !== undefined) patch.clubMoney      = body.clubMoney      as number;
+      if (body.min_energy_to_train !== undefined) {
+        const n = Number(body.min_energy_to_train);
+        if (!Number.isFinite(n)) return Response.json({ error: "invalid min_energy_to_train" }, { status: 400 });
+        patch.min_energy_to_train = Math.min(100, Math.max(0, Math.round(n)));
+      }
+      if (body.training_intensity !== undefined) {
+        const ti = body.training_intensity as string;
+        if (ti !== "light" && ti !== "normal" && ti !== "heavy")
+          return Response.json({ error: "invalid training_intensity" }, { status: 400 });
+        patch.training_intensity = ti as TrainingIntensity;
+      }
 
       // Apply defaults for tactical fields that weren't set yet on the existing meta
       if (!patch.formation      && !existing.formation)      patch.formation      = "4-3-3";

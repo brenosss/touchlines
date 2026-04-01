@@ -34,36 +34,49 @@ export function DevelopmentExplanation({ explanation, roleFocus }: DevelopmentEx
           </h3>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div className="bg-primary/10 border border-primary/30 rounded-lg p-3">
+          <div className="bg-background/50 border border-border/30 rounded-lg p-3">
             <p className="text-xs text-primary uppercase tracking-wider font-bold mb-2 m-0">Primary</p>
             <div className="flex flex-wrap gap-1.5">
               {roleFocus.primary.map((attr) => (
-                <span key={attr} className="text-sm px-2 py-1 rounded bg-primary/20 text-primary font-medium">
+                <span
+                  key={attr}
+                  className="text-sm px-2 py-1 rounded border border-primary/40 text-primary font-medium bg-transparent"
+                >
                   {attr}
                 </span>
               ))}
             </div>
           </div>
 
-          <div className="bg-blue-500/10 border border-blue-500/30 rounded-lg p-3">
+          <div className="bg-background/50 border border-border/30 rounded-lg p-3">
             <p className="text-xs text-blue-400 uppercase tracking-wider font-bold mb-2 m-0">Secondary</p>
             <div className="flex flex-wrap gap-1.5">
               {roleFocus.secondary.map((attr) => (
-                <span key={attr} className="text-sm px-2 py-1 rounded bg-blue-500/20 text-blue-400 font-medium">
+                <span
+                  key={attr}
+                  className="text-sm px-2 py-1 rounded border border-blue-400/40 text-blue-400 font-medium bg-transparent"
+                >
                   {attr}
                 </span>
               ))}
             </div>
           </div>
 
-          <div className="bg-muted/30 border border-border/30 rounded-lg p-3">
+          <div className="bg-background/50 border border-border/30 rounded-lg p-3">
             <p className="text-xs text-muted-foreground uppercase tracking-wider font-bold mb-2 m-0">Limited</p>
             <div className="flex flex-wrap gap-1.5">
-              {roleFocus.limited.map((attr) => (
-                <span key={attr} className="text-sm px-2 py-1 rounded bg-muted/50 text-muted-foreground font-medium">
-                  {attr}
-                </span>
-              ))}
+              {roleFocus.limited.length === 0 ? (
+                <span className="text-sm text-muted-foreground">—</span>
+              ) : (
+                roleFocus.limited.map((attr) => (
+                  <span
+                    key={attr}
+                    className="text-sm px-2 py-1 rounded border border-border/50 text-muted-foreground font-medium bg-transparent"
+                  >
+                    {attr}
+                  </span>
+                ))
+              )}
             </div>
           </div>
         </div>

@@ -1,5 +1,8 @@
 import { DEFAULT_TACTICS } from "@/types/tacticsTypes";
 import type { TacticsConfig, TacticsSave } from "@/types/tacticsTypes";
+import type { TrainingIntensity } from "@/types/developmentTypes";
+import { DEFAULT_MIN_ENERGY_TO_TRAIN, DEFAULT_TRAINING_INTENSITY } from "@/types/developmentTypes";
+import type { SaveMeta } from "@/backend/SaveService";
 
 const STORAGE_KEY = "futsim:session";
 
@@ -15,6 +18,8 @@ export interface GameSession extends TacticsConfig {
   formation: string;
   /** Current in-game date "YYYY-MM-DD". */
   currentDate?: string;
+  min_energy_to_train?: number;
+  training_intensity?: TrainingIntensity;
 }
 
 function sessionFromSave(save: Record<string, unknown>): GameSession {
@@ -33,6 +38,12 @@ function sessionFromSave(save: Record<string, unknown>): GameSession {
     width: (save.width as TacticsConfig["width"]) ?? DEFAULT_TACTICS.width,
     build_up: (save.build_up as TacticsConfig["build_up"]) ?? DEFAULT_TACTICS.build_up,
     offside_trap: save.offside_trap !== undefined ? (save.offside_trap as boolean) : DEFAULT_TACTICS.offside_trap,
+    min_energy_to_train:
+      save.min_energy_to_train != null
+        ? Math.min(100, Math.max(0, Number(save.min_energy_to_train)))
+        : DEFAULT_MIN_ENERGY_TO_TRAIN,
+    training_intensity:
+      (save.training_intensity as TrainingIntensity | undefined) ?? DEFAULT_TRAINING_INTENSITY,
   };
 }
 
@@ -52,6 +63,8 @@ export function loadSession(): GameSession | null {
     if (parsed.width == null) parsed.width = DEFAULT_TACTICS.width;
     if (parsed.build_up == null) parsed.build_up = DEFAULT_TACTICS.build_up;
     if (parsed.offside_trap == null) parsed.offside_trap = DEFAULT_TACTICS.offside_trap;
+    if (parsed.min_energy_to_train == null) parsed.min_energy_to_train = DEFAULT_MIN_ENERGY_TO_TRAIN;
+    if (parsed.training_intensity == null) parsed.training_intensity = DEFAULT_TRAINING_INTENSITY;
     localStorage.setItem(STORAGE_KEY, JSON.stringify(parsed));
     return parsed as unknown as GameSession;
   } catch {
@@ -188,6 +201,24 @@ export async function updateSaveCurrentDate(saveId: string, currentDate: string)
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ currentDate }),
   });
+}
+
+/** Persist training policy (rest-day sessions for your club). */
+export async function updateSaveDevelopmentTraining(
+  saveId: string,
+  patch: { min_energy_to_train?: number; training_intensity?: TrainingIntensity },
+): Promise<Pick<SaveMeta, "min_energy_to_train" | "training_intensity">> {
+  const res = await fetch(`/api/saves/${saveId}`, {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(patch),
+  });
+  if (!res.ok) throw new Error("Failed to save training settings");
+  const meta = (await res.json()) as SaveMeta;
+  return {
+    min_energy_to_train: meta.min_energy_to_train ?? DEFAULT_MIN_ENERGY_TO_TRAIN,
+    training_intensity: meta.training_intensity ?? DEFAULT_TRAINING_INTENSITY,
+  };
 }
 
 export async function deleteGameSave(saveId: string): Promise<void> {

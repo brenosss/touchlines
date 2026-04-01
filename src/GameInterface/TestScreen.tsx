@@ -85,7 +85,7 @@ function applyAttrOverride(players: GamePlayer[], a: number, b: number): GamePla
     const raw: PlayerStatsRecord = {
       passing: v, vision: v, finishing: v, dribbling: v,
       pressing: v, tackling: v, speed: v, acceleration: v,
-      stamina: v, heading: v, strength: v, positioning: v, reflex: v, jump: v,
+      stamina: v, heading: v, strength: v, reflex: v, jump: v,
     };
     return { ...p, stats: teamLineup(raw, p.role) };
   });

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { TopNavigation } from "@/GameInterface/Components/TopNavigation";
 import { StatusBar } from "@/GameInterface/Components/StatusBar";
+import { PageHeadline } from "@/GameInterface/Components/PageHeadline";
 import { MyTransfers } from "@/GameInterface/Transfers/MyTransfers";
 
 export function TransfersScreen() {
@@ -12,11 +13,9 @@ export function TransfersScreen() {
 
       <main className="flex-1 p-4 lg:p-6 overflow-auto">
         <div className="max-w-7xl mx-auto space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-            <h1 className="text-2xl font-black font-display text-foreground uppercase tracking-wider m-0">
-              Transfer <span className="text-primary glow-text">Market</span>
-            </h1>
-
+          <PageHeadline
+            backHref="/dashboard"
+            trailing={
             <div className="flex rounded-xl overflow-hidden border border-border bg-card/50">
               <button
                 onClick={() => setActiveTab("my")}
@@ -39,7 +38,10 @@ export function TransfersScreen() {
                 World Transfers
               </button>
             </div>
-          </div>
+            }
+          >
+            Transfer <span className="text-primary glow-text">Market</span>
+          </PageHeadline>
 
           {activeTab === "my" ? (
             <MyTransfers />

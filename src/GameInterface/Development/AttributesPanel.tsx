@@ -1,6 +1,3 @@
-import { TrendingUp, TrendingDown, Minus } from "lucide-react";
-import { ratingTextClass10 } from "@/GameInterface/scoreColors";
-
 export type AttrDirection = "up" | "stable" | "down";
 export type AttrFocus = "primary" | "secondary" | "limited";
 
@@ -17,17 +14,54 @@ interface AttributesPanelProps {
   attributes: DevAttribute[];
 }
 
-const directionConfig = {
-  up:     { icon: TrendingUp,   color: "text-green-400",       label: "Improving" },
-  stable: { icon: Minus,         color: "text-muted-foreground", label: "Stable" },
-  down:   { icon: TrendingDown,  color: "text-red-400",         label: "Declining" },
-};
+const PILL_COUNT = 10;
 
-const focusConfig = {
-  primary:   { color: "text-primary",          barColor: "bg-primary",          glowClass: "shadow-lg shadow-primary/30" },
-  secondary: { color: "text-blue-400",         barColor: "bg-blue-500",         glowClass: "" },
-  limited:   { color: "text-muted-foreground", barColor: "bg-muted-foreground", glowClass: "" },
-};
+function AttributePillRow({
+  value,
+  progressPct,
+}: {
+  value: number;
+  progressPct?: number;
+}) {
+  const full = Math.min(PILL_COUNT, Math.floor(value));
+  const frac = value - full;
+  const hasProgressOutline =
+    value < PILL_COUNT &&
+    (frac > 0.04 ||
+      (progressPct !== undefined && progressPct > 0));
+
+  return (
+    <div className="flex items-center gap-1.5 flex-wrap">
+      {Array.from({ length: PILL_COUNT }, (_, i) => {
+        if (i < full) {
+          return (
+            <span
+              key={i}
+              className="h-2.5 w-5 sm:w-6 rounded-sm bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.45)] shrink-0"
+              aria-hidden
+            />
+          );
+        }
+        if (i === full && hasProgressOutline) {
+          return (
+            <span
+              key={i}
+              className="h-2.5 w-5 sm:w-6 rounded-sm border-2 border-emerald-400 bg-background/60 shadow-[0_0_6px_rgba(52,211,153,0.35)] shrink-0 box-border"
+              aria-hidden
+            />
+          );
+        }
+        return (
+          <span
+            key={i}
+            className="h-2.5 w-5 sm:w-6 rounded-sm bg-muted/35 border border-border/40 shrink-0"
+            aria-hidden
+          />
+        );
+      })}
+    </div>
+  );
+}
 
 export function AttributesPanel({ attributes }: AttributesPanelProps) {
   return (
@@ -36,67 +70,45 @@ export function AttributesPanel({ attributes }: AttributesPanelProps) {
         Attributes
       </h3>
 
-      <div className="space-y-4">
+      <div className="space-y-5">
         {attributes.map((attr) => {
-          const dir = directionConfig[attr.direction];
-          const DirIcon = dir.icon;
-          const focus = focusConfig[attr.focus];
-          const pct = (attr.value / 10) * 100;
-
           return (
             <div key={attr.name}>
-              <div className="flex items-center justify-between mb-2">
-                <div className="flex items-center gap-3">
-                  <span className={`font-semibold ${focus.color}`}>{attr.name}</span>
-                  {attr.focus === "primary" && (
-                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-primary/20 text-primary font-bold uppercase">
-                      Primary
+              <div className="flex items-center justify-between gap-3 mb-2">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-3 flex-wrap">
+                    <span className="font-bold text-foreground truncate text-[11px] sm:text-xs uppercase tracking-wide">
+                      {attr.name}
                     </span>
-                  )}
-                  {attr.focus === "secondary" && (
-                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-500/20 text-blue-400 font-bold uppercase">
-                      Secondary
-                    </span>
-                  )}
-                </div>
-                <div className="flex items-center gap-3">
-                  <span className={`text-lg font-bold font-display ${ratingTextClass10(attr.value)}`}>{attr.value.toFixed(1)}</span>
-                  <div className={`flex items-center gap-1 ${dir.color}`}>
-                    <DirIcon className="w-4 h-4" />
-                    <span className="text-xs font-medium">{dir.label}</span>
+                    {attr.focus === "primary" && (
+                      <span className="text-[10px] px-1.5 py-0.5 rounded border border-primary/50 text-primary font-bold uppercase bg-transparent shrink-0">
+                        Primary
+                      </span>
+                    )}
+                    {attr.focus === "secondary" && (
+                      <span className="text-[10px] px-1.5 py-0.5 rounded border border-blue-400/50 text-blue-400 font-bold uppercase bg-transparent shrink-0">
+                        Secondary
+                      </span>
+                    )}
                   </div>
+                  <span className="text-[10px] text-muted-foreground tabular-nums mt-0.5 block">
+                    Development:{" "}
+                    {Math.round((attr.progressPct ?? 0) * 100)}%
+                  </span>
+                </div>
+                <div className="flex items-center gap-3 shrink-0">
+                  <span className="text-lg font-bold font-display text-foreground tabular-nums">
+                    {attr.value.toFixed(1)}
+                  </span>
                 </div>
               </div>
 
-              <div className="h-3 bg-background/80 rounded-full overflow-hidden border border-border/30">
-                <div
-                  className={`h-full ${focus.barColor} rounded-full transition-all duration-500 ${focus.glowClass}`}
-                  style={{ width: `${pct}%` }}
-                />
-              </div>
-
-              {attr.progressPct !== undefined && attr.value < 10 && (
-                <div className="flex items-center gap-2 mt-1.5">
-                  <span className="text-[10px] text-muted-foreground uppercase tracking-wider shrink-0">
-                    DP
-                  </span>
-                  <div className="flex-1 h-1.5 bg-background/80 rounded-full overflow-hidden border border-border/20">
-                    <div
-                      className={`h-full rounded-full transition-all duration-700 ${
-                        attr.direction === "up"
-                          ? "bg-green-500 animate-pulse"
-                          : attr.direction === "down"
-                          ? "bg-red-500"
-                          : "bg-muted-foreground/50"
-                      }`}
-                      style={{ width: `${Math.min(100, attr.progressPct * 100)}%` }}
-                    />
-                  </div>
-                  <span className="text-[10px] text-muted-foreground tabular-nums shrink-0 w-7 text-right">
-                    {Math.round(attr.progressPct * 100)}%
-                  </span>
-                </div>
-              )}
+              <AttributePillRow
+                value={attr.value}
+                progressPct={
+                  attr.value >= PILL_COUNT ? undefined : attr.progressPct
+                }
+              />
             </div>
           );
         })}

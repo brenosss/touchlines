@@ -125,7 +125,12 @@ export class FileSystemDAL implements ISaveDAL {
     const glob = new Bun.Glob("**/*.json");
     const squads: Squad[] = [];
     for await (const path of glob.scan(dir)) {
-      squads.push((await Bun.file(`${dir}/${path}`).json()) as Squad);
+      const raw = (await Bun.file(`${dir}/${path}`).json()) as Squad;
+      const segs = path.replace(/\.json$/i, "").split("/");
+      const leagueFromPath = segs.length >= 2 ? segs[0]! : undefined;
+      squads.push(
+        leagueFromPath ? { ...raw, leagueSlug: leagueFromPath } : raw,
+      );
     }
     return squads;
   }

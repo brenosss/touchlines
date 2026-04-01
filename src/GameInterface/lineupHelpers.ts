@@ -1,6 +1,7 @@
 import type { RosterPlayer } from "@/types/playerTypes";
 import type { FormationSlot } from "@/types/formationSlots";
 import { Player } from "@/Domain/Player";
+import { getMainRole } from "@/GameInterface/positionHelpers";
 
 /**
  * Auto-fills a lineup from available players for a given set of formation slots.
@@ -15,11 +16,16 @@ export function autoFillLineup(slots: FormationSlot[], players: RosterPlayer[]):
   const used = new Set<string>();
   const result: string[] = new Array(slots.length).fill("");
 
-  // First pass: assign the best role-matched player to each slot.
+  // First pass: assign the best role-matched player to each slot (exact code, or same main role).
   for (let i = 0; i < slots.length; i++) {
     const role = slots[i]!.role;
+    const roleMain = getMainRole(role);
     const candidates = players
-      .filter(p => !used.has(p.id) && p.positions.includes(role))
+      .filter(
+        (p) =>
+          !used.has(p.id) &&
+          (p.positions.includes(role) || getMainRole(p.positions[0] ?? "CM") === roleMain),
+      )
       .sort((a, b) => Player.weightedScore(b.stats, role) - Player.weightedScore(a.stats, role));
 
     if (candidates[0]) {
@@ -45,7 +51,54 @@ export function autoFillLineup(slots: FormationSlot[], players: RosterPlayer[]):
   return result;
 }
 
-/** Returns true when a player is playing outside their listed positions. */
+/**
+ * Returns true when the player's primary role does not match the slot's role at the main-role level
+ * (GK / Defender / Midfielder / Forward). Detailed codes (CB vs LB) no longer matter — only whether
+ * the slot and the player's main position are in the same band.
+ */
 export function isOutOfPosition(player: RosterPlayer, slotRole: string): boolean {
-  return !player.positions.includes(slotRole);
+  const primary = player.positions[0] ?? "CM";
+  return getMainRole(primary) !== getMainRole(slotRole);
+}
+
+/**
+ * Indices 0–10 match formation slot indices. Saved lineup IDs are placed first; any empty slots are
+ * filled from remaining players in squad order (same idea as auto-fill gaps).
+ */
+export function buildSlotAlignedLineup(
+  players: RosterPlayer[],
+  lineupIds: string[],
+): (RosterPlayer | undefined)[] {
+  const byId = new Map(players.map((p) => [p.id, p]));
+  const ordered: (RosterPlayer | undefined)[] = new Array(11).fill(undefined);
+  const used = new Set<string>();
+
+  for (let i = 0; i < Math.min(lineupIds.length, 11); i++) {
+    const id = lineupIds[i];
+    if (id) {
+      const p = byId.get(id);
+      if (p) {
+        ordered[i] = p;
+        used.add(id);
+      }
+    }
+  }
+
+  const remaining = players.filter((p) => !used.has(p.id));
+  let ri = 0;
+  for (let i = 0; i < 11; i++) {
+    if (!ordered[i] && ri < remaining.length) {
+      ordered[i] = remaining[ri];
+      used.add(remaining[ri]!.id);
+      ri++;
+    }
+  }
+  return ordered;
+}
+
+/** Higher = better fit for the slot: exact position code → same main-role band → mismatch. */
+export function slotRoleFitRank(player: RosterPlayer, slotRole: string): number {
+  if (player.positions.includes(slotRole)) return 2;
+  if (getMainRole(player.positions[0] ?? "CM") === getMainRole(slotRole)) return 1;
+  return 0;
 }

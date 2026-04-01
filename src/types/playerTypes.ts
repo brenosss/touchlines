@@ -12,7 +12,6 @@ export interface PlayerStatsRecord {
   stamina: number;
   heading: number;
   strength: number;
-  positioning: number;
   reflex: number;
   jump: number;
 }
@@ -58,7 +57,6 @@ export interface DevelopmentProgress {
   stamina:      number;
   heading:      number;
   strength:     number;
-  positioning:  number;
   reflex:       number;
   jump:         number;
 }
@@ -67,7 +65,7 @@ export function emptyDevelopmentProgress(): DevelopmentProgress {
   return {
     passing: 0, vision: 0, finishing: 0, dribbling: 0,
     speed: 0, acceleration: 0, tackling: 0, pressing: 0,
-    stamina: 0, heading: 0, strength: 0, positioning: 0,
+    stamina: 0, heading: 0, strength: 0,
     reflex: 0, jump: 0,
   };
 }
@@ -83,6 +81,24 @@ export interface RosterPlayer {
   profile: PlayerProfile;
   seasonLog?: PlayerSeasonLog;
   progress?: DevelopmentProgress;
+  /** When set (e.g. from data pipeline), used for scout / UI. */
+  nationality?: string | null;
+}
+
+export interface ClubFinances {
+  broadcasting: number;
+  commercial: number;
+  total: number;
+  wagesBudget: number;
+  transferBudget: number;
+  followers: number;
+}
+
+export interface ClubVenue {
+  name: string;
+  city: string;
+  capacity: number;
+  surface?: string;
 }
 
 export interface Squad {
@@ -91,12 +107,22 @@ export interface Squad {
   colors: [string, string];
   money: number;
   players: RosterPlayer[];
+  /** Filesystem / URL segment (e.g. atletico_mineiro); may differ from `id` (e.g. squad__001). */
+  slug?: string;
+  /** Set when listing squads from save paths (…/squads/{leagueSlug}/…). */
+  leagueSlug?: string;
+  /** Club country from squad data; used as nationality fallback in scout. */
+  country?: string;
+  finances?: ClubFinances;
+  venue?: ClubVenue;
 }
 
 export interface LeagueTeam {
   squadId: string;
   name: string;
   colors: [string, string];
+  /** Club file slug from leagueData standings; used for routes and logos when `id` is not league_prefixed. */
+  slug?: string;
 }
 
 export interface StandingRow extends LeagueTeam {
@@ -123,7 +149,7 @@ export function isAttributeId(key: string): key is AttributeId {
   return [
     "passing", "vision", "finishing", "dribbling",
     "speed", "acceleration", "tackling", "pressing",
-    "stamina", "heading", "strength", "positioning",
+    "stamina", "heading", "strength",
     "reflex", "jump",
   ].includes(key);
 }

@@ -1,7 +1,8 @@
 import { useState, useMemo } from "react";
 import { ChevronUp, ChevronDown, UserPlus } from "lucide-react";
-import type { ScoutFilterState } from "@/GameInterface/Scout/ScoutFilters";
+import type { ScoutFilterState } from "@/GameInterface/Scout/scoutFilterState";
 import type { DisplayPlayer, StatusLevel } from "@/GameInterface/playerHelpers";
+import { ATTRIBUTE_LIST } from "@/GameInterface/AttributeLabels";
 import { getPositionColor, getMainRole, MAIN_ROLE_ABBR } from "@/GameInterface/positionHelpers";
 import { AvgBadge } from "@/GameInterface/Components/AvgBadge";
 import { ratingTextClass10 } from "@/GameInterface/scoreColors";
@@ -16,18 +17,19 @@ const columns = [
   { key: "training", label: "Train", width: "w-16" },
   { key: "moral", label: "Moral", width: "w-16" },
   { key: "salary", label: "Salary", width: "w-20" },
-  { key: "value", label: "Value", width: "w-16" },
+  { key: "valueMillions", label: "Value", width: "w-16" },
 ];
 
 interface Props {
   filters: ScoutFilterState;
   players: DisplayPlayer[];
   loading: boolean;
+  filtering?: boolean;
   mySquadId?: string;
   onOffer?: (player: DisplayPlayer) => void;
 }
 
-export function ScoutTable({ filters, players, loading, mySquadId, onOffer }: Props) {
+export function ScoutTable({ filters, players, loading, filtering, mySquadId, onOffer }: Props) {
   const [sortKey, setSortKey] = useState<string>("avg");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
 
@@ -43,12 +45,20 @@ export function ScoutTable({ filters, players, loading, mySquadId, onOffer }: Pr
   const filteredPlayers = useMemo(() => {
     return players.filter((player) => {
       if (filters.name && !player.name.toLowerCase().includes(filters.name.toLowerCase())) return false;
-      if (filters.position !== "all" && player.pos !== filters.position) return false;
+      if (filters.position !== "all" && getMainRole(player.pos) !== filters.position) return false;
       if (player.age < filters.minAge || player.age > filters.maxAge) return false;
       if (player.avg < filters.minAvg || player.avg > filters.maxAvg) return false;
-      if (filters.phase !== "all" && player.phase !== parseInt(filters.phase)) return false;
-      if (filters.training !== "all" && player.training !== parseInt(filters.training)) return false;
-      if (filters.moral !== "all" && player.moral !== parseInt(filters.moral)) return false;
+      if (player.valueMillions < filters.minPriceM || player.valueMillions > filters.maxPriceM)
+        return false;
+      if (filters.league !== "all" && player.leagueSlug !== filters.league) return false;
+      if (filters.nationality !== "all" && player.nationality !== filters.nationality) return false;
+      for (const attr of ATTRIBUTE_LIST) {
+        const range = filters.attributeRanges[attr.id];
+        if (!range) continue;
+        if (range.min <= 0 && range.max >= 10) continue;
+        const v = player.stats[attr.id];
+        if (v < range.min || v > range.max) return false;
+      }
       return true;
     });
   }, [filters, players]);
@@ -71,6 +81,15 @@ export function ScoutTable({ filters, players, loading, mySquadId, onOffer }: Pr
     return (
       <div className="flex-1 card-arcade rounded-xl flex items-center justify-center p-12">
         <p className="text-muted-foreground text-sm m-0">Loading players...</p>
+      </div>
+    );
+  }
+
+  if (filtering) {
+    return (
+      <div className="flex-1 card-arcade rounded-xl flex flex-col items-center justify-center gap-3 p-12">
+        <div className="w-8 h-8 rounded-full border-2 border-primary border-t-transparent animate-spin" />
+        <p className="text-muted-foreground text-sm m-0">Applying filters…</p>
       </div>
     );
   }
@@ -135,7 +154,18 @@ export function ScoutTable({ filters, players, loading, mySquadId, onOffer }: Pr
                 )}
               </div>
               <div className="px-3 py-2.5 w-12 text-muted-foreground font-medium">{player.age}</div>
-              <div className="px-3 py-2.5 w-32 text-muted-foreground truncate font-medium">{player.club}</div>
+              <div className="px-3 py-2.5 w-32 truncate font-medium">
+                {player.leagueSlug && player.clubSlug ? (
+                  <a
+                    href={`/squad/${encodeURIComponent(player.leagueSlug)}/${encodeURIComponent(player.clubSlug)}`}
+                    className="text-foreground hover:text-primary hover:underline no-underline"
+                  >
+                    {player.club}
+                  </a>
+                ) : (
+                  <span className="text-muted-foreground">{player.club}</span>
+                )}
+              </div>
               <div className="px-3 py-2.5 w-14">
                 <AvgBadge value={player.avg} />
               </div>
@@ -151,7 +181,9 @@ export function ScoutTable({ filters, players, loading, mySquadId, onOffer }: Pr
               <div className="px-3 py-2.5 w-20 text-muted-foreground font-medium">
                 {player.salary}
               </div>
-              <div className={`px-3 py-2.5 w-16 font-bold ${ratingTextClass10(player.avg)}`}>{player.value}</div>
+              <div className={`px-3 py-2.5 w-16 font-bold ${ratingTextClass10(player.avg)}`}>
+                {player.value}
+              </div>
               <div className="w-20 px-3 py-2.5 flex justify-center">
                 <button
                   type="button"

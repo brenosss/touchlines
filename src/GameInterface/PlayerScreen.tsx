@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from "react";
-import { ArrowLeft, UserPlus } from "lucide-react";
+import { UserPlus } from "lucide-react";
+import { PageHeadline } from "@/GameInterface/Components/PageHeadline";
 import type { Squad, RosterPlayer } from "@/types/playerTypes";
 import { useGameSave } from "@/GameInterface/GameSaveProvider";
 import { toDisplayPlayer } from "@/GameInterface/playerHelpers";
@@ -8,6 +9,7 @@ import { PlayerCard } from "@/GameInterface/Dashboard/PlayerCard";
 import { ClubLogo, clubLogoUrl } from "@/GameInterface/Components/ClubLogo";
 import { PlayerOfferModal } from "@/GameInterface/Components/PlayerOfferModal";
 import type { TransferRecord } from "@/types/transferTypes";
+import { sessionMatchesClubRoute } from "@/GameInterface/sessionClubMatch";
 
 export function PlayerScreen({
   playerId,
@@ -31,7 +33,7 @@ export function PlayerScreen({
       window.location.href = "/new-game";
       return;
     }
-    const isMyClub = league === session.leagueSlug && club === session.clubSlug;
+    const isMyClub = sessionMatchesClubRoute(session, league, club, mySquad);
     if (isMyClub && mySquad) {
       const found = mySquad.players.find((p) => p.id === playerId) ?? null;
       setPlayer(found);
@@ -58,8 +60,8 @@ export function PlayerScreen({
     return { ...dp, leagueSlug: league, clubSlug: club };
   }, [player, squadName, league, club]);
 
-  const mySquadId = session ? `${session.leagueSlug}_${session.clubSlug}` : "";
-  const isOwnPlayer = !!player && player.squadId === mySquadId;
+  const mySquadId = mySquad?.id ?? (session ? `${session.leagueSlug}_${session.clubSlug}` : "");
+  const isOwnPlayer = !!player && !!mySquadId && player.squadId === mySquadId;
 
   const backTo = `/squad/${league}/${club}`;
 
@@ -76,13 +78,7 @@ export function PlayerScreen({
   if (!player || !displayPlayer) {
     return (
       <div className="space-y-4 max-w-2xl p-6">
-        <a
-          href={backTo}
-          className="flex items-center gap-2 px-3 py-2 rounded-lg text-muted-foreground hover:text-primary hover:bg-primary/10 transition-all font-semibold no-underline w-fit"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          <span className="text-sm uppercase tracking-wider">Back to squad</span>
-        </a>
+        <PageHeadline hideTitle backHref={backTo} backLabel="Back to squad" />
         <p className="text-muted-foreground text-sm">Player not found.</p>
       </div>
     );
@@ -91,25 +87,22 @@ export function PlayerScreen({
   return (
     <div className="p-4 md:p-6 lg:p-8 pb-12 overflow-auto">
       <div className="max-w-6xl mx-auto space-y-5 md:space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <a
-            href={backTo}
-            className="flex items-center gap-2 px-3 py-2 rounded-lg text-muted-foreground hover:text-primary hover:bg-primary/10 transition-all font-semibold no-underline shrink-0"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            <span className="text-sm uppercase tracking-wider">Back</span>
-          </a>
-          {!isOwnPlayer && (
-            <button
-              type="button"
-              onClick={() => setOfferTarget(displayPlayer)}
-              className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary text-primary-foreground text-xs font-black uppercase tracking-wider glow-primary hover:scale-[1.02] transition-all cursor-pointer border-0 shrink-0"
-            >
-              <UserPlus className="w-4 h-4" />
-              Make offer
-            </button>
-          )}
-        </div>
+        <PageHeadline
+          hideTitle
+          backHref={backTo}
+          trailing={
+            !isOwnPlayer ? (
+              <button
+                type="button"
+                onClick={() => setOfferTarget(displayPlayer)}
+                className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary text-primary-foreground text-xs font-black uppercase tracking-wider glow-primary hover:scale-[1.02] transition-all cursor-pointer border-0 shrink-0"
+              >
+                <UserPlus className="w-4 h-4" />
+                Make offer
+              </button>
+            ) : undefined
+          }
+        />
 
         <a
           href={backTo}

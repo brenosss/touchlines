@@ -5,7 +5,12 @@
  */
 
 const ORDER: string[] = [
+  // Main roles (players whose stored position is the broad group)
   "GK",
+  "Defender",
+  "Midfielder",
+  "Forward",
+  // Detailed roles (used in formation/match contexts)
   "LB",
   "LWB",
   "CB",

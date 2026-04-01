@@ -14,7 +14,7 @@ export function DevelopmentWarnings({ warnings }: DevelopmentWarningsProps) {
             Status
           </h3>
         </div>
-        <div className="bg-green-500/10 border border-green-500/30 rounded-lg p-4">
+        <div className="bg-background/50 border border-border/30 rounded-lg p-4">
           <p className="text-green-400 font-medium m-0">No concerns at this time</p>
           <p className="text-sm text-muted-foreground mt-1 m-0">Development is progressing as expected</p>
         </div>
@@ -34,10 +34,10 @@ export function DevelopmentWarnings({ warnings }: DevelopmentWarningsProps) {
         {warnings.map((warning, idx) => (
           <div
             key={idx}
-            className="bg-yellow-500/10 border border-yellow-500/30 rounded-lg p-3 flex items-start gap-3"
+            className="bg-background/50 border border-border/30 rounded-lg p-3 flex items-start gap-3"
           >
             <AlertTriangle className="w-4 h-4 text-yellow-400 shrink-0 mt-0.5" />
-            <p className="text-sm text-yellow-200 font-medium m-0">{warning}</p>
+            <p className="text-sm text-foreground font-medium m-0">{warning}</p>
           </div>
         ))}
       </div>

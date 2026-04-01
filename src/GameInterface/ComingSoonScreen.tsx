@@ -1,6 +1,7 @@
-import { Construction, ArrowLeft } from "lucide-react";
+import { Construction } from "lucide-react";
 import { TopNavigation } from "@/GameInterface/Components/TopNavigation";
 import { StatusBar } from "@/GameInterface/Components/StatusBar";
+import { PageHeadline } from "@/GameInterface/Components/PageHeadline";
 
 const PAGE_META: Record<string, { title: string; description: string }> = {
   tactics:   { title: "Tactics",   description: "Set up your game plan, pressing triggers, and in-possession instructions." },
@@ -18,25 +19,28 @@ export function ComingSoonScreen() {
     <div className="min-h-screen bg-background flex flex-col">
       <TopNavigation />
 
-      <main className="flex-1 flex items-center justify-center p-6">
-        <div className="max-w-lg w-full text-center space-y-8">
-          <div className="relative inline-flex items-center justify-center">
+      <main className="flex-1 flex flex-col items-center p-6 pt-8">
+        <div className="max-w-lg w-full space-y-8">
+          <PageHeadline backHref="/dashboard" backLabel="Back to Dashboard">
+            {meta.title}
+          </PageHeadline>
+
+          <div className="relative flex justify-center w-full">
+            <div className="relative inline-flex items-center justify-center">
             <div className="absolute w-32 h-32 rounded-full bg-primary/10 animate-pulse" />
             <div className="relative w-24 h-24 rounded-2xl card-arcade border-glow flex items-center justify-center">
               <Construction className="w-10 h-10 text-primary" />
             </div>
+            </div>
           </div>
 
-          <div className="space-y-3">
-            <h1 className="text-3xl font-black font-display text-foreground uppercase tracking-wider m-0">
-              {meta.title}
-            </h1>
+          <div className="text-center space-y-3">
             <p className="text-sm text-muted-foreground leading-relaxed m-0">
               {meta.description}
             </p>
           </div>
 
-          <div className="card-arcade rounded-xl p-6 border-glow space-y-4">
+          <div className="card-arcade rounded-xl p-6 border-glow space-y-4 text-center">
             <p className="text-lg font-bold text-primary glow-text uppercase tracking-wider m-0 font-display">
               Coming Soon
             </p>
@@ -55,14 +59,6 @@ export function ComingSoonScreen() {
               ))}
             </div>
           </div>
-
-          <a
-            href="/dashboard"
-            className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-secondary/50 border border-border hover:border-primary/50 text-foreground font-semibold text-sm uppercase tracking-wider transition-all hover:scale-[1.02] no-underline"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            Back to Dashboard
-          </a>
         </div>
       </main>
 

@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
-import { ArrowLeft, ChevronLeft, ChevronRight, Trophy, X, Star } from "lucide-react";
+import { ChevronLeft, ChevronRight, Trophy, X, Star } from "lucide-react";
 import { Modal } from "@/GameInterface/Components/Modal";
+import { PageHeadline } from "@/GameInterface/Components/PageHeadline";
 import { SelectCombobox } from "@/GameInterface/Components/SelectCombobox";
 import type { LeagueData, LeagueTeam, StandingRow } from "@/types/playerTypes";
 import type { Fixture } from "@/types/calendarTypes";
@@ -8,6 +9,7 @@ import type { DayLog, MatchEvent } from "@/types/dayLogTypes";
 import { useGameSave } from "@/GameInterface/GameSaveProvider";
 import { ClubLogo, squadLogoUrl } from "@/GameInterface/Components/ClubLogo";
 import { ratingTextClass10 } from "@/GameInterface/scoreColors";
+import { clubSlugFromSquadId } from "@/backend/squadIdResolve";
 
 /** Derive W/D/L/GF/GA/GD/PTS/form from played fixtures. Always starts from zeros — no mock data. */
 function computeStandings(
@@ -71,7 +73,7 @@ function StandingsTable({
 }: {
   standings: StandingRow[];
   leagueSlug: string;
-  onClickSquad: (squadId: string) => void;
+  onClickSquad: (row: StandingRow) => void;
 }) {
   return (
     <div className="card-arcade rounded-xl overflow-hidden border-glow">
@@ -97,7 +99,7 @@ function StandingsTable({
           return (
             <div
               key={row.squadId}
-              onClick={() => onClickSquad(row.squadId)}
+              onClick={() => onClickSquad(row)}
               className={`grid grid-cols-[40px_1fr_50px_40px_40px_40px_40px_40px_50px_60px_120px] gap-2 px-4 py-2.5 hover:bg-secondary/30 transition-colors cursor-pointer border-l-4 ${
                 zone ? zoneColors[zone] : "border-l-transparent"
               }`}
@@ -106,7 +108,7 @@ function StandingsTable({
 
               <div className="flex items-center gap-3">
                 <ClubLogo
-                  logoUrl={squadLogoUrl(row.squadId, leagueSlug)}
+                  logoUrl={squadLogoUrl(row.squadId, leagueSlug, row.slug)}
                   primaryColor={row.colors[0]}
                   secondaryColor={row.colors[1]}
                   className="w-6 h-6 rounded shrink-0"
@@ -173,6 +175,9 @@ function FixturesPanel({
   const roundFixtures = leagueFixtures
     .filter(f => f.round === round)
     .sort((a, b) => a.date.localeCompare(b.date));
+
+  const clubSlugForFixture = (squadId: string) =>
+    standings.find(s => s.squadId === squadId)?.slug;
 
   const teamName = (squadId: string) =>
     standings.find(s => s.squadId === squadId)?.name ??
@@ -243,7 +248,7 @@ function FixturesPanel({
               <div className="flex items-center gap-3 justify-end">
                 <span className="font-semibold text-foreground text-sm">{teamName(f.home)}</span>
                 <ClubLogo
-                  logoUrl={squadLogoUrl(f.home, activeLeagueSlug)}
+                  logoUrl={squadLogoUrl(f.home, activeLeagueSlug, clubSlugForFixture(f.home))}
                   primaryColor={teamColors(f.home)[0]}
                   secondaryColor={teamColors(f.home)[1]}
                   className="w-6 h-6 rounded shrink-0"
@@ -265,7 +270,7 @@ function FixturesPanel({
               {/* Away */}
               <div className="flex items-center gap-3">
                 <ClubLogo
-                  logoUrl={squadLogoUrl(f.away, activeLeagueSlug)}
+                  logoUrl={squadLogoUrl(f.away, activeLeagueSlug, clubSlugForFixture(f.away))}
                   primaryColor={teamColors(f.away)[0]}
                   secondaryColor={teamColors(f.away)[1]}
                   className="w-6 h-6 rounded shrink-0"
@@ -314,6 +319,9 @@ function MatchStatsModal({
   leagueSlug: string;
   onClose: () => void;
 }) {
+  const clubSlugForEvent = (squadId: string) =>
+    standings.find(s => s.squadId === squadId)?.slug;
+
   const teamName = (squadId: string) =>
     standings.find(s => s.squadId === squadId)?.name ??
     squadId.split("_").slice(-1)[0]!.replace(/\b\w/g, c => c.toUpperCase());
@@ -398,7 +406,7 @@ function MatchStatsModal({
             <div className="flex items-center gap-3 flex-1 justify-end">
               <span className="font-black text-lg text-foreground">{homeName}</span>
               <ClubLogo
-                logoUrl={squadLogoUrl(event.home, leagueSlug)}
+                logoUrl={squadLogoUrl(event.home, leagueSlug, clubSlugForEvent(event.home))}
                 primaryColor={teamColors(event.home)[0]}
                 secondaryColor={teamColors(event.home)[1]}
                 className="w-8 h-8 rounded shrink-0"
@@ -412,7 +420,7 @@ function MatchStatsModal({
             </div>
             <div className="flex items-center gap-3 flex-1 justify-start">
               <ClubLogo
-                logoUrl={squadLogoUrl(event.away, leagueSlug)}
+                logoUrl={squadLogoUrl(event.away, leagueSlug, clubSlugForEvent(event.away))}
                 primaryColor={teamColors(event.away)[0]}
                 secondaryColor={teamColors(event.away)[1]}
                 className="w-8 h-8 rounded shrink-0"
@@ -498,36 +506,27 @@ export function LeagueTableScreen({ leagueSlug }: { leagueSlug?: string }) {
       });
   };
 
-  const handleClickSquad = (squadId: string) => {
-    const parts = squadId.split("_");
-    const leaguePart = parts.slice(0, activeSlug.split("_").length).join("_");
-    const clubPart = parts.slice(activeSlug.split("_").length).join("_");
-    window.location.href = `/squad/${leaguePart}/${clubPart}`;
+  const handleClickSquad = (row: StandingRow) => {
+    const clubPart =
+      row.slug ??
+      clubSlugFromSquadId(row.squadId, activeSlug);
+    window.location.href = `/squad/${activeSlug}/${clubPart}`;
   };
 
   return (
     <>
     <div className="p-4 overflow-auto">
       <div className="max-w-6xl mx-auto space-y-6">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-4">
-            <a
-              href="/dashboard"
-              className="flex items-center gap-2 px-3 py-2 rounded-lg text-muted-foreground hover:text-primary hover:bg-primary/10 transition-all font-semibold no-underline"
-            >
-              <ArrowLeft className="w-4 h-4" />
-              <span className="text-sm uppercase tracking-wider">Back</span>
-            </a>
-            <h1 className="text-2xl font-black font-display text-foreground uppercase tracking-wider">
-              League <span className="text-primary glow-text">Table</span>
-            </h1>
-          </div>
-          {active && (
-            <div className="text-sm text-muted-foreground font-semibold">
-              Season {active.season}
-            </div>
-          )}
-        </div>
+        <PageHeadline
+          backHref="/dashboard"
+          trailing={
+            active ? (
+              <div className="text-sm text-muted-foreground font-semibold">Season {active.season}</div>
+            ) : undefined
+          }
+        >
+          League <span className="text-primary glow-text">Table</span>
+        </PageHeadline>
 
         {leagues.length > 0 && (
           <SelectCombobox

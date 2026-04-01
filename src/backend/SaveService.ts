@@ -8,9 +8,34 @@ import type { SeasonData } from "@/types/calendarTypes";
 import type { Squad } from "@/types/playerTypes";
 import { emptySeasonLog } from "@/types/playerTypes";
 import type { TransferRecord } from "@/types/transferTypes";
+import type { TrainingIntensity } from "@/types/developmentTypes";
+import { DEFAULT_MIN_ENERGY_TO_TRAIN, DEFAULT_TRAINING_INTENSITY } from "@/types/developmentTypes";
 import type { StoredDayEvent, StoredDayLog, DayLog, TransferEvent } from "@/types/dayLogTypes";
+import { squadFileStemFromClubParam } from "@/backend/squadIdResolve";
 
 const DATA_DIR = new URL("../Data", import.meta.url).pathname;
+
+let leagueStandingsByLeague: Map<string, Array<{ squadId: string; slug?: string }>> | null = null;
+
+async function standingsMapFromDisk(): Promise<Map<string, Array<{ squadId: string; slug?: string }>>> {
+  if (leagueStandingsByLeague) return leagueStandingsByLeague;
+  const file = Bun.file(`${DATA_DIR}/leagueData.json`);
+  if (!(await file.exists())) {
+    leagueStandingsByLeague = new Map();
+    return leagueStandingsByLeague;
+  }
+  const leagues = (await file.json()) as Array<{
+    slug: string;
+    standings?: Array<{ squadId: string; slug?: string }>;
+  }>;
+  leagueStandingsByLeague = new Map(leagues.map((l) => [l.slug, l.standings ?? []]));
+  return leagueStandingsByLeague;
+}
+
+async function resolveSquadFileStem(leagueSlug: string, clubParam: string): Promise<string | null> {
+  const map = await standingsMapFromDisk();
+  return squadFileStemFromClubParam(map.get(leagueSlug), clubParam);
+}
 
 // ── SaveMeta: the light metadata stored in {saveId}.json ────────────────────
 
@@ -33,6 +58,10 @@ export interface SaveMeta {
   offside_trap?:   boolean;
   /** Current in-game date "YYYY-MM-DD". Advances as matches are played. */
   currentDate?: string;
+  /** Minimum fitness (0–100) for a player to participate in a training day. */
+  min_energy_to_train?: number;
+  /** Training load for your club’s sessions (advance-day simulation). */
+  training_intensity?: TrainingIntensity;
 }
 
 // ── SaveService ──────────────────────────────────────────────────────────────
@@ -136,16 +165,24 @@ export class SaveService {
 
   // ── Squads ─────────────────────────────────────────────────────────────────
 
-  getSquad(saveId: string, leagueSlug: string, clubSlug: string): Promise<Squad | null> {
-    return this.dal.readSquad(saveId, leagueSlug, clubSlug);
+  async getSquad(saveId: string, leagueSlug: string, clubSlug: string): Promise<Squad | null> {
+    let s = await this.dal.readSquad(saveId, leagueSlug, clubSlug);
+    if (s) return s;
+    const stem = await resolveSquadFileStem(leagueSlug, clubSlug);
+    if (stem && stem !== clubSlug) s = await this.dal.readSquad(saveId, leagueSlug, stem);
+    return s ?? null;
   }
 
-  saveSquad(saveId: string, leagueSlug: string, clubSlug: string, squad: Squad): Promise<void> {
-    return this.dal.writeSquad(saveId, leagueSlug, clubSlug, squad);
+  async saveSquad(saveId: string, leagueSlug: string, clubSlug: string, squad: Squad): Promise<void> {
+    const stem = (await resolveSquadFileStem(leagueSlug, clubSlug)) ?? clubSlug;
+    return this.dal.writeSquad(saveId, leagueSlug, stem, squad);
   }
 
-  squadExists(saveId: string, leagueSlug: string, clubSlug: string): Promise<boolean> {
-    return this.dal.squadExists(saveId, leagueSlug, clubSlug);
+  async squadExists(saveId: string, leagueSlug: string, clubSlug: string): Promise<boolean> {
+    if (await this.dal.squadExists(saveId, leagueSlug, clubSlug)) return true;
+    const stem = await resolveSquadFileStem(leagueSlug, clubSlug);
+    if (stem && stem !== clubSlug) return this.dal.squadExists(saveId, leagueSlug, stem);
+    return false;
   }
 
   getSquadsInLeague(saveId: string, leagueSlug: string): Promise<Squad[]> {
@@ -156,7 +193,10 @@ export class SaveService {
     return this.dal.listAllSquads(saveId);
   }
 
-  /** Split a full squadId (e.g. "la_liga_real_sociedad") into league + club by matching against existing league directories. */
+  /**
+   * Resolve a squad reference to league + club file slug.
+   * Supports legacy `leagueSlug_clubSlug` ids and internal ids (e.g. `squad__001`) via squad JSON + save layout.
+   */
   async resolveSquadId(saveId: string, squadId: string): Promise<{ leagueSlug: string; clubSlug: string } | null> {
     const leagues = await this.dal.listLeagues(saveId);
     leagues.sort((a, b) => b.length - a.length);
@@ -168,6 +208,11 @@ export class SaveService {
           return { leagueSlug: league, clubSlug };
         }
       }
+    }
+    const all = await this.dal.listAllSquads(saveId);
+    for (const s of all) {
+      if (s.id !== squadId) continue;
+      if (s.leagueSlug && s.slug) return { leagueSlug: s.leagueSlug, clubSlug: s.slug };
     }
     return null;
   }
@@ -274,6 +319,8 @@ export class SaveService {
       build_up:       body.build_up       ?? DEFAULT_TACTICS.build_up,
       offside_trap:   body.offside_trap   ?? DEFAULT_TACTICS.offside_trap,
       currentDate: season?.start,
+      min_energy_to_train: DEFAULT_MIN_ENERGY_TO_TRAIN,
+      training_intensity: DEFAULT_TRAINING_INTENSITY,
     };
 
     await this.dal.writeMeta(meta);

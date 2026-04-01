@@ -1,7 +1,8 @@
 import { useState, useEffect } from "react";
 import { Cloud, MapPin, Clock, User, ChevronRight, Settings, Search, Gauge, Shield, ArrowLeftRight, TrendingUp } from "lucide-react";
 import { useGameSave } from "@/GameInterface/GameSaveProvider";
-import type { Squad, RosterPlayer } from "@/types/playerTypes";
+import type { Squad, RosterPlayer, LeagueData } from "@/types/playerTypes";
+import { clubSlugFromSquadId, squadIdToClubSlugMap } from "@/backend/squadIdResolve";
 import { Player } from "@/Domain/Player";
 import type { Fixture } from "@/types/calendarTypes";
 import {
@@ -98,14 +99,23 @@ function getMatchMeta(date: string, clubName: string, isHome: boolean) {
 
 interface FormationSlotDef { role: string; }
 
+/** Returns the label to show for a role in the match preview.
+ *  Specific roles (CB, CM, ST…) are shown as-is.
+ *  Main roles (Defender, Midfielder, Forward) fall back to their abbreviation. */
+function roleLabel(role: string): string {
+  // If the role is already a main-role key, show the short abbreviation
+  if (role in MAIN_ROLE_ABBR) return MAIN_ROLE_ABBR[role as keyof typeof MAIN_ROLE_ABBR];
+  // Otherwise it's a specific role — display it directly (CB, CM, ST…)
+  return role;
+}
+
 function RoleBadge({ role, align }: { role: string; align: "left" | "right" }) {
-  const mainRole = getMainRole(role);
   const color = getPositionColor(role);
   return (
     <span
       className={`text-[9px] font-black uppercase tracking-wider shrink-0 w-7 ${align === "right" ? "text-right" : ""} ${color}`}
     >
-      {MAIN_ROLE_ABBR[mainRole]}
+      {roleLabel(role)}
     </span>
   );
 }
@@ -275,6 +285,7 @@ export function MatchPreviewScreen() {
   const [fixture, setFixture] = useState<Fixture | null>(null);
   const [mySquadId, setMySquadId] = useState<string>("");
   const [opponentSquad, setOpponentSquad] = useState<Squad | null>(null);
+  const [activeLeagueData, setActiveLeagueData] = useState<LeagueData | null>(null);
   const [loading, setLoading] = useState(true);
   const [noMatchDay, setNoMatchDay] = useState(false);
   const [matchSetupError, setMatchSetupError] = useState<string | null>(null);
@@ -288,53 +299,85 @@ export function MatchPreviewScreen() {
     }
 
     const s = session;
-    const squadId = `${s.leagueSlug}_${s.clubSlug}`;
-    setMySquadId(squadId);
+    let cancelled = false;
+    setLoading(true);
+    setMatchSetupError(null);
+    setNoMatchDay(false);
 
-    fetch(`/api/match-setup?saveId=${encodeURIComponent(s.saveId)}`)
-      .then(async (r) => {
-        const j = (await r.json()) as Record<string, unknown>;
-        if (!r.ok) {
-          throw new Error(typeof j.error === "string" ? j.error : `match-setup failed (${r.status})`);
+    void (async () => {
+      try {
+        const [setupR, mySquadR, leaguesR] = await Promise.all([
+          fetch(`/api/match-setup?saveId=${encodeURIComponent(s.saveId)}`).then(async (r) => {
+            const j = (await r.json()) as Record<string, unknown>;
+            if (!r.ok) {
+              throw new Error(typeof j.error === "string" ? j.error : `match-setup failed (${r.status})`);
+            }
+            return j as unknown as MatchSetupData;
+          }),
+          fetch(`/api/saves/${s.saveId}/squad/${s.leagueSlug}/${s.clubSlug}`),
+          fetch(`/api/leagues`).then((r) => r.json() as Promise<LeagueData[]>),
+        ]);
+
+        if (cancelled) return;
+
+        const leagueRows = leaguesR.find((l) => l.slug === s.leagueSlug) ?? null;
+        setActiveLeagueData(leagueRows);
+        const idToClubSlug = leagueRows ? squadIdToClubSlugMap(leagueRows.standings) : undefined;
+
+        let myInternalId: string;
+        if (mySquadR.ok) {
+          const mySquad = (await mySquadR.json()) as Squad;
+          myInternalId = mySquad.id;
+        } else {
+          myInternalId = `${s.leagueSlug}_${s.clubSlug}`;
         }
-        return j as unknown as MatchSetupData;
-      })
-      .then((setup) => {
-        setMatchSetup(setup);
+        setMySquadId(myInternalId);
+        setMatchSetup(setupR);
 
         const calendar = fixtures;
         const currentDate = simDate ?? s.currentDate ?? "";
-        const todayFixture = calendar.find(
-          (f) =>
-            f.date === currentDate &&
-            (f.home === squadId || f.away === squadId) &&
-            !f.played,
-        ) ?? null;
+        const todayFixture =
+          calendar.find(
+            (f) =>
+              f.date === currentDate &&
+              (f.home === myInternalId || f.away === myInternalId) &&
+              !f.played,
+          ) ?? null;
 
         if (!todayFixture) {
           setNoMatchDay(true);
-          setTimeout(() => { window.location.href = "/dashboard"; }, 1500);
+          setTimeout(() => {
+            window.location.href = "/dashboard";
+          }, 1500);
           return;
         }
 
         setFixture(todayFixture);
 
-        const isHome = todayFixture.home === squadId;
+        const isHome = todayFixture.home === myInternalId;
         const oppId = isHome ? todayFixture.away : todayFixture.home;
-        const oppSlug = oppId.startsWith(s.leagueSlug + "_")
-          ? oppId.slice(s.leagueSlug.length + 1)
-          : oppId;
+        const oppSlug = clubSlugFromSquadId(oppId, s.leagueSlug, idToClubSlug);
 
-        fetch(`/api/saves/${s.saveId}/squad/${s.leagueSlug}/${oppSlug}`)
-          .then((r) => r.json() as Promise<Squad>)
-          .then(setOpponentSquad)
-          .catch(() => setOpponentSquad(setup.opponentSquad));
-      })
-      .catch((e) => {
-        setMatchSetupError(e instanceof Error ? e.message : String(e));
-      })
-      .finally(() => setLoading(false));
-  }, [saveLoading, session?.saveId]);
+        try {
+          const oppR = await fetch(`/api/saves/${s.saveId}/squad/${s.leagueSlug}/${oppSlug}`);
+          if (oppR.ok) setOpponentSquad((await oppR.json()) as Squad);
+          else setOpponentSquad(setupR.opponentSquad);
+        } catch {
+          setOpponentSquad(setupR.opponentSquad);
+        }
+      } catch (e) {
+        if (!cancelled) {
+          setMatchSetupError(e instanceof Error ? e.message : String(e));
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [saveLoading, session?.saveId, session?.leagueSlug, session?.clubSlug, fixtures, simDate]);
 
   async function handleCommenceMatch() {
     if (!session || commencing) return;
@@ -387,9 +430,16 @@ export function MatchPreviewScreen() {
 
   const isHome = fixture ? fixture.home === mySquadId : true;
   const opponentId = fixture ? (isHome ? fixture.away : fixture.home) : "";
-  const opponentName = opponentId
-    ? squadIdToName(opponentId, session.leagueSlug)
-    : (opponentSquad?.name ?? "Opponent");
+  const standingIdMap = activeLeagueData
+    ? squadIdToClubSlugMap(activeLeagueData.standings)
+    : undefined;
+  const opponentFileSlug = opponentId
+    ? clubSlugFromSquadId(opponentId, session.leagueSlug, standingIdMap)
+    : undefined;
+  const opponentName =
+    (opponentId && activeLeagueData?.standings.find((t) => t.squadId === opponentId)?.name) ??
+    opponentSquad?.name ??
+    (opponentId ? squadIdToName(opponentId, session.leagueSlug) : "Opponent");
 
   const myFormationId = matchSetup?.myFormation?.id ?? session.formation;
   const oppFormationId = matchSetup?.oppFormation?.id ?? "4-3-3";
@@ -412,8 +462,8 @@ export function MatchPreviewScreen() {
   const matchday = fixture?.round ?? 1;
 
   const myLogoUrl  = `/api/logos/${session.leagueSlug}/${session.clubSlug}`;
-  const oppLogoUrl = opponentId
-    ? `/api/logos/${session.leagueSlug}/${opponentId.startsWith(session.leagueSlug + "_") ? opponentId.slice(session.leagueSlug.length + 1) : opponentId}`
+  const oppLogoUrl = opponentFileSlug
+    ? `/api/logos/${session.leagueSlug}/${opponentFileSlug}`
     : undefined;
 
   // Assign home/away

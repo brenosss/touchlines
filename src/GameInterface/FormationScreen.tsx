@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { Gauge, Shield, ArrowLeftRight, TrendingUp, Save, Users, UserPlus, Star, Zap, AlertTriangle } from "lucide-react";
 import { TopNavigation } from "@/GameInterface/Components/TopNavigation";
 import { StatusBar } from "@/GameInterface/Components/StatusBar";
+import { PageHeadline } from "@/GameInterface/Components/PageHeadline";
 import { updateSaveFormation, updateSaveTactics, saveFormationAndTactics } from "@/GameInterface/gameSession";
 import { useGameSave } from "@/GameInterface/GameSaveProvider";
 import type { GameSession } from "@/GameInterface/gameSession";
@@ -19,7 +20,12 @@ import type { Squad, RosterPlayer } from "@/types/playerTypes";
 import { Player } from "@/Domain/Player";
 import { getMainRole, MAIN_ROLE_ABBR } from "@/GameInterface/positionHelpers";
 import { ratingTextClass10 } from "@/GameInterface/scoreColors";
-import { autoFillLineup, isOutOfPosition } from "@/GameInterface/lineupHelpers";
+import {
+  autoFillLineup,
+  buildSlotAlignedLineup,
+  isOutOfPosition,
+  slotRoleFitRank,
+} from "@/GameInterface/lineupHelpers";
 
 interface FormationOption {
   id: string;
@@ -120,6 +126,18 @@ export function FormationScreen() {
       .catch(() => setSlots([]));
   }, [formationId]);
 
+  useEffect(() => {
+    if (selectedSlotIdx === null) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setSelectedSlotIdx(null);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [selectedSlotIdx]);
+
   async function handleSelectFormation(id: string) {
     if (!session || id === formationId || updating) return;
     setUpdating(true);
@@ -152,9 +170,9 @@ export function FormationScreen() {
     if (!session || saveStatus === "saving" || !squad) return;
     setSaveStatus("saving");
     try {
-      const starting11Ids = getOrderedPlayers(squad.players)
-        .slice(0, 11)
-        .map((p) => p.id);
+      const starting11Ids = [...lineup];
+      while (starting11Ids.length < 11) starting11Ids.push("");
+      const toSave = starting11Ids.slice(0, 11);
       const updated = await saveFormationAndTactics(session.saveId, {
         formation:      formationId,
         pressing_style: session.pressing_style,
@@ -162,47 +180,15 @@ export function FormationScreen() {
         width:          session.width,
         build_up:       session.build_up,
         offside_trap:   session.offside_trap,
-        lineup:         starting11Ids,
+        lineup:         toSave,
       });
       mergeSession(updated);
-      setLineup(starting11Ids);
+      setLineup(toSave);
       setSaveStatus("saved");
       setTimeout(() => setSaveStatus("idle"), 2000);
     } catch {
       setSaveStatus("idle");
     }
-  }
-
-  /** Resolve ordered starting 11: lineup IDs placed at their exact slot indices, remaining squad players fill gaps then bench. */
-  function getOrderedPlayers(players: RosterPlayer[]): RosterPlayer[] {
-    const byId = new Map(players.map(p => [p.id, p]));
-    const slotCount = Math.max(lineup.length, 11);
-    const ordered: (RosterPlayer | undefined)[] = new Array(slotCount).fill(undefined);
-    const used = new Set<string>();
-
-    for (let i = 0; i < lineup.length; i++) {
-      const id = lineup[i];
-      if (id) {
-        const p = byId.get(id);
-        if (p) { ordered[i] = p; used.add(id); }
-      }
-    }
-
-    const remaining = players.filter(p => !used.has(p.id));
-    let ri = 0;
-    for (let i = 0; i < slotCount; i++) {
-      if (!ordered[i] && ri < remaining.length) {
-        ordered[i] = remaining[ri];
-        used.add(remaining[ri]!.id);
-        ri++;
-      }
-    }
-
-    const result = ordered.filter((p): p is RosterPlayer => p !== undefined);
-    for (const p of players) {
-      if (!used.has(p.id)) result.push(p);
-    }
-    return result;
   }
 
   function handleSlotClick(slotIdx: number) {
@@ -250,9 +236,25 @@ export function FormationScreen() {
   const forwards = parts[parts.length - 1] ?? 0;
   const midfielders = parts.slice(1, -1).reduce((a, b) => a + b, 0);
 
-  const allOrdered = squad ? getOrderedPlayers(squad.players) : [];
-  const starting = allOrdered.slice(0, 11);
-  const bench = allOrdered.slice(11);
+  const startingBySlot = squad ? buildSlotAlignedLineup(squad.players, lineup) : Array<RosterPlayer | undefined>(11).fill(undefined);
+  const usedInXi = new Set(
+    startingBySlot.filter((p): p is RosterPlayer => p !== undefined).map((p) => p.id),
+  );
+  const bench = squad ? squad.players.filter((p) => !usedInXi.has(p.id)) : [];
+
+  const targetSlotRole =
+    selectedSlotIdx !== null && slots[selectedSlotIdx] ? slots[selectedSlotIdx]!.role : undefined;
+
+  const benchOrderedForSlot =
+    targetSlotRole && bench.length > 0
+      ? [...bench].sort((a, b) => {
+          const fit = slotRoleFitRank(b, targetSlotRole) - slotRoleFitRank(a, targetSlotRole);
+          if (fit !== 0) return fit;
+          return (
+            Player.weightedScore(b.stats, targetSlotRole) - Player.weightedScore(a.stats, targetSlotRole)
+          );
+        })
+      : bench;
 
   if (saveLoading || !session) {
     return (
@@ -268,36 +270,34 @@ export function FormationScreen() {
 
       <main className="flex-1 p-4 overflow-auto">
         <div className="max-w-7xl mx-auto space-y-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <h1 className="text-2xl font-black font-display text-foreground uppercase tracking-wider m-0">
-                Formation <span className="text-primary glow-text">& Tactics</span>
-              </h1>
-              <p className="text-sm text-muted-foreground mt-1 m-0">
-                Formation defines where players operate; tactics define how they behave. Click Save to write to your game file.
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={handleAutoFill}
-                disabled={!squad || slots.length === 0}
-                className="flex items-center gap-2 py-3 px-4 rounded-xl bg-secondary text-foreground font-bold text-sm uppercase tracking-wider cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed hover:scale-[1.02] active:scale-[0.98] transition-transform border border-border/50 hover:border-primary/40 hover:bg-primary/10"
-              >
-                <Users className="w-4 h-4" />
-                Auto Position
-              </button>
-              <button
-                type="button"
-                onClick={handleSave}
-                disabled={saveStatus === "saving" || !session}
-                className="flex items-center gap-2 py-3 px-6 rounded-xl bg-primary text-primary-foreground font-bold text-sm uppercase tracking-wider glow-primary-sm cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed hover:scale-[1.02] active:scale-[0.98] transition-transform border-0"
-              >
-                <Save className="w-4 h-4" />
-                {saveStatus === "saving" ? "Saving…" : saveStatus === "saved" ? "Saved!" : "Save"}
-              </button>
-            </div>
-          </div>
+          <PageHeadline
+            backHref="/dashboard"
+            subtitle="Formation defines where players operate; tactics define how they behave. Click Save to write to your game file."
+            trailing={
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleAutoFill}
+                  disabled={!squad || slots.length === 0}
+                  className="flex items-center gap-2 py-3 px-4 rounded-xl bg-secondary text-foreground font-bold text-sm uppercase tracking-wider cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed hover:scale-[1.02] active:scale-[0.98] transition-transform border border-border/50 hover:border-primary/40 hover:bg-primary/10"
+                >
+                  <Users className="w-4 h-4" />
+                  Auto Position
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSave}
+                  disabled={saveStatus === "saving" || !session}
+                  className="flex items-center gap-2 py-3 px-6 rounded-xl bg-primary text-primary-foreground font-bold text-sm uppercase tracking-wider glow-primary-sm cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed hover:scale-[1.02] active:scale-[0.98] transition-transform border-0"
+                >
+                  <Save className="w-4 h-4" />
+                  {saveStatus === "saving" ? "Saving…" : saveStatus === "saved" ? "Saved!" : "Save"}
+                </button>
+              </div>
+            }
+          >
+            Formation <span className="text-primary glow-text">& Tactics</span>
+          </PageHeadline>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
             {/* Formation Selector — absolute inside cell so pitch dictates row height */}
@@ -369,7 +369,7 @@ export function FormationScreen() {
               <FormationPitch
                 slots={slots}
                 formationId={formationId}
-                players={starting}
+                players={startingBySlot}
                 selectedSlotIdx={selectedSlotIdx}
                 onSlotClick={handleSlotClick}
                 getOutOfPosition={(player, slotRole) => isOutOfPosition(player, slotRole)}
@@ -416,25 +416,45 @@ export function FormationScreen() {
 
                 <div className="flex-1 overflow-y-auto space-y-2 min-h-0">
                   {benchTab === "starting" ? (
-                    starting.map((player, idx) => (
-                      <SquadPlayerRow
-                        key={player.id}
-                        player={player}
-                        slotLabel={slots[idx]?.role}
-                        showSlot
-                        selected={selectedSlotIdx === idx}
-                        outOfPosition={slots[idx] ? isOutOfPosition(player, slots[idx]!.role) : false}
-                        onClick={() => handleSlotClick(idx)}
-                      />
-                    ))
+                    startingBySlot.map((player, idx) =>
+                      player ? (
+                        <SquadPlayerRow
+                          key={player.id}
+                          player={player}
+                          slotLabel={slots[idx]?.role}
+                          ratingRole={slots[idx]?.role}
+                          showSlot
+                          selected={selectedSlotIdx === idx}
+                          outOfPosition={slots[idx] ? isOutOfPosition(player, slots[idx]!.role) : false}
+                          onClick={() => handleSlotClick(idx)}
+                        />
+                      ) : (
+                        <button
+                          key={`empty-slot-${idx}`}
+                          type="button"
+                          onClick={() => handleSlotClick(idx)}
+                          className={`flex w-full items-center gap-2 p-2 rounded-lg border text-left transition-colors cursor-pointer border-dashed ${
+                            selectedSlotIdx === idx
+                              ? "bg-primary/20 border-primary/50"
+                              : "bg-muted/20 border-border/50 hover:bg-muted/40"
+                          }`}
+                        >
+                          <span className="text-[9px] font-black uppercase tracking-wider text-muted-foreground w-6 shrink-0">
+                            {slots[idx]?.role?.slice(0, 2) ?? "—"}
+                          </span>
+                          <span className="text-xs text-muted-foreground">Empty slot — tap to fill</span>
+                        </button>
+                      ),
+                    )
                   ) : (
                     bench.length === 0 ? (
                       <p className="text-xs text-muted-foreground text-center py-4 m-0">No bench players</p>
                     ) : (
-                      bench.map((player) => (
+                      benchOrderedForSlot.map((player) => (
                         <SquadPlayerRow
                           key={player.id}
                           player={player}
+                          ratingRole={targetSlotRole}
                           onClick={selectedSlotIdx !== null ? () => handleAssignPlayer(player) : undefined}
                           highlight={selectedSlotIdx !== null}
                         />
@@ -446,7 +466,7 @@ export function FormationScreen() {
                 <div className="mt-4 pt-3 border-t border-border/30 shrink-0">
                   <p className="text-[10px] text-muted-foreground text-center m-0">
                     {benchTab === "starting"
-                      ? `${starting.length} players in starting lineup`
+                      ? `${startingBySlot.filter(Boolean).length} players in starting lineup`
                       : `${bench.length} players on bench`}
                   </p>
                 </div>
@@ -484,6 +504,7 @@ export function FormationScreen() {
 function SquadPlayerRow({
   player,
   slotLabel,
+  ratingRole,
   showSlot,
   selected,
   highlight,
@@ -492,16 +513,24 @@ function SquadPlayerRow({
 }: {
   player: RosterPlayer;
   slotLabel?: string;
+  /** Role used for weighted rating (formation slot). Falls back to slotLabel then primary position. */
+  ratingRole?: string;
   showSlot?: boolean;
   selected?: boolean;
   highlight?: boolean;
   outOfPosition?: boolean;
   onClick?: () => void;
 }) {
-  const pos = slotLabel ?? player.positions[0] ?? "CM";
-  const avg = Player.weightedScore(player.stats, pos);
+  const scorePos = ratingRole ?? slotLabel ?? player.positions[0] ?? "CM";
+  const avg = Player.weightedScore(player.stats, scorePos);
   const energy = player.seasonLog?.fitness ?? 100;
-  const mainRole = getMainRole(slotLabel ?? player.positions[0] ?? "");
+  const badgePos =
+    showSlot && slotLabel
+      ? slotLabel
+      : ratingRole != null && !slotLabel
+        ? (player.positions[0] ?? "CM")
+        : (slotLabel ?? player.positions[0] ?? "CM");
+  const mainRole = getMainRole(badgePos);
   const textColor = ROLE_BADGE_COLORS[mainRole] ?? "text-muted-foreground";
 
   return (
@@ -535,7 +564,9 @@ function SquadPlayerRow({
           <div className="flex items-center gap-1.5">
             <p className="font-semibold text-sm text-foreground truncate m-0">{player.name}</p>
             {outOfPosition && (
-              <AlertTriangle className="w-3 h-3 text-amber-400 shrink-0" title="Out of position" />
+              <span title="Out of position">
+                <AlertTriangle className="w-3 h-3 text-amber-400 shrink-0" aria-hidden />
+              </span>
             )}
           </div>
           <div className="flex items-center gap-3 text-[10px] mt-0.5">
@@ -669,7 +700,8 @@ function FormationPitch({
 }: {
   slots: FormationSlot[];
   formationId: string;
-  players: RosterPlayer[];
+  /** One entry per slot index; undefined = empty slot. */
+  players: (RosterPlayer | undefined)[];
   selectedSlotIdx: number | null;
   onSlotClick: (slotIdx: number) => void;
   getOutOfPosition?: (player: RosterPlayer, slotRole: string) => boolean;
@@ -775,7 +807,10 @@ function FormationPitch({
                       {oop && (
                         <div className="flex items-center gap-1 mb-2 text-[10px] text-amber-400">
                           <AlertTriangle className="w-3 h-3" />
-                          <span>Out of position — natural: {player.positions.join(", ")}</span>
+                          <span>
+                            Out of position — primary: {player.positions[0] ?? "—"} (
+                            {MAIN_ROLE_ABBR[getMainRole(player.positions[0] ?? "CM")]})
+                          </span>
                         </div>
                       )}
                       <div className="space-y-2">

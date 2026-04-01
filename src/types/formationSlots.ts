@@ -1,4 +1,5 @@
 import type { PlayerRole } from '@/GameEngine/types';
+import { PITCH_LENGTH, PITCH_WIDTH } from '@/GameEngine/Domain/pitch';
 
 /** A formation slot as stored in formation JSONs — absolute coords in yards. */
 export interface FormationShape {
@@ -13,9 +14,6 @@ export interface FormationSlot {
   x: number;
   y: number;
 }
-
-const PITCH_LENGTH = 115;
-const PITCH_WIDTH  = 74;
 
 /**
  * Expand a formation's slot array into display positions (0–100 scale).

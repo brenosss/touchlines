@@ -1,12 +1,15 @@
 import { useState, useEffect } from "react";
-import { ArrowLeft } from "lucide-react";
+import { PageHeadline } from "@/GameInterface/Components/PageHeadline";
 import type { LeagueData, LeagueTeam, Squad } from "@/types/playerTypes";
 import { simulateMatch } from "@/GameEngine/Domain/SimulateMatch";
 import type { MatchResult } from "@/GameEngine/Domain/SimulateMatch";
 import { useGameSave } from "@/GameInterface/GameSaveProvider";
+import { clubSlugFromSquadId, squadIdToClubSlugMap } from "@/backend/squadIdResolve";
 
-function clubSlug(squadId: string, leagueSlug: string): string {
-  return squadId.replace(`${leagueSlug}_`, "");
+function standingClubFileSlug(squadId: string, leagueSlug: string, leagues: LeagueData[]): string {
+  const L = leagues.find((l) => l.slug === leagueSlug);
+  const m = L ? squadIdToClubSlugMap(L.standings) : undefined;
+  return clubSlugFromSquadId(squadId, leagueSlug, m);
 }
 
 async function fetchSquad(saveId: string, league: string, club: string): Promise<Squad> {
@@ -36,15 +39,18 @@ function TeamSelector({
   function handleLeagueChange(slug: string) {
     setSelectedLeague(slug);
     const first = leagues.find((l) => l.slug === slug)?.standings[0];
-    if (first) onChange({ league: slug, club: clubSlug(first.squadId, slug) });
+    if (first) onChange({ league: slug, club: standingClubFileSlug(first.squadId, slug, leagues) });
   }
 
   function handleClubChange(squadId: string) {
-    onChange({ league: selectedLeague, club: clubSlug(squadId, selectedLeague) });
+    onChange({
+      league: selectedLeague,
+      club: standingClubFileSlug(squadId, selectedLeague, leagues),
+    });
   }
 
   const selectedClub = clubs.find(
-    (c) => clubSlug(c.squadId, selectedLeague) === value?.club
+    (c) => standingClubFileSlug(c.squadId, selectedLeague, leagues) === value?.club
   );
 
   const inputClass =
@@ -85,8 +91,10 @@ function TeamSelector({
           className={inputClass}
           value={
             value
-              ? clubs.find((c) => clubSlug(c.squadId, selectedLeague) === value.club)
-                  ?.squadId ?? ""
+              ? clubs.find(
+                  (c) =>
+                    standingClubFileSlug(c.squadId, selectedLeague, leagues) === value.club,
+                )?.squadId ?? ""
               : ""
           }
           onChange={(e) => handleClubChange(e.target.value)}
@@ -249,10 +257,13 @@ export function SimulationScreen() {
           const first = data[0]!;
           const slug = first.slug;
           const clubs = first.standings;
-          setTeamA({ league: slug, club: clubSlug(clubs[0]!.squadId, slug) });
+          setTeamA({
+            league: slug,
+            club: standingClubFileSlug(clubs[0]!.squadId, slug, data),
+          });
           setTeamB({
             league: slug,
-            club: clubSlug(clubs[1]?.squadId ?? clubs[0]!.squadId, slug),
+            club: standingClubFileSlug(clubs[1]?.squadId ?? clubs[0]!.squadId, slug, data),
           });
         }
         setLoadingLeagues(false);
@@ -291,23 +302,15 @@ export function SimulationScreen() {
 
   return (
     <div className="w-full max-w-3xl space-y-6 p-6">
-      <div className="flex items-center gap-3">
-        <a
-          href="/"
-          className="flex items-center gap-2 px-3 py-2 rounded-lg text-muted-foreground hover:text-primary hover:bg-primary/10 transition-all font-semibold no-underline"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          <span className="text-sm uppercase tracking-wider">Back</span>
-        </a>
-        <div>
-          <h1 className="text-xl font-black font-display text-foreground m-0 uppercase tracking-wider">
-            Match <span className="text-primary glow-text">Simulation</span>
-          </h1>
-          <p className="text-xs text-muted-foreground m-0 mt-0.5">
-            Headless engine · no rendering · same rules
-          </p>
-        </div>
-      </div>
+      <PageHeadline
+        backHref="/"
+        size="md"
+        subtitle={
+          <span className="text-xs text-muted-foreground block m-0">Headless engine · no rendering · same rules</span>
+        }
+      >
+        Match <span className="text-primary glow-text">Simulation</span>
+      </PageHeadline>
 
       <div className="card-arcade rounded-xl border-glow p-5">
         <div className="flex gap-6 items-start">

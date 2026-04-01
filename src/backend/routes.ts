@@ -9,6 +9,7 @@ import { emptySeasonLog } from "@/types/playerTypes";
 import { simulateMatch } from "@/GameEngine/Domain/SimulateMatch";
 import { DEFAULT_TACTICS } from "@/types/tacticsTypes";
 import type { TacticsSave } from "@/types/tacticsTypes";
+import { clubSlugFromSquadId, squadIdToClubSlugMap } from "@/backend/squadIdResolve";
 
 const DATA_DIR       = new URL("../Data",            import.meta.url).pathname;
 const FORMATIONS_DIR = new URL("../Data/formations", import.meta.url).pathname;
@@ -19,11 +20,27 @@ export const apiRoutes = {
   ...transferRoutes,
 
   "/api/logos/:league/:club": async (req: Request & { params: Record<string, string> }) => {
-    const { league, club } = req.params;
-    const file = Bun.file(`${DATA_DIR}/squads/${league}/${club}.svg`);
-    if (!(await file.exists()))
-      return new Response("not found", { status: 404 });
-    return new Response(file, { headers: { "content-type": "image/svg+xml", "cache-control": "public, max-age=86400" } });
+    const { league } = req.params;
+    let club = req.params.club;
+    // Resolve numeric team IDs (e.g. "157") to slug (e.g. "bayern_munchen") via leagueData.json
+    if (/^\d+$/.test(club)) {
+      const leagueFile = Bun.file(`${DATA_DIR}/leagueData.json`);
+      if (await leagueFile.exists()) {
+        const leagues = (await leagueFile.json()) as Array<{ slug: string; standings?: Array<{ squadId: string; slug?: string }> }>;
+        const leagueEntry = leagues.find(l => l.slug === league);
+        const row = leagueEntry?.standings?.find(s => s.squadId === club);
+        if (row?.slug) club = row.slug;
+      }
+    }
+
+    const svg = Bun.file(`${DATA_DIR}/logos/${league}/${club}.svg`);
+    if (await svg.exists())
+      return new Response(svg, { headers: { "content-type": "image/svg+xml", "cache-control": "public, max-age=86400" } });
+    const png = Bun.file(`${DATA_DIR}/logos/${league}/${club}.png`);
+    if (await png.exists())
+      return new Response(png, { headers: { "content-type": "image/png", "cache-control": "public, max-age=86400" } });
+
+    return new Response("not found", { status: 404 });
   },
 
   "/api/formations": async () => {
@@ -61,6 +78,16 @@ export const apiRoutes = {
     req: Request & { params: Record<string, string> },
   ) => {
     const { saveId, league, club } = req.params;
+    if (req.method === "PUT") {
+      const squad = await saveService.getSquad(saveId!, league!, club!);
+      if (!squad) return Response.json({ error: "save squad not found" }, { status: 404 });
+      const body = await req.json() as { finances?: Partial<import("@/types/playerTypes").ClubFinances> };
+      if (body.finances) {
+        squad.finances = { ...squad.finances, ...body.finances } as import("@/types/playerTypes").ClubFinances;
+      }
+      await saveService.saveSquad(saveId!, league!, club!, squad);
+      return Response.json(squad);
+    }
     const squad = await saveService.getSquad(saveId!, league!, club!);
     if (!squad) return Response.json({ error: "save squad not found" }, { status: 404 });
     return Response.json(squad);
@@ -148,12 +175,13 @@ export const apiRoutes = {
     const leagueFile = Bun.file(`${DATA_DIR}/leagueData.json`);
     const leagues    = (await leagueFile.json()) as Array<{
       slug: string;
-      standings: Array<{ squadId: string }>;
+      standings: Array<{ squadId: string; slug?: string }>;
     }>;
     const league    = leagues.find((l) => l.slug === save.leagueSlug);
-    const mySquadId = `${save.leagueSlug}_${save.clubSlug}`;
-    const oppRow    = league?.standings.find((s) => s.squadId !== mySquadId);
-    const oppSlug   = oppRow?.squadId.replace(`${save.leagueSlug}_`, "") ?? null;
+    const myInternalId = mySquad.id;
+    const idToClubSlug = league ? squadIdToClubSlugMap(league.standings) : undefined;
+    const oppRow     = league?.standings.find((s) => s.squadId !== myInternalId);
+    const oppSlug    = oppRow ? clubSlugFromSquadId(oppRow.squadId, save.leagueSlug, idToClubSlug) : null;
 
     let opponentSquad = null;
     if (oppSlug) {

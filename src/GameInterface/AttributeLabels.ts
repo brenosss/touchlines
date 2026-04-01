@@ -15,7 +15,6 @@ export type AttributeId =
   | "stamina"
   | "heading"
   | "strength"
-  | "positioning"
   | "reflex"
   | "jump";
 
@@ -81,11 +80,6 @@ export const ATTRIBUTE_LABELS: Record<AttributeId, AttributeLabel> = {
     label: "Strength",
     description: "Physical power in duels, holding up play, and shot force.",
   },
-  positioning: {
-    id: "positioning",
-    label: "Positioning",
-    description: "How well the player reads the game and occupies optimal positions.",
-  },
   reflex: {
     id: "reflex",
     label: "Reflex",
@@ -109,7 +103,7 @@ export const ATTRIBUTE_GROUPS: { title: string; ids: AttributeId[] }[] = [
   },
   {
     title: "Mental",
-    ids: ["vision", "pressing", "positioning"],
+    ids: ["vision", "pressing"],
   },
   {
     title: "Physical",

@@ -1,6 +1,8 @@
 /**
  * Centralized 0–10 rating colors (overall avg, stat values, badges).
  * Use everywhere a numeric player score is shown so scout, squad, dashboard, and player page match.
+ *
+ * Tiers: below 4 gray · 5–5.99 muted · 6 light blue · 7 blue · 8 light green · 9+ primary (no red).
  */
 
 function clamp10(value: number): number {
@@ -13,11 +15,12 @@ function clamp10(value: number): number {
  */
 export function ratingBadgeClasses10(value: number): string {
   const v = clamp10(value);
-  if (v >= 8) return "bg-primary/20 text-primary border-primary/50";
+  if (v >= 9) return "bg-primary/20 text-primary border-primary/50";
+  if (v >= 8) return "bg-emerald-400/15 text-emerald-300 border-emerald-400/45";
   if (v >= 7) return "bg-blue-500/20 text-blue-400 border-blue-500/50";
-  if (v >= 6) return "bg-muted text-foreground border-border";
-  if (v >= 5) return "bg-chart-4/20 text-chart-4 border-chart-4/50";
-  return "bg-destructive/20 text-destructive border-destructive/50";
+  if (v >= 6) return "bg-sky-500/15 text-sky-300 border-sky-500/45";
+  if (v >= 5) return "bg-muted text-muted-foreground border-border";
+  return "bg-muted/40 text-muted-foreground/90 border-border/80";
 }
 
 /**
@@ -25,11 +28,12 @@ export function ratingBadgeClasses10(value: number): string {
  */
 export function ratingTextClass10(value: number): string {
   const v = clamp10(value);
-  if (v >= 8) return "text-primary";
+  if (v >= 9) return "text-primary";
+  if (v >= 8) return "text-emerald-300";
   if (v >= 7) return "text-blue-400";
-  if (v >= 6) return "text-foreground";
-  if (v >= 5) return "text-chart-4";
-  return "text-destructive";
+  if (v >= 6) return "text-sky-300";
+  if (v >= 5) return "text-muted-foreground";
+  return "text-muted-foreground/80";
 }
 
 /**
@@ -37,11 +41,12 @@ export function ratingTextClass10(value: number): string {
  */
 export function ratingBarFillClass10(value: number): string {
   const v = clamp10(value);
-  if (v >= 8) return "bg-primary";
-  if (v >= 7) return "bg-blue-400";
-  if (v >= 6) return "bg-chart-4";
-  if (v >= 5) return "bg-muted-foreground/60";
-  return "bg-destructive";
+  if (v >= 9) return "bg-primary";
+  if (v >= 8) return "bg-emerald-400";
+  if (v >= 7) return "bg-blue-500";
+  if (v >= 6) return "bg-sky-400";
+  if (v >= 5) return "bg-muted-foreground/50";
+  return "bg-muted-foreground/35";
 }
 
 /**
@@ -49,11 +54,12 @@ export function ratingBarFillClass10(value: number): string {
  */
 export function ratingRingStrokeHex10(value: number): string {
   const v = clamp10(value);
-  if (v >= 8) return "#a3e635";
+  if (v >= 9) return "var(--primary)";
+  if (v >= 8) return "#6ee7b7";
   if (v >= 7) return "#60a5fa";
-  if (v >= 6) return "#e5e7eb";
-  if (v >= 5) return "#fbbf24";
-  return "#f87171";
+  if (v >= 6) return "#7dd3fc";
+  if (v >= 5) return "#a1a1aa";
+  return "#9ca3af";
 }
 
 /**

@@ -7,9 +7,9 @@ interface RecentTrendProps {
 }
 
 const directionConfig = {
-  up:     { icon: TrendingUp,   color: "text-green-400",       bgColor: "bg-green-500/20" },
-  stable: { icon: Minus,         color: "text-muted-foreground", bgColor: "bg-muted/50" },
-  down:   { icon: TrendingDown,  color: "text-red-400",         bgColor: "bg-red-500/20" },
+  up:     { icon: TrendingUp,   color: "text-green-400" },
+  stable: { icon: Minus,        color: "text-muted-foreground" },
+  down:   { icon: TrendingDown, color: "text-red-400" },
 };
 
 export function RecentTrend({ trend }: RecentTrendProps) {
@@ -39,7 +39,7 @@ export function RecentTrend({ trend }: RecentTrendProps) {
           return (
             <div
               key={idx}
-              className={`w-10 h-10 rounded-lg ${cfg.bgColor} flex items-center justify-center transition-transform hover:scale-110`}
+              className="w-10 h-10 rounded-lg border border-border/40 bg-muted/20 flex items-center justify-center transition-transform hover:scale-110"
             >
               <Icon className={`w-5 h-5 ${cfg.color}`} />
             </div>
@@ -47,7 +47,7 @@ export function RecentTrend({ trend }: RecentTrendProps) {
         })}
       </div>
 
-      <div className={`flex items-center justify-center gap-2 p-3 rounded-lg ${overallCfg.bgColor}`}>
+      <div className="flex items-center justify-center gap-2 p-3 rounded-lg border border-border/30 bg-background/50">
         <OverallIcon className={`w-5 h-5 ${overallCfg.color}`} />
         <span className={`font-semibold ${overallCfg.color}`}>
           {overall === "up" && "Trending Upward"}

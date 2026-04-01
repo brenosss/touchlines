@@ -2,7 +2,7 @@ import type { DisplayPlayer } from "@/GameInterface/playerHelpers";
 import type { PlayerStatsRecord } from "@/types/playerTypes";
 import { ATTRIBUTE_LABELS } from "@/GameInterface/AttributeLabels";
 import type { AttributeId } from "@/GameInterface/AttributeLabels";
-import { getMainRole, MAIN_ROLE_ABBR } from "@/GameInterface/positionHelpers";
+import { getMainRole, MAIN_ROLE_ABBR, MAIN_ROLE_BADGE_CLASSES } from "@/GameInterface/positionHelpers";
 import { StatHoverPopover } from "@/GameInterface/Components/StatHoverPopover";
 import { ratingBarFillClass10, ratingRingStrokeHex10, ratingTextClass10 } from "@/GameInterface/scoreColors";
 
@@ -14,7 +14,6 @@ const STAT_ABBR: Partial<Record<keyof PlayerStatsRecord, string>> = {
   acceleration: "ACC",
   passing:      "PAS",
   vision:       "VIS",
-  positioning:  "POS",
   pressing:     "PRS",
   tackling:     "TAC",
 };
@@ -22,7 +21,7 @@ const STAT_ABBR: Partial<Record<keyof PlayerStatsRecord, string>> = {
 const STAT_GROUPS: { label: string; keys: (keyof PlayerStatsRecord)[] }[] = [
   { label: "Attack",  keys: ["finishing", "strength", "dribbling"] },
   { label: "Speed",   keys: ["speed", "acceleration"] },
-  { label: "Passing", keys: ["passing", "vision", "positioning"] },
+  { label: "Passing", keys: ["passing", "vision"] },
   { label: "Defense", keys: ["pressing", "tackling"] },
 ];
 
@@ -87,13 +86,6 @@ function AvgRing({ value, size = "sm" }: { value: number; size?: "sm" | "lg" }) 
   );
 }
 
-const mainRoleColors: Record<string, string> = {
-  GK:         "bg-chart-4/20 text-chart-4 border-chart-4/40",
-  Defender:   "bg-blue-500/20 text-blue-400 border-blue-500/40",
-  Midfielder: "bg-primary/20 text-primary border-primary/40",
-  Forward:    "bg-destructive/20 text-destructive border-destructive/40",
-};
-
 export function PlayerCard({
   player,
   layout = "narrow",
@@ -102,7 +94,7 @@ export function PlayerCard({
   layout?: "narrow" | "wide";
 }) {
   const mainRole = getMainRole(player.pos);
-  const posColor = mainRoleColors[mainRole] ?? "bg-muted/20 text-muted-foreground border-border";
+  const posColor = MAIN_ROLE_BADGE_CLASSES[mainRole] ?? "bg-muted/20 text-muted-foreground border-border";
 
   if (layout === "wide") {
     return (
@@ -141,12 +133,7 @@ export function PlayerCard({
         {/* Two columns: story | stats grid */}
         <div className="grid lg:grid-cols-2 border-t border-border/50">
           <div className="p-6 md:p-8 space-y-6 border-b lg:border-b-0 lg:border-r border-border/50">
-            <div>
-              <p className="text-xs font-black text-primary uppercase tracking-wider mb-2">{player.archetype}</p>
-              <p className="text-sm text-muted-foreground leading-relaxed m-0">{player.summary}</p>
-            </div>
-
-            <div className="grid grid-cols-3 gap-4 pt-2">
+            <div className="grid grid-cols-3 gap-4">
               <div className="card-arcade rounded-xl p-4 text-center border border-border/50">
                 <p className="text-[10px] text-muted-foreground uppercase tracking-wider mb-1 m-0">Value</p>
                 <p className={`text-lg md:text-xl font-black font-display m-0 ${ratingTextClass10(player.avg)}`}>{player.value}</p>
@@ -215,12 +202,6 @@ export function PlayerCard({
 
         <AvgRing value={player.avg} />
 
-      </div>
-
-      {/* Archetype + summary */}
-      <div className="px-4 py-3 border-t border-border/50">
-        <p className="text-[10px] font-black text-primary uppercase tracking-wider mb-1">{player.archetype}</p>
-        <p className="text-[10px] text-muted-foreground leading-relaxed">{player.summary}</p>
       </div>
 
       {/* Stats */}

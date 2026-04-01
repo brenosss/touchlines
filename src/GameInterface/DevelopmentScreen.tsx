@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from "react";
 import { TopNavigation } from "@/GameInterface/Components/TopNavigation";
 import { StatusBar } from "@/GameInterface/Components/StatusBar";
+import { PageHeadline } from "@/GameInterface/Components/PageHeadline";
 import { useGameSave } from "@/GameInterface/GameSaveProvider";
 import { PlayerProfile } from "@/GameInterface/Development/PlayerProfile";
 import { AttributesPanel } from "@/GameInterface/Development/AttributesPanel";
@@ -8,6 +9,7 @@ import { PlayerSelector } from "@/GameInterface/Development/PlayerSelector";
 import { RecentTrend } from "@/GameInterface/Development/RecentTrend";
 import { DevelopmentExplanation } from "@/GameInterface/Development/DevelopmentExplanation";
 import { DevelopmentWarnings } from "@/GameInterface/Development/DevelopmentWarnings";
+import { DevelopmentTrainingConfig } from "@/GameInterface/Development/DevelopmentTrainingConfig";
 import { ATTRIBUTE_LABELS } from "@/GameInterface/AttributeLabels";
 import type { AttributeId } from "@/GameInterface/AttributeLabels";
 import type { Squad, RosterPlayer, DevelopmentProgress } from "@/types/playerTypes";
@@ -16,6 +18,7 @@ import type { AgePhase, DevStatus } from "@/GameInterface/Development/PlayerProf
 import type { DevAttribute, AttrFocus } from "@/GameInterface/Development/AttributesPanel";
 import type { PlayerOption } from "@/GameInterface/Development/PlayerSelector";
 import type { TrendDirection } from "@/GameInterface/Development/RecentTrend";
+import { roleForDevelopmentWeights } from "@/GameInterface/positionHelpers";
 
 function getAgePhase(age: number): AgePhase {
   if (age <= 23) return "Developing";
@@ -28,6 +31,7 @@ function getDevStatus(age: number, progress: DevelopmentProgress | undefined): D
   if (!progress) return "stable";
   const total = Object.values(progress).reduce((a, b) => a + b, 0);
   if (age >= 32) return "declining";
+  if (getAgePhase(age) === "At Peak") return "stable";
   if (total > 50) return "improving";
   return "stable";
 }
@@ -35,7 +39,7 @@ function getDevStatus(age: number, progress: DevelopmentProgress | undefined): D
 const ALL_ATTR_IDS: AttributeId[] = [
   "passing", "vision", "finishing", "dribbling",
   "speed", "acceleration", "tackling", "pressing",
-  "stamina", "heading", "strength", "positioning",
+  "stamina", "heading", "strength",
   "reflex", "jump",
 ];
 
@@ -53,9 +57,17 @@ function getAttrFocus(attrId: AttributeId, position: string): AttrFocus {
   return "limited";
 }
 
-function getAttrDirection(progress: DevelopmentProgress | undefined, stat: AttributeId): TrendDirection {
+function getAttrDirection(
+  age: number,
+  progress: DevelopmentProgress | undefined,
+  stat: AttributeId,
+): TrendDirection {
   if (!progress) return "stable";
   const dp = progress[stat as keyof DevelopmentProgress] ?? 0;
+  if (getAgePhase(age) === "At Peak") {
+    if (dp < -2) return "down";
+    return "stable";
+  }
   if (dp > 5) return "up";
   if (dp < -2) return "down";
   return "stable";
@@ -67,7 +79,7 @@ function dpRequired(value: number): number {
 }
 
 function buildDevAttributes(player: RosterPlayer): DevAttribute[] {
-  const pos = player.positions[0] ?? "CM";
+  const pos = roleForDevelopmentWeights(player.positions ?? []);
   const stats = player.stats as unknown as Record<string, number>;
   const attrIds = getVisibleAttrs(pos);
   return attrIds.map((id) => {
@@ -77,7 +89,7 @@ function buildDevAttributes(player: RosterPlayer): DevAttribute[] {
     return {
       name: ATTRIBUTE_LABELS[id].label,
       value,
-      direction: getAttrDirection(player.progress, id),
+      direction: getAttrDirection(player.age, player.progress, id),
       focus: getAttrFocus(id, pos),
       progressPct,
     };
@@ -85,7 +97,7 @@ function buildDevAttributes(player: RosterPlayer): DevAttribute[] {
 }
 
 function buildRoleFocus(player: RosterPlayer): { primary: string[]; secondary: string[]; limited: string[] } {
-  const pos = player.positions[0] ?? "CM";
+  const pos = roleForDevelopmentWeights(player.positions ?? []);
   const visible = getVisibleAttrs(pos);
   const primary: string[] = [];
   const secondary: string[] = [];
@@ -155,11 +167,10 @@ export function DevelopmentScreen() {
   const playerOptions = useMemo((): PlayerOption[] => {
     if (!squad) return [];
     return squad.players.map((p) => ({
-      id:                p.id,
-      name:              p.name,
-      position:          p.positions[0] ?? "—",
-      role:              p.profile.archetype || p.positions[0] || "Player",
-      developmentStatus: getDevStatus(p.age, p.progress),
+      id:       p.id,
+      name:     p.name,
+      position: p.positions[0] ?? "—",
+      agePhase: getAgePhase(p.age),
     }));
   }, [squad]);
 
@@ -197,36 +208,43 @@ export function DevelopmentScreen() {
 
       <main className="flex-1 p-4 lg:p-6 overflow-auto">
         <div className="max-w-7xl mx-auto space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <h1 className="text-2xl font-black font-display uppercase tracking-wider m-0">
-              Player <span className="text-primary">Development</span>
-            </h1>
-            <PlayerSelector
-              players={playerOptions}
-              selectedId={selectedPlayerId}
-              onSelect={setSelectedPlayerId}
-            />
-          </div>
+          <PageHeadline backHref="/dashboard">
+            Player <span className="text-primary">Development</span>
+          </PageHeadline>
 
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <div className="lg:col-span-1 space-y-6">
-              <PlayerProfile
-                player={{
-                  name: player.name,
-                  age: player.age,
-                  role: player.profile.archetype || player.positions[0] || "Player",
-                  agePhase,
-                  developmentStatus: devStatus,
-                }}
+          <DevelopmentTrainingConfig />
+
+          <div className="flex flex-col xl:flex-row gap-6 xl:items-start">
+            <div className="flex-1 min-w-0 space-y-6">
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <div className="lg:col-span-1 space-y-6">
+                  <PlayerProfile
+                    player={{
+                      name: player.name,
+                      age: player.age,
+                      role: player.positions[0] || "Player",
+                      agePhase,
+                      developmentStatus: devStatus,
+                    }}
+                  />
+                  <RecentTrend trend={recentForm} />
+                  <DevelopmentWarnings warnings={warnings} />
+                </div>
+
+                <div className="lg:col-span-2 space-y-6">
+                  <AttributesPanel attributes={attributes} />
+                  <DevelopmentExplanation explanation={explanation} roleFocus={roleFocus} />
+                </div>
+              </div>
+            </div>
+
+            <aside className="w-full xl:w-[min(100%,20.5rem)]">
+              <PlayerSelector
+                players={playerOptions}
+                selectedId={selectedPlayerId}
+                onSelect={setSelectedPlayerId}
               />
-              <RecentTrend trend={recentForm} />
-              <DevelopmentWarnings warnings={warnings} />
-            </div>
-
-            <div className="lg:col-span-2 space-y-6">
-              <AttributesPanel attributes={attributes} />
-              <DevelopmentExplanation explanation={explanation} roleFocus={roleFocus} />
-            </div>
+            </aside>
           </div>
         </div>
       </main>
