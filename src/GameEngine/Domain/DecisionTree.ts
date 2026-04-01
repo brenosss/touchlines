@@ -27,13 +27,10 @@ import {
   TACKLE_RANGE, DRIBBLE_ATTEMPT_RANGE, DRIBBLE_MIN_BIAS,
   computeXG, MAX_XG, computeOpenAngle,
 } from '@/GameEngine/Infrastructure/ActionOutcomes';
+import { PITCH_LENGTH, GOAL_Y_MIN, GOAL_Y_MAX } from '@/GameEngine/Domain/pitch';
 import { evaluatePassLanes } from '@/GameEngine/Domain/PassLanes';
 import { debugLog, isDebugEnabled } from '@/GameEngine/Suport/DebugLog';
 import { gameBus } from '@/GameEngine/Infrastructure/EventBus';
-
-const PITCH_LENGTH = 115;
-const GOAL_Y_MIN   = 33;  // top post
-const GOAL_Y_MAX   = 41;  // bottom post
 
 export type PlayerDecision =
   | { type: 'carry'; dx: number; dy: number }          // withBall  → advancing with the ball

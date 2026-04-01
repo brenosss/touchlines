@@ -11,7 +11,7 @@ export interface GameEvents {
 
   // ── Pass events ──────────────────────────────────────────────────────────
   /** Emitted when the holder starts a pass. */
-  passAttempted: { player: number; toId: number };
+  passAttempted: { player: number; toId: number; distance: number };
   /** Emitted when the receiver collects the pass successfully. */
   passCompleted:  { player: number; toId: number };
   /** Emitted when an opponent intercepts the pass in flight. */
@@ -99,6 +99,10 @@ export interface GameEvents {
   tacticsChanged: { team: import('@/GameEngine/types').TeamId };
 
   // ── Match flow events ─────────────────────────────────────────────────────
+  /**
+   * Emitted when play restarts from the centre: opening kickoff, second half, or after a goal.
+   */
+  kickOff: { team: TeamId; phase: 'firstHalf' | 'secondHalf' | 'afterGoal' };
   /** Emitted once when the match clock starts (preMatch countdown ends). */
   matchStart: { extraTime: number };
   /** Emitted when the first half clock expires. Engine will auto-switch sides. */

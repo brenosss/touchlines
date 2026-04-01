@@ -9,8 +9,8 @@ import { assignMarkTargets } from '@/GameEngine/Domain/DefensivePositioning';
 import { teamLineup } from '@/GameEngine/Domain/TeamLineup';
 import { evaluatePassLanes } from '@/GameEngine/Domain/PassLanes';
 import type { RosterPlayer } from '@/types/playerTypes';
+import { PITCH_LENGTH, PITCH_WIDTH, GOAL_Y_MIN, GOAL_Y_MAX } from '@/GameEngine/Domain/pitch';
 import {
-  PITCH_LENGTH, PITCH_WIDTH, GOAL_Y_MIN, GOAL_Y_MAX,
   SHOT_SPEED, TACKLE_COOLDOWN, TACKLE_RANGE,
   DUEL_RECOVERY_SPEED_FACTOR,
   DUEL_TACKLE_WIN_RECOVERY, DUEL_TACKLE_LOSS_RECOVERY, DUEL_TACKLE_FAILED_RECOVERY,
@@ -29,7 +29,7 @@ import { ATTACK_CONFIG } from '@/GameEngine/Configs/AttackConfig';
 import { getFormationSetPieces, generateKickoffLayout } from '@/GameEngine/Domain/SetPieceLayouts';
 import { applySetPieceToTeam, enforceKickoffCircleRule } from '@/GameEngine/Domain/SetPiecePositioning';
 
-export { PITCH_LENGTH, PITCH_WIDTH, GOAL_Y_MIN, GOAL_Y_MAX };
+export { PITCH_LENGTH, PITCH_WIDTH, GOAL_Y_MIN, GOAL_Y_MAX } from '@/GameEngine/Domain/pitch';
 
 // ── Offside config ────────────────────────────────────────────────────────────
 
@@ -235,6 +235,7 @@ function resetToKickoff(state: GameState, kickoffTeam: import('../types').TeamId
     positioned.find(p => p.team === kickoffTeam && p.role === 'ST') ??
     positioned.find(p => p.team === kickoffTeam) ??
     positioned[0]!; // fallback: test scenarios may only have one team
+  gameBus.emit('kickOff', { team: kickoffTeam, phase: 'afterGoal' });
   return { ...state, players: positioned, ballHolderId: kickoffHolder.id, pass: null, shot: null, kickoffCountdown: 2 };
 }
 
@@ -271,6 +272,8 @@ function switchSides(state: GameState): GameState {
   const kickoffHolder =
     positioned.find(p => p.team === 'B' && p.role === 'ST') ??
     positioned.find(p => p.team === 'B')!;
+
+  gameBus.emit('kickOff', { team: 'B', phase: 'secondHalf' });
 
   return {
     ...state,
@@ -344,7 +347,7 @@ function startPass(state: GameState): GameState {
 
   const distance = Math.sqrt((to.x - holder.x) ** 2 + (to.y - holder.y) ** 2);
 
-  gameBus.emit('passAttempted', { player: holder.id, toId: to.id });
+  gameBus.emit('passAttempted', { player: holder.id, toId: to.id, distance: distance });
   return { ...state, pass: { fromId: state.ballHolderId, toId: to.id, t: 0, distance, receiverOffside } };
 }
 
@@ -376,6 +379,7 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
     const countdown = state.presentationCountdown - dt;
     if (countdown <= 0) {
       gameBus.emit('matchStart', { extraTime: Math.round(state.extraTimeFirst / 60) });
+      gameBus.emit('kickOff', { team: 'A', phase: 'firstHalf' });
       return noop({ ...state, matchPhase: 'firstHalf', presentationCountdown: 0 });
     }
     return noop({ ...state, presentationCountdown: countdown });

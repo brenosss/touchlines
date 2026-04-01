@@ -21,14 +21,14 @@ const SCALE      = 0.10; // how steeply cost grows with value
 
 // ── Category → stat mapping ─────────────────────────────────────────────────
 
-type DPCategory = "shooting" | "passing" | "defending" | "positioning" | "physical";
+type DPCategory = "shooting" | "passing" | "defending" | "technical" | "physical";
 
 const CATEGORY_STATS: Record<DPCategory, (keyof PlayerStatsRecord)[]> = {
-  shooting:    ["finishing", "shotPower"],
-  passing:     ["passing", "vision", "firstTouch"],
-  defending:   ["tackling", "pressing"],
-  positioning: ["dribbling"],
-  physical:    ["speed", "acceleration"],
+  shooting:  ["finishing", "heading"],
+  passing:   ["passing", "vision"],
+  defending: ["tackling", "pressing"],
+  technical: ["dribbling"],
+  physical:  ["speed", "acceleration"],
 };
 
 export type RoleDPWeights = Record<DPCategory, number>;

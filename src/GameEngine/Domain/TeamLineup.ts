@@ -9,28 +9,27 @@
  */
 
 import type { PlayerRole, PlayerStats } from '@/GameEngine/types';
+import type { PlayerStatsRecord } from '@/types/playerTypes';
 import { roleEngine } from '@/GameEngine/Domain/roleEngineData';
 
-/** Mirrors `Data/playerTypes.PlayerStatsRecord` — raw attributes on a 1–10 scale. */
-interface RawAttrs {
-  passing: number; vision: number; finishing: number; shotPower: number;
-  pressing: number; tackling: number; speed: number; acceleration: number;
-  firstTouch: number; dribbling: number;
-}
+/** Base press engagement distance (yards). Team `pressing_style` adjusts this in DefensivePositioning. */
+const PRESS_RANGE_BASE_YARDS = 8;
 
 /**
  * Resolve a player's raw attributes into game stats for their assigned role.
  *
  * This is the lineup contract: the same player could be fielded in different
  * roles with different effective stats each time.
+ *
+ * Roster has no separate firstTouch — dribbling proxies close control for receiving.
  */
-export function teamLineup(raw: RawAttrs, role: PlayerRole): PlayerStats {
+export function teamLineup(raw: PlayerStatsRecord, role: PlayerRole): PlayerStats {
   const avgSpeed = (raw.speed + raw.acceleration) / 2;
 
   return {
     withBall: {
       // ── Shooting ─────────────────────────────────────────────────────
-      shootAccuracy: role === 'GK' ? 0 : Math.min(0.95, (raw.finishing + raw.shotPower) / 20),
+      shootAccuracy: role === 'GK' ? 0 : Math.min(0.95, raw.finishing / 10),
 
       // ── Carrying ─────────────────────────────────────────────────────
       // GK: carryVision/Chance = 0 → bestCarryLane always returns null → always passes
@@ -42,13 +41,13 @@ export function teamLineup(raw: RawAttrs, role: PlayerRole): PlayerStats {
       // ── Passing ──────────────────────────────────────────────────────
       passingSkill: raw.passing    / 10,  // 0..1 — execution quality
       vision:       raw.vision    / 10,  // 0..1 — spot best options
-      firstTouch:   raw.firstTouch / 10, // 0..1 — receiver ball control
+      firstTouch:   raw.dribbling / 10, // 0..1 — receiver control (from dribbling on roster)
       dribbling:    raw.dribbling  / 10, // 0..1 — 1v1 dribble resolution
     },
     withoutBall: {
       // ── Pressing ────────────────────────────────────────────────────
       pressSpeed:   2 + avgSpeed * 0.70,      // ~3–9 yds/s (aligned with carrySpeed)
-      pressRange:   8 + raw.pressing * 3,     // ~11–35 yds
+      pressRange:   PRESS_RANGE_BASE_YARDS,
       speed:        raw.speed        / 10,    // 0..1 normalised
       acceleration: raw.acceleration / 10,    // 0..1 normalised
 

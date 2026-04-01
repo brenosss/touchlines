@@ -498,5 +498,131 @@
   "Criciúma": [
     "#FFD700",
     "#000000"
+  ],
+
+  "Amazonas": [
+    "#FF6600",
+    "#000000"
+  ],
+  "América Mineiro": [
+    "#006837",
+    "#FFFFFF"
+  ],
+  "Atlético GO": [
+    "#E10600",
+    "#FFFFFF"
+  ],
+  "Avaí": [
+    "#003DA5",
+    "#FFFFFF"
+  ],
+  "Botafogo SP": [
+    "#000000",
+    "#C10000"
+  ],
+  "Ferroviária": [
+    "#C8102E",
+    "#000000"
+  ],
+  "Novorizontino": [
+    "#000000",
+    "#FFD700"
+  ],
+  "Operário PR": [
+    "#000000",
+    "#FFFFFF"
+  ],
+  "Paysandu": [
+    "#003087",
+    "#FFFFFF"
+  ],
+  "Vila Nova": [
+    "#C8102E",
+    "#000000"
+  ],
+  "Volta Redonda": [
+    "#CC0000",
+    "#000000"
+  ],
+
+  "ABC": [
+    "#CC0000",
+    "#FFFFFF"
+  ],
+  "Anápolis": [
+    "#006837",
+    "#FFFFFF"
+  ],
+  "Botafogo PB": [
+    "#000000",
+    "#FFFFFF"
+  ],
+  "Brusque": [
+    "#003DA5",
+    "#FFFFFF"
+  ],
+  "CSA": [
+    "#003DA5",
+    "#FFFFFF"
+  ],
+  "Caxias": [
+    "#C8102E",
+    "#FFFFFF"
+  ],
+  "Confiança": [
+    "#003DA5",
+    "#FFFFFF"
+  ],
+  "Figueirense": [
+    "#000000",
+    "#FFFFFF"
+  ],
+  "Floresta": [
+    "#006837",
+    "#FFFFFF"
+  ],
+  "Guarani": [
+    "#006837",
+    "#FFFFFF"
+  ],
+  "Itabaiana": [
+    "#FFD700",
+    "#000000"
+  ],
+  "Ituano": [
+    "#C8102E",
+    "#000000"
+  ],
+  "Londrina": [
+    "#C8102E",
+    "#FFFFFF"
+  ],
+  "Maringá": [
+    "#003DA5",
+    "#FFFFFF"
+  ],
+  "Náutico": [
+    "#C8102E",
+    "#FFFFFF"
+  ],
+  "Ponte Preta": [
+    "#000000",
+    "#FFFFFF"
+  ],
+  "Retrô": [
+    "#F47920",
+    "#000000"
+  ],
+  "São Bernardo": [
+    "#C8102E",
+    "#FFFFFF"
+  ],
+  "Tombense": [
+    "#000000",
+    "#C10000"
+  ],
+  "Ypiranga Erechim": [
+    "#FFD700",
+    "#000000"
   ]
 }

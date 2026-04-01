@@ -13,14 +13,14 @@
 
 import type { GamePlayer } from '@/GameEngine/types';
 import { tackleAngleModifier } from '@/GameEngine/Domain/PositionalAwareness';
+import {
+  PITCH_LENGTH,
+  PITCH_WIDTH,
+  GOAL_Y_MIN,
+  GOAL_Y_MAX,
+} from '@/GameEngine/Domain/pitch';
 
-// ── Constants ────────────────────────────────────────────────────────────────
-
-export const PITCH_LENGTH = 115;
-export const PITCH_WIDTH  = 74;
-
-export const GOAL_Y_MIN = 33;
-export const GOAL_Y_MAX = 41;
+export { PITCH_LENGTH, PITCH_WIDTH, GOAL_Y_MIN, GOAL_Y_MAX };
 
 export const SHOT_SPEED      = 2.0;
 export const TACKLE_COOLDOWN = 1.2;

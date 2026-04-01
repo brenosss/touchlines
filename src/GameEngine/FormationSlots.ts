@@ -9,8 +9,7 @@
  */
 
 import type { Formation, FormationSlotDef, Phase } from '@/GameEngine/types';
-
-const PITCH_LENGTH = 115;
+import { PITCH_LENGTH } from '@/GameEngine/Domain/pitch';
 
 /**
  * Compute the absolute field position for a player's formation slot in the given phase.

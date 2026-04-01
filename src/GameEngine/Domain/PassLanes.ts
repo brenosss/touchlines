@@ -17,6 +17,7 @@ import type { GamePlayer, GameState } from '@/GameEngine/types';
 import { PASS_CONFIG } from '@/GameEngine/Configs/PassConfig';
 import { getTeamPassConfig } from '@/GameEngine/Configs/AttackConfig';
 import { computeOpenAngle, MAX_OPEN_ANGLE } from '@/GameEngine/Infrastructure/ActionOutcomes';
+import { PITCH_LENGTH } from '@/GameEngine/Domain/pitch';
 
 export interface PassLaneInfo {
   toId: number;
@@ -102,7 +103,6 @@ function getDistancePenalty(holder: GamePlayer, receiver: GamePlayer): number {
   return Math.min(1, dist / PASS_CONFIG.MAX_PASS_DISTANCE);
 }
 
-const PITCH_LENGTH    = 115;
 const ATTACKING_THIRD = PITCH_LENGTH / 3; // ~38 yards from goal
 
 /**

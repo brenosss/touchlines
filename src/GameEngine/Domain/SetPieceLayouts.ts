@@ -11,10 +11,11 @@
  */
 
 import type { Formation, PlayerRole } from '@/GameEngine/types';
+import { PITCH_LENGTH } from '@/GameEngine/Domain/pitch';
 
 export interface SetPieceSlot {
   role: PlayerRole;
-  /** Absolute yards from own goal line (Team A reference: 0 = own goal, 115 = opponent goal). */
+  /** Absolute yards from own goal line (Team A reference: 0 = own goal, PITCH_LENGTH = opponent goal). */
   x: number;
   /** Absolute yards from top touchline (0 = left, 74 = right). */
   y: number;
@@ -85,7 +86,7 @@ const f433: FormationSetPieces = {
   ]},
 
   corner_Attack: { slots: [
-    { role: 'LW',  x: 115, y:  3 }, // taker at corner flag
+    { role: 'LW',  x: PITCH_LENGTH, y:  3 }, // taker at corner flag
     { role: 'ST',  x: 103, y: 37 }, // central aerial threat
     { role: 'CAM', x: 100, y: 28 }, // near post run
     { role: 'CM',  x:  97, y: 50 }, // back post run
@@ -217,7 +218,7 @@ const f442: FormationSetPieces = {
   ]},
 
   corner_Attack: { slots: [
-    { role: 'LM',  x: 115, y:  3 }, // taker
+    { role: 'LM',  x: PITCH_LENGTH, y:  3 }, // taker
     { role: 'ST',  x: 103, y: 37 }, // central aerial
     { role: 'ST',  x: 100, y: 28 }, // near post
     { role: 'CM',  x:  97, y: 50 }, // back post
@@ -349,7 +350,7 @@ const f352: FormationSetPieces = {
   ]},
 
   corner_Attack: { slots: [
-    { role: 'LWB', x: 115, y:  3 }, // taker at corner
+    { role: 'LWB', x: PITCH_LENGTH, y:  3 }, // taker at corner
     { role: 'ST',  x: 103, y: 37 },
     { role: 'ST',  x: 100, y: 28 },
     { role: 'CM',  x:  97, y: 50 },

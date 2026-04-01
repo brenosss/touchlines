@@ -72,7 +72,7 @@ export interface CarryLaneScore {
 
 /** Stats that govern decisions when this player does NOT have the ball. */
 export interface WithoutBallStats {
-  /** Yards from the ball holder at which this player starts sprinting toward them. */
+  /** Base yards for press intent; team pressing_style adds ±4 in defensive positioning. */
   pressRange: number;
   /** Base sprint speed in yards/second while pressing (before acceleration burst). */
   pressSpeed: number;

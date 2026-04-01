@@ -14,9 +14,8 @@
 
 import { gameBus } from '@/GameEngine/Infrastructure/EventBus';
 import { debugLog } from '@/GameEngine/Suport/DebugLog';
+import { PITCH_LENGTH } from '@/GameEngine/Domain/pitch';
 import type { GameState } from '@/GameEngine/types';
-
-const PITCH_LENGTH = 115;
 
 /** Format a 0..1 probability as a percentage string, e.g. 0.347 → "35%" */
 function pct(v: number): string { return `${Math.round(v * 100)}%`; }
@@ -31,6 +30,15 @@ function p(id: number) {
 // ── State reference ───────────────────────────────────────────────────────────
 
 gameBus.on('stateChanged', s => { lastState = s; });
+
+// ── Match flow ────────────────────────────────────────────────────────────────
+
+gameBus.on('kickOff', e => {
+  debugLog('possession',
+    `KICKOFF — Team ${e.team} (${e.phase})`,
+    { data: { team: e.team, phase: e.phase } },
+  );
+});
 
 // ── Pass events ───────────────────────────────────────────────────────────────
 

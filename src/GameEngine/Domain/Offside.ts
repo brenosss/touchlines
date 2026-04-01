@@ -11,8 +11,7 @@
  */
 
 import type { GamePlayer, TeamId } from '@/GameEngine/types';
-
-const PITCH_MID = 57.5; // PITCH_LENGTH / 2
+import { PITCH_MID_X } from '@/GameEngine/Domain/pitch';
 
 /**
  * Returns the effective offside boundary X for the given attacking team.
@@ -36,6 +35,6 @@ export function computeOffsideLine(
   const secondLastX = sorted[sorted.length - 2]!.x;
 
   return attackDir === 1
-    ? Math.max(PITCH_MID, ballX, secondLastX)
-    : Math.min(PITCH_MID, ballX, secondLastX);
+    ? Math.max(PITCH_MID_X, ballX, secondLastX)
+    : Math.min(PITCH_MID_X, ballX, secondLastX);
 }

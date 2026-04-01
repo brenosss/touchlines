@@ -10,28 +10,37 @@
 
 import type { GameState, GamePlayer, Formation, TeamId, PlayerRole } from '@/GameEngine/types';
 import { teamLineup } from '@/GameEngine/Domain/TeamLineup';
-import { PITCH_LENGTH } from '@/GameEngine/Infrastructure/ActionOutcomes';
+import { PITCH_LENGTH } from '@/GameEngine/Domain/pitch';
 import { EMPTY_DECISION_MEMORY } from '@/GameEngine/Domain/DecisionTree';
 import rolesJson from '@/Data/roles.json';
 
 import { createMatchState } from '@/GameEngine/Domain/gameState';
 import playersJson from '@/Data/players.json';
 import formation433Json from '@/Data/formations/4-3-3.json';
-import type { RosterPlayer } from '@/types/playerTypes';
+import type { PlayerStatsRecord, RosterPlayer } from '@/types/playerTypes';
 
-// ── Attribute presets ─────────────────────────────────────────────────────────
+// ── Attribute presets (full roster shape; unused fields set to neutral test values) ──
 
-interface RawAttrs {
-  passing: number; vision: number; finishing: number; shotPower: number;
-  pressing: number; tackling: number; speed: number; acceleration: number;
-  firstTouch: number; dribbling: number;
-}
-
-const STRIKER: RawAttrs    = { passing:7, vision:7, finishing:9, shotPower:8, pressing:7, tackling:3, speed:8, acceleration:8, firstTouch:8, dribbling:8 };
-const WINGER: RawAttrs     = { passing:7, vision:7, finishing:6, shotPower:6, pressing:7, tackling:4, speed:9, acceleration:9, firstTouch:8, dribbling:8 };
-const MIDFIELDER: RawAttrs = { passing:8, vision:8, finishing:5, shotPower:6, pressing:8, tackling:7, speed:6, acceleration:7, firstTouch:8, dribbling:7 };
-const DEFENDER: RawAttrs   = { passing:6, vision:7, finishing:2, shotPower:4, pressing:8, tackling:9, speed:7, acceleration:7, firstTouch:6, dribbling:4 };
-const GOALKEEPER: RawAttrs = { passing:6, vision:6, finishing:1, shotPower:2, pressing:3, tackling:4, speed:5, acceleration:5, firstTouch:7, dribbling:3 };
+const STRIKER: PlayerStatsRecord = {
+  passing: 7, vision: 7, finishing: 9, dribbling: 8, speed: 8, acceleration: 8, tackling: 3, pressing: 7,
+  stamina: 7, heading: 8, strength: 7, reflex: 5, jump: 8,
+};
+const WINGER: PlayerStatsRecord = {
+  passing: 7, vision: 7, finishing: 6, dribbling: 8, speed: 9, acceleration: 9, tackling: 4, pressing: 7,
+  stamina: 7, heading: 6, strength: 6, reflex: 5, jump: 7,
+};
+const MIDFIELDER: PlayerStatsRecord = {
+  passing: 8, vision: 8, finishing: 5, dribbling: 7, speed: 6, acceleration: 7, tackling: 7, pressing: 8,
+  stamina: 8, heading: 6, strength: 7, reflex: 6, jump: 6,
+};
+const DEFENDER: PlayerStatsRecord = {
+  passing: 6, vision: 7, finishing: 2, dribbling: 4, speed: 7, acceleration: 7, tackling: 9, pressing: 8,
+  stamina: 8, heading: 8, strength: 8, reflex: 6, jump: 8,
+};
+const GOALKEEPER: PlayerStatsRecord = {
+  passing: 6, vision: 6, finishing: 1, dribbling: 3, speed: 5, acceleration: 5, tackling: 4, pressing: 3,
+  stamina: 7, heading: 4, strength: 6, reflex: 8, jump: 7,
+};
 
 // ── Dummy formation for mini test scenarios ───────────────────────────────────
 
@@ -56,7 +65,7 @@ function makePlayer(
   role: PlayerRole,
   x: number,
   y: number,
-  attrs: RawAttrs,
+  attrs: PlayerStatsRecord,
 ): GamePlayer {
   const id      = _nextId++;
   const roleEng = (rolesJson as Record<string, { engine: { ballSupportScale: number; bounds: { minX: number; maxX: number } } }>)[role]!.engine;

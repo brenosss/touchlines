@@ -11,8 +11,7 @@
 import type { GamePlayer } from '@/GameEngine/types';
 import { CARRY_CONFIG } from '@/GameEngine/Configs/CarryConfig';
 import { roleEngine } from '@/GameEngine/Domain/roleEngineData';
-
-const PITCH_LENGTH = 115;
+import { PITCH_LENGTH } from '@/GameEngine/Domain/pitch';
 
 // ── Scoring helpers ───────────────────────────────────────────────────────────
 

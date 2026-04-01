@@ -7,23 +7,25 @@ Hits the API-Football v3 endpoints and saves raw JSON responses under:
     teams/{league_id}_{season}.json
     squads/{team_id}.json
     coaches/{team_id}.json          ← one file per team, contains coach data
-    trophies/{first}-{last}.json    ← batched by coach ID
+    trophies/{coach_id}.json        ← one file per coach ID
     transfers/{team_id}.json
     player_stats/{player_id}_{season}.json   ← GET /players?id=&season=
 
 Commands (--cmd):
   all         Full pipeline: leagues → teams → squads  (default)
   coaches     Fetch coach per team (reads raw/squads/ for team IDs)
-  trophies    Fetch coach trophies (reads raw/coaches/ for coach IDs, batched)
+  trophies    Fetch coach trophies (reads raw/coaches/ for coach IDs, one per coach)
   transfers     Fetch transfers per team (reads raw/teams/ for team IDs)
   squads_retry      Re-fetch squads only for raw/squads/*.json that have API errors
-  player_stats       Player statistics: GET /players?id=&season= for each player in raw/squads/ (season: --season, default 2025)
+  player_stats       Player statistics: GET /players?id=&season= for each player in raw/squads/, or from --player-ids-file (season: --season)
   player_stats_retry Re-fetch player_stats files that have API errors
 
 Run:
   python data_process/fetch_api_football.py
   python data_process/fetch_api_football.py --cmd coaches
   python data_process/fetch_api_football.py --cmd trophies
+  python data_process/fetch_api_football.py --cmd trophies --skip-existing
+  python data_process/fetch_api_football.py --cmd trophies --ids-file data_process/to_process/api_football/missing_trophy_coaches.json
   python data_process/fetch_api_football.py --cmd transfers
   python data_process/fetch_api_football.py --cmd squads_retry
   python data_process/fetch_api_football.py --cmd player_stats
@@ -328,9 +330,6 @@ def fetch_coaches(team_ids: list[int]) -> None:
 
 # ─── step 5: trophies ─────────────────────────────────────────────────────────
 
-TROPHIES_BATCH_SIZE = 10  # API-Football accepts multiple coach IDs in one call
-
-
 def _coach_ids_from_coaches() -> list[int]:
     """Extract unique coach IDs from raw/coaches/*.json."""
     ids: set[int] = set()
@@ -344,37 +343,61 @@ def _coach_ids_from_coaches() -> list[int]:
     return sorted(ids)
 
 
-def fetch_trophies_batch(coach_ids: list[int]) -> None:
+def _coach_ids_from_ids_file(path: Path) -> list[int]:
+    """Load a JSON array of coach IDs from a file (e.g. missing_trophy_coaches.json)."""
+    with open(path, encoding="utf-8") as f:
+        raw = json.load(f)
+    if not isinstance(raw, list):
+        raise ValueError(f"Expected JSON array in {path}")
+    ids: list[int] = []
+    for item in raw:
+        try:
+            ids.append(int(item))
+        except (TypeError, ValueError):
+            log.warning("Skipping invalid coach id in %s: %r", path, item)
+    return sorted(set(ids))
+
+
+def fetch_trophy_for_coach(coach_id: int, *, skip_existing: bool = False) -> None:
     """
-    Fetch trophies for a batch of coach IDs in a single request.
-    Saved as raw/trophies/{first_id}-{last_id}.json.
+    Fetch trophies for a single coach and save as raw/trophies/{coach_id}.json.
+    The response includes `parameters.coach` so build_coaches.py can key on it.
     """
-    params = "&".join(f"coach={cid}" for cid in coach_ids)
-    data = api_fetch(f"/trophies?{params}")
-    filename = f"{coach_ids[0]}-{coach_ids[-1]}.json"
-    write_raw("trophies", filename, data)
+    dest = RAW_DIR / "trophies" / f"{coach_id}.json"
+    if skip_existing and dest.exists():
+        try:
+            with open(dest, encoding="utf-8") as f:
+                existing = json.load(f)
+            if not _json_has_api_errors(existing):
+                return
+        except (json.JSONDecodeError, OSError):
+            pass
+    data = api_fetch(f"/trophies?coach={coach_id}")
+    write_raw("trophies", f"{coach_id}.json", data)
     count = len(data.get("response", []))
-    log.info("  Saved raw/trophies/%s (%d trophy records)", filename, count)
+    log.info("  Saved raw/trophies/%d.json (%d trophy records)", coach_id, count)
 
 
-def fetch_trophies(coach_ids: list[int]) -> None:
-    """Batch coach IDs and fetch trophies concurrently."""
-    batches = [
-        coach_ids[i : i + TROPHIES_BATCH_SIZE]
-        for i in range(0, len(coach_ids), TROPHIES_BATCH_SIZE)
-    ]
-    log.info(
-        "Fetching trophies for %d coaches in %d batches (size=%d, workers=%d)…",
-        len(coach_ids), len(batches), TROPHIES_BATCH_SIZE, MAX_WORKERS,
-    )
+def fetch_trophies(coach_ids: list[int], *, skip_existing: bool = False) -> None:
+    """Fetch trophies for each coach individually (one request per coach)."""
+    total = len(coach_ids)
+    log.info("Fetching trophies for %d coaches (workers=%d)…", total, MAX_WORKERS)
+    done = 0
+
+    def work(cid: int) -> None:
+        fetch_trophy_for_coach(cid, skip_existing=skip_existing)
+
     with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
-        futures = {pool.submit(fetch_trophies_batch, batch): batch for batch in batches}
+        futures = {pool.submit(work, cid): cid for cid in coach_ids}
         for future in as_completed(futures):
-            batch = futures[future]
+            cid = futures[future]
             try:
                 future.result()
+                done += 1
+                if done % 50 == 0 or done == total:
+                    log.info("  Progress: %d / %d", done, total)
             except Exception as exc:
-                log.error("  Trophies fetch failed for coaches %s: %s", batch, exc)
+                log.error("  Trophies fetch failed for coach %d: %s", cid, exc)
 
 
 # ─── step 6: transfers ────────────────────────────────────────────────────────
@@ -519,12 +542,43 @@ def fetch_player_stats(
                 log.error("  player_stats failed for %s: %s", pair, exc)
 
 
-def cmd_player_stats(season: int, skip_existing: bool) -> None:
+def _pairs_from_ids_file(path: Path, season: int) -> list[tuple[int, int]]:
+    """Load a JSON array of player ids; return unique (id, season) pairs."""
+    with open(path, encoding="utf-8") as f:
+        raw = json.load(f)
+    if not isinstance(raw, list):
+        raise ValueError(f"Expected JSON array in {path}")
+    pairs_set: set[tuple[int, int]] = set()
+    skipped = 0
+    for item in raw:
+        vid = _valid_player_id(item)
+        if vid is None:
+            skipped += 1
+            continue
+        pairs_set.add((vid, season))
+    if skipped:
+        log.warning("Skipped %d invalid id(s) in %s", skipped, path)
+    return sorted(pairs_set)
+
+
+def cmd_player_stats(
+    season: int,
+    skip_existing: bool,
+    *,
+    ids_file: Path | None = None,
+) -> None:
     log.info("Player stats: using season=%d (override with --season)", season)
-    pairs = collect_player_season_pairs(season)
+    if ids_file is not None:
+        if not ids_file.is_file():
+            log.error("Player ids file not found: %s", ids_file)
+            return
+        pairs = _pairs_from_ids_file(ids_file, season)
+        log.info("Loaded %d player id(s) from %s", len(pairs), ids_file)
+    else:
+        pairs = collect_player_season_pairs(season)
     if not pairs:
         log.error(
-            "No players found — need raw/squads/*.json. Run --cmd all first.",
+            "No players found — use --player-ids-file or need raw/squads/*.json (run --cmd all first).",
         )
         return
     fetch_player_stats(pairs, skip_existing_ok=skip_existing)
@@ -606,13 +660,33 @@ def cmd_coaches() -> None:
     log.info("Done. Coaches saved under %s", RAW_DIR / "coaches")
 
 
-def cmd_trophies() -> None:
-    """Fetch trophies for all coaches found in raw/coaches/."""
-    coach_ids = _coach_ids_from_coaches()
+def cmd_trophies(
+    skip_existing: bool = False,
+    ids_file: Path | None = None,
+) -> None:
+    """
+    Fetch trophies for coaches, one request per coach.
+
+    By default reads coach IDs from raw/coaches/*.json.
+    Pass --ids-file to fetch only the IDs listed in that file
+    (e.g. missing_trophy_coaches.json).
+    Pass --skip-existing to skip coaches whose trophy file already exists
+    without API errors.
+    """
+    if ids_file is not None:
+        if not ids_file.is_file():
+            log.error("Coach ids file not found: %s", ids_file)
+            return
+        coach_ids = _coach_ids_from_ids_file(ids_file)
+        log.info("Loaded %d coach id(s) from %s", len(coach_ids), ids_file)
+    else:
+        coach_ids = _coach_ids_from_coaches()
+
     if not coach_ids:
-        log.error("No coach files found in %s — run the 'coaches' command first.", RAW_DIR / "coaches")
+        log.error("No coach IDs found — run the 'coaches' command first or provide --ids-file.")
         return
-    fetch_trophies(coach_ids)
+
+    fetch_trophies(coach_ids, skip_existing=skip_existing)
     log.info("Done. Trophies saved under %s", RAW_DIR / "trophies")
 
 
@@ -631,6 +705,8 @@ def main(
     targets: list[dict[str, str]] | None = None,
     skip_existing: bool = False,
     season: int = DEFAULT_PLAYER_STATS_SEASON,
+    player_ids_file: Path | None = None,
+    trophies_ids_file: Path | None = None,
 ) -> None:
     log.info("=== fetch_api_football.py | cmd=%s ===", cmd)
     log.info("RAW_DIR: %s", RAW_DIR)
@@ -640,13 +716,17 @@ def main(
     elif cmd == "coaches":
         cmd_coaches()
     elif cmd == "trophies":
-        cmd_trophies()
+        cmd_trophies(skip_existing=skip_existing, ids_file=trophies_ids_file)
     elif cmd == "transfers":
         cmd_transfers()
     elif cmd == "squads_retry":
         cmd_squads_retry()
     elif cmd == "player_stats":
-        cmd_player_stats(season=season, skip_existing=skip_existing)
+        cmd_player_stats(
+            season=season,
+            skip_existing=skip_existing,
+            ids_file=player_ids_file,
+        )
     elif cmd == "player_stats_retry":
         cmd_player_stats_retry()
     else:
@@ -661,15 +741,17 @@ if __name__ == "__main__":
 commands:
   all           Full pipeline: leagues → teams → squads  (default)
   coaches       Fetch coach per team (reads existing raw/squads/)
-  trophies      Fetch coach trophies (reads existing raw/coaches/, batched)
+  trophies      Fetch coach trophies, one request per coach (reads raw/coaches/)
   transfers     Fetch transfers per team (reads existing raw/teams/)
   squads_retry      Re-fetch only raw/squads/*.json that have non-empty API errors
-  player_stats       GET /players?id=&season= for each player in raw/squads/ (season: --season, default 2025)
+  player_stats       GET /players?id=&season= for each player in raw/squads/ (season: --season, default: 2025), or from --player-ids-file
   player_stats_retry Re-fetch raw/player_stats/*.json that have API errors
 
 --country / --league only apply to the 'all' command.
 --season applies to 'player_stats' only (default: 2025).
---skip-existing only applies to 'player_stats' (skip files without errors).
+--skip-existing applies to 'trophies' and 'player_stats' (skip files without errors).
+--ids-file      JSON array of coach ids for 'trophies' (e.g. missing_trophy_coaches.json).
+--player-ids-file JSON array of player ids for 'player_stats' (skips squads scan).
         """,
     )
     parser.add_argument(
@@ -690,7 +772,17 @@ commands:
     parser.add_argument(
         "--skip-existing",
         action="store_true",
-        help="With player_stats: skip files that already exist and have no API errors",
+        help="trophies / player_stats: skip files that already exist and have no API errors",
+    )
+    parser.add_argument(
+        "--ids-file",
+        type=Path,
+        metavar="PATH",
+        default=None,
+        help=(
+            "trophies: JSON file with a list of coach IDs to fetch "
+            "(e.g. missing_trophy_coaches.json); skips reading raw/coaches/"
+        ),
     )
     parser.add_argument(
         "--season",
@@ -698,6 +790,13 @@ commands:
         default=DEFAULT_PLAYER_STATS_SEASON,
         metavar="YEAR",
         help=f"player_stats: season year for /players?id=&season= (default: {DEFAULT_PLAYER_STATS_SEASON})",
+    )
+    parser.add_argument(
+        "--player-ids-file",
+        type=Path,
+        metavar="PATH",
+        default=None,
+        help="player_stats: JSON file with a list of player ids (e.g. empty_stats_players.json); use with --season",
     )
     parser.add_argument(
         "--country",
@@ -736,4 +835,6 @@ commands:
         targets=active_targets,
         skip_existing=args.skip_existing,
         season=args.season,
+        player_ids_file=args.player_ids_file,
+        trophies_ids_file=args.ids_file,
     )

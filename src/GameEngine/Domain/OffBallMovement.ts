@@ -18,14 +18,11 @@ import {
 } from '@/GameEngine/Configs/AttackConfig';
 import { isDebugEnabled } from '@/GameEngine/Suport/DebugLog';
 import { gameBus } from '@/GameEngine/Infrastructure/EventBus';
+import { PITCH_LENGTH, PITCH_WIDTH, GOAL_Y_MIN, GOAL_Y_MAX } from '@/GameEngine/Domain/pitch';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
-const PITCH_LENGTH   = 115;
-const PITCH_WIDTH    = 74;
 const PITCH_CENTER_Y = 37;
-const GOAL_Y_MIN     = 33;
-const GOAL_Y_MAX     = 41;
 const CREATE_SPACE_MIN_BIAS = 0.5;
 
 // ── Types ─────────────────────────────────────────────────────────────────────

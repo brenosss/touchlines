@@ -12,10 +12,10 @@
 
 import type { GamePlayer, PlayerRole, TeamId } from '@/GameEngine/types';
 import type { SetPieceLayout } from '@/GameEngine/Domain/SetPieceLayouts';
+import { PITCH_LENGTH, PITCH_MID_X } from '@/GameEngine/Domain/pitch';
 
-const PITCH_LENGTH = 115;
-const CENTRE_X     = PITCH_LENGTH / 2;   // 57.5
-const CENTRE_Y     = 37;                 // PITCH_WIDTH / 2
+const CENTRE_X = PITCH_MID_X;
+const CENTRE_Y = 37; // PITCH_WIDTH / 2
 /** Centre circle radius in yards (9.15 m ≈ 10 yds, +0.5 buffer). */
 const CIRCLE_RADIUS = 10.5;
 
