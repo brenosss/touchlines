@@ -20,8 +20,8 @@ function estimateWeeklyWage(p: RosterPlayer): number {
   return Math.round(Math.pow(rating, 2.2) * 50);
 }
 
-function calcPlayerSalaryAnnual(players: RosterPlayer[]): number {
-  return players.reduce((sum, p) => sum + estimateWeeklyWage(p) * 52, 0);
+function calcWeeklyPlayerSalary(players: RosterPlayer[]): number {
+  return players.reduce((sum, p) => sum + estimateWeeklyWage(p), 0);
 }
 
 // ── Attendance formula ───────────────────────────────────────────────────────
@@ -142,38 +142,44 @@ interface FinanceData {
   transferBudget: number;
   wagesBudget: number;
   followers: number;
-  totalRevenue: number;
-  playerSalaryAnnual: number;
-  revenue: { broadcasting: number; commercial: number };
+  broadcasting: number;
+  weeklyCommercial: number;
+  weeklyPlayerSalary: number;
+  weeklyOperational: number;
+  weeklyPL: number;
   profitHistory: { week: string; revenue: number; expenses: number; profit: number }[];
 }
 
 function buildFinanceData(session: GameSession, squad: Squad | null): FinanceData {
   const fin = squad?.finances;
   const players = squad?.players ?? [];
-  const totalRevenue = fin?.total ?? 0;
-  const wagesBudget = fin?.wagesBudget ?? 0;
-  const playerSalaryAnnual = calcPlayerSalaryAnnual(players);
-  const operational = Math.round(playerSalaryAnnual * 0.1);
-  const totalExpenses = playerSalaryAnnual + operational;
+  const weeklyPlayerSalary = calcWeeklyPlayerSalary(players);
+  const weeklyCommercial = Math.round((fin?.commercial ?? 0) / 52);
+  const weeklyOperational = Math.round(weeklyPlayerSalary * 0.1);
+  const weeklyPL = weeklyCommercial - weeklyPlayerSalary - weeklyOperational;
 
   const history: FinanceData["profitHistory"] = [];
   for (let i = 1; i <= 8; i++) {
     const revJitter = 1 + Math.sin(i * 1.3) * 0.08;
     const expJitter = 1 + Math.cos(i * 0.9) * 0.06;
-    const weekRevenue = Math.round((totalRevenue / 52) * revJitter);
-    const weekExpenses = Math.round((totalExpenses / 52) * expJitter);
-    history.push({ week: `W${i}`, revenue: weekRevenue, expenses: weekExpenses, profit: weekRevenue - weekExpenses });
+    history.push({
+      week: `W${i}`,
+      revenue: Math.round(weeklyCommercial * revJitter),
+      expenses: Math.round((weeklyPlayerSalary + weeklyOperational) * expJitter),
+      profit: Math.round(weeklyPL),
+    });
   }
 
   return {
     balance: session.clubMoney,
     transferBudget: fin?.transferBudget ?? 0,
-    wagesBudget,
+    wagesBudget: fin?.wagesBudget ?? 0,
     followers: fin?.followers ?? 0,
-    totalRevenue,
-    playerSalaryAnnual,
-    revenue: { broadcasting: fin?.broadcasting ?? 0, commercial: fin?.commercial ?? 0 },
+    broadcasting: fin?.broadcasting ?? 0,
+    weeklyCommercial,
+    weeklyPlayerSalary,
+    weeklyOperational,
+    weeklyPL,
     profitHistory: history,
   };
 }
@@ -219,8 +225,11 @@ export function FinancesScreen() {
 
   useEffect(() => {
     if (data && budgetSplit === null) {
-      const total = data.transferBudget + data.wagesBudget;
-      setBudgetSplit(total > 0 ? Math.round((data.wagesBudget / total) * 100) : 60);
+      // Default: 60% wages, 40% transfers
+      const pct = data.balance > 0 && data.wagesBudget > 0
+        ? Math.round((data.wagesBudget / data.balance) * 100)
+        : 60;
+      setBudgetSplit(Math.min(90, Math.max(10, pct)));
     }
   }, [data, budgetSplit]);
 
@@ -259,14 +268,12 @@ export function FinancesScreen() {
     );
   }
 
-  const totalPool = data.transferBudget + data.wagesBudget;
+  const totalPool = data.balance;
   const draftWages = Math.round((budgetSplit / 100) * totalPool);
   const draftTransfer = totalPool - draftWages;
 
-  const operational = Math.round(data.playerSalaryAnnual * 0.1);
-  const totalExpenses = data.playerSalaryAnnual + operational;
-  const weeklyPL = Math.round((data.totalRevenue - totalExpenses) / 52);
-  const wageRatio = data.totalRevenue > 0 ? (data.playerSalaryAnnual / data.totalRevenue) * 100 : 0;
+  const weeklyPL = data.weeklyPL;
+  const wageRatio = data.weeklyCommercial > 0 ? (data.weeklyPlayerSalary / data.weeklyCommercial) * 100 : 0;
 
   const warnings = generateWarnings({ balance: data.balance, weeklyProfitLoss: weeklyPL, wageRatio });
 
@@ -341,10 +348,13 @@ export function FinancesScreen() {
 
           {/* Revenue / Expenses / Budget Slider */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <RevenueBreakdown revenue={data.revenue} />
+            <RevenueBreakdown
+              broadcasting={data.broadcasting}
+              weeklyCommercial={data.weeklyCommercial}
+            />
             <ExpensesBreakdown
-              playerSalary={data.playerSalaryAnnual}
-              operational={operational}
+              weeklyPlayerSalary={data.weeklyPlayerSalary}
+              weeklyOperational={data.weeklyOperational}
               wagesBudget={data.wagesBudget}
             />
             <BudgetSlider
@@ -397,63 +407,74 @@ function OverviewCard({
   );
 }
 
-function RevenueBreakdown({ revenue }: { revenue: { broadcasting: number; commercial: number } }) {
-  const total = revenue.broadcasting + revenue.commercial;
-  const items = [
-    { source: "Broadcasting", amount: revenue.broadcasting, icon: Tv, color: "bg-blue-500" },
-    { source: "Commercial", amount: revenue.commercial, icon: Handshake, color: "bg-purple-500" },
-  ];
+function RevenueBreakdown({ broadcasting, weeklyCommercial }: { broadcasting: number; weeklyCommercial: number }) {
+  const maxBar = Math.max(broadcasting, weeklyCommercial, 1);
   return (
     <div className="card-arcade rounded-xl p-4">
-      <h3 className="text-sm font-bold font-display uppercase tracking-wider text-primary mb-4">Annual Revenue</h3>
+      <h3 className="text-sm font-bold font-display uppercase tracking-wider text-primary mb-4">Revenue</h3>
       <div className="space-y-4">
-        {items.map((item) => {
-          const Icon = item.icon;
-          const pct = total > 0 ? (item.amount / total) * 100 : 0;
-          return (
-            <div key={item.source}>
-              <div className="flex items-center justify-between mb-1.5">
-                <div className="flex items-center gap-2">
-                  <div className={`w-6 h-6 rounded ${item.color}/20 flex items-center justify-center`}>
-                    <Icon className={`w-3 h-3 ${item.color.replace("bg-", "text-")}`} />
-                  </div>
-                  <span className="text-xs text-muted-foreground">{item.source}</span>
-                </div>
-                <span className="text-sm font-semibold text-foreground">{formatCurrency(item.amount)}</span>
+        <div>
+          <div className="flex items-center justify-between mb-1.5">
+            <div className="flex items-center gap-2">
+              <div className="w-6 h-6 rounded bg-blue-500/20 flex items-center justify-center">
+                <Tv className="w-3 h-3 text-blue-400" />
               </div>
-              <div className="h-1.5 bg-muted rounded-full overflow-hidden">
-                <div className={`h-full ${item.color} rounded-full`} style={{ width: `${pct}%` }} />
+              <div>
+                <span className="text-xs text-muted-foreground">Broadcasting</span>
+                <span className="text-[10px] text-muted-foreground/60 ml-1">(season payment)</span>
               </div>
             </div>
-          );
-        })}
+            <span className="text-sm font-semibold text-foreground">{formatCurrency(broadcasting)}</span>
+          </div>
+          <div className="h-1.5 bg-muted rounded-full overflow-hidden">
+            <div className="h-full bg-blue-500 rounded-full" style={{ width: `${(broadcasting / maxBar) * 100}%` }} />
+          </div>
+        </div>
+        <div>
+          <div className="flex items-center justify-between mb-1.5">
+            <div className="flex items-center gap-2">
+              <div className="w-6 h-6 rounded bg-purple-500/20 flex items-center justify-center">
+                <Handshake className="w-3 h-3 text-purple-400" />
+              </div>
+              <div>
+                <span className="text-xs text-muted-foreground">Commercial</span>
+                <span className="text-[10px] text-muted-foreground/60 ml-1">/week</span>
+              </div>
+            </div>
+            <span className="text-sm font-semibold text-foreground">{formatCurrency(weeklyCommercial)}</span>
+          </div>
+          <div className="h-1.5 bg-muted rounded-full overflow-hidden">
+            <div className="h-full bg-purple-500 rounded-full" style={{ width: `${(weeklyCommercial / maxBar) * 100}%` }} />
+          </div>
+        </div>
       </div>
       <div className="mt-4 pt-3 border-t border-border flex items-center justify-between">
-        <span className="text-xs text-muted-foreground uppercase tracking-wider">Total</span>
-        <span className="text-lg font-black font-display text-emerald-400">{formatCurrency(total)}</span>
+        <span className="text-xs text-muted-foreground uppercase tracking-wider">Weekly incoming</span>
+        <span className="text-lg font-black font-display text-emerald-400">{formatCurrency(weeklyCommercial)}</span>
       </div>
     </div>
   );
 }
 
 function ExpensesBreakdown({
-  playerSalary, operational, wagesBudget,
+  weeklyPlayerSalary, weeklyOperational, wagesBudget,
 }: {
-  playerSalary: number; operational: number; wagesBudget: number;
+  weeklyPlayerSalary: number; weeklyOperational: number; wagesBudget: number;
 }) {
-  const total = playerSalary + operational;
-  const budgetUsed = wagesBudget > 0 ? Math.min(100, (playerSalary / wagesBudget) * 100) : 0;
-  const overBudget = playerSalary > wagesBudget;
+  const total = weeklyPlayerSalary + weeklyOperational;
+  const weeklyWagesBudget = Math.round(wagesBudget / 52);
+  const budgetUsed = weeklyWagesBudget > 0 ? Math.min(100, (weeklyPlayerSalary / weeklyWagesBudget) * 100) : 0;
+  const overBudget = weeklyPlayerSalary > weeklyWagesBudget;
 
   const items = [
-    { label: "Player Salaries", amount: playerSalary, icon: Users, color: "bg-red-500" },
-    { label: "Operational (10%)", amount: operational, icon: Building2, color: "bg-orange-500" },
+    { label: "Player Salaries", amount: weeklyPlayerSalary, icon: Users, color: "bg-red-500" },
+    { label: "Operational (10%)", amount: weeklyOperational, icon: Building2, color: "bg-orange-500" },
   ];
-  const maxAmt = Math.max(playerSalary, operational, 1);
+  const maxAmt = Math.max(weeklyPlayerSalary, weeklyOperational, 1);
 
   return (
     <div className="card-arcade rounded-xl p-4">
-      <h3 className="text-sm font-bold font-display uppercase tracking-wider text-red-400 mb-4">Annual Expenses</h3>
+      <h3 className="text-sm font-bold font-display uppercase tracking-wider text-red-400 mb-4">Weekly Expenses</h3>
       <div className="space-y-4">
         {items.map((item) => {
           const Icon = item.icon;
@@ -489,7 +510,7 @@ function ExpensesBreakdown({
               style={{ width: `${Math.min(100, budgetUsed)}%` }}
             />
           </div>
-          <p className="text-[10px] text-muted-foreground mt-1">Budget: {formatCurrency(wagesBudget)}</p>
+          <p className="text-[10px] text-muted-foreground mt-1">Weekly budget: {formatCurrency(weeklyWagesBudget)}</p>
         </div>
       </div>
 
@@ -528,7 +549,7 @@ function BudgetSlider({
       </div>
 
       <p className="text-xs text-muted-foreground mb-4">
-        Redistribute the total budget pool between wages and transfers.
+        Allocate your current balance between wages and transfer funds.
       </p>
 
       <div className="space-y-3 mb-6">
@@ -569,7 +590,7 @@ function BudgetSlider({
       </div>
 
       <div className="mt-4 pt-3 border-t border-border flex items-center justify-between">
-        <span className="text-xs text-muted-foreground uppercase tracking-wider">Total Pool</span>
+        <span className="text-xs text-muted-foreground uppercase tracking-wider">Balance</span>
         <span className="text-lg font-black font-display text-foreground">{formatCurrency(totalPool)}</span>
       </div>
     </div>

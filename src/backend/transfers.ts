@@ -1,5 +1,6 @@
 import { randomUUID } from "crypto";
 import { saveService } from "@/backend/SaveService";
+import { executeTransferFee, getPlayerClubBalance } from "@/backend/FinancialService";
 import type { TransferRecord } from "@/types/transferTypes";
 import type { TransferRef } from "@/types/dayLogTypes";
 import {
@@ -45,32 +46,37 @@ export const transferRoutes = {
         return Response.json({ error: "missing or invalid fields" }, { status: 400 });
       }
 
-      const toResolved = { leagueSlug: meta.leagueSlug, clubSlug: meta.clubSlug };
-      const fromResolved = await saveService.resolveSquadId(saveId, fromSquadId);
+      // ── Resolve squads ────────────────────────────────────────────────────
+      const buyerResolved = { leagueSlug: meta.leagueSlug, clubSlug: meta.clubSlug };
+      const sellerResolved = await saveService.resolveSquadId(saveId, fromSquadId);
+      if (!sellerResolved) return Response.json({ error: "selling squad not found" }, { status: 404 });
 
-      if (!fromResolved) return Response.json({ error: "selling squad not found" }, { status: 404 });
-
-      const [fromSquad, toSquad] = await Promise.all([
-        saveService.getSquad(saveId, fromResolved.leagueSlug, fromResolved.clubSlug),
-        saveService.getSquad(saveId, toResolved.leagueSlug, toResolved.clubSlug),
+      const [sellerSquad, buyerSquad] = await Promise.all([
+        saveService.getSquad(saveId, sellerResolved.leagueSlug, sellerResolved.clubSlug),
+        saveService.getSquad(saveId, buyerResolved.leagueSlug, buyerResolved.clubSlug),
       ]);
+      if (!sellerSquad) return Response.json({ error: "selling squad not found" }, { status: 404 });
+      if (!buyerSquad) return Response.json({ error: "buying squad not found" }, { status: 404 });
 
-      if (!fromSquad) return Response.json({ error: "selling squad not found" }, { status: 404 });
-      if (!toSquad) return Response.json({ error: "buying squad not found" }, { status: 404 });
-      if (toSquad.money < fee) {
+      // ── Budget check (player's club balance) ──────────────────────────────
+      const playerBalance = getPlayerClubBalance(meta);
+      if (playerBalance < fee) {
         return Response.json({ error: "Insufficient funds" }, { status: 400 });
       }
+      // Also check the transfer budget allocation
+      const transferBudget = buyerSquad.finances?.transferBudget ?? 0;
+      if (transferBudget < fee) {
+        return Response.json({ error: "Exceeds transfer budget" }, { status: 400 });
+      }
 
-      const player = fromSquad.players.find((p) => p.id === playerId);
+      const player = sellerSquad.players.find((p) => p.id === playerId);
       if (!player) return Response.json({ error: "player not found" }, { status: 404 });
 
-      const buyerInternalId = toSquad.id;
-
-      const { accepted, reason } = evaluateTransferOffer(player, fromSquad, fee);
+      // ── AI acceptance decision ────────────────────────────────────────────
+      const { accepted, reason } = evaluateTransferOffer(player, sellerSquad, fee);
 
       const transferId = randomUUID();
       const date = meta.currentDate ?? new Date().toISOString().slice(0, 10);
-      const direction: "in" | "out" = fromSquadId === buyerInternalId ? "out" : "in";
 
       const record: TransferRecord = {
         id: transferId,
@@ -80,42 +86,48 @@ export const transferRoutes = {
         playerPosition: player.positions[0] ?? "—",
         playerAge: player.age,
         fromSquadId,
-        fromSquadName: fromSquad.name,
-        toSquadId: buyerInternalId,
-        toSquadName: toSquad.name,
+        fromSquadName: sellerSquad.name,
+        toSquadId: buyerSquad.id,
+        toSquadName: buyerSquad.name,
         fee,
-        direction,
+        direction: "in",
         status: accepted ? "accepted" : "rejected",
         reason,
       };
 
-      let newClubMoney = toSquad.money;
+      let updatedMeta = meta;
 
       if (accepted) {
+        // Move player between squads (no money here — FinancialService handles that)
         const { selling, buying } = squadsAfterAcceptedTransfer(
           player,
-          fromSquad,
-          toSquad,
-          fee,
-          buyerInternalId,
+          sellerSquad,
+          buyerSquad,
+          buyerSquad.id,
           playerId,
         );
-        newClubMoney = buying.money;
+
+        // Exchange money via FinancialService
+        const isSellerPlayerClub = sellerResolved.clubSlug === meta.clubSlug;
+        updatedMeta = await executeTransferFee(
+          saveId,
+          meta,
+          { squad: buying, ...buyerResolved, isPlayerClub: true },
+          { squad: selling, ...sellerResolved, isPlayerClub: isSellerPlayerClub },
+          fee,
+        );
 
         await Promise.all([
-          saveService.saveSquad(saveId, fromResolved.leagueSlug, fromResolved.clubSlug, selling),
-          saveService.saveSquad(saveId, toResolved.leagueSlug, toResolved.clubSlug, buying),
+          saveService.saveSquad(saveId, sellerResolved.leagueSlug, sellerResolved.clubSlug, selling),
+          saveService.saveSquad(saveId, buyerResolved.leagueSlug, buyerResolved.clubSlug, buying),
         ]);
       }
 
       await saveService.appendTransfer(saveId, record);
-
       const ref: TransferRef = { kind: "transfer_ref", transferId };
       await saveService.appendDayEvent(saveId, date, ref);
 
-      await saveService.updateMeta(saveId, { clubMoney: newClubMoney });
-
-      return Response.json({ record, newClubMoney });
+      return Response.json({ record, newClubMoney: updatedMeta.clubMoney });
     }
 
     return Response.json({ error: "method not allowed" }, { status: 405 });

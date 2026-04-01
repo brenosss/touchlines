@@ -1,0 +1,10 @@
+export { addOneDay } from "@/Domain/advanceDay/date";
+export { buildMatchEvent, type MatchSimResult } from "@/Domain/advanceDay/matches";
+export {
+  buildTrainingEvent,
+  resolveTrainingPolicy,
+  type TrainingMetaSlice,
+  type TrainingResult,
+} from "@/Domain/advanceDay/dailyTraining";
+export { ensureSeasonLog } from "@/Domain/advanceDay/seasonLog";
+export { computeAdvanceDayMoneyDelta, resolvePlayerSquadId } from "@/Domain/advanceDay/financial";

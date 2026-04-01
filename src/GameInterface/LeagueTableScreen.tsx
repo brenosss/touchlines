@@ -462,12 +462,14 @@ function MatchStatsModal({
 }
 
 export function LeagueTableScreen({ leagueSlug }: { leagueSlug?: string }) {
-  const [leagues, setLeagues] = useState<LeagueData[]>([]);
-  const [activeSlug, setActiveSlug] = useState(leagueSlug ?? "premier_league");
-  const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState<"table" | "fixtures">("table");
   const { session, fixtures, currentDate } = useGameSave();
   const sessionLeagueSlug = session?.leagueSlug ?? "";
+  const [leagues, setLeagues] = useState<LeagueData[]>([]);
+  const [activeSlug, setActiveSlug] = useState(
+    leagueSlug ?? session?.leagueSlug ?? "premier_league",
+  );
+  const [loading, setLoading] = useState(true);
+  const [tab, setTab] = useState<"table" | "fixtures">("table");
   const [matchEvent, setMatchEvent] = useState<MatchEvent | null>(null);
 
   useEffect(() => {
@@ -477,11 +479,16 @@ export function LeagueTableScreen({ leagueSlug }: { leagueSlug?: string }) {
         setLeagues(data);
         if (leagueSlug && data.some((l) => l.slug === leagueSlug)) {
           setActiveSlug(leagueSlug);
+        } else if (
+          !leagueSlug &&
+          session?.leagueSlug &&
+          data.some((l) => l.slug === session.leagueSlug)
+        ) {
+          setActiveSlug(session.leagueSlug);
         }
         setLoading(false);
       });
-
-  }, [leagueSlug]);
+  }, [leagueSlug, session?.leagueSlug]);
 
   const active = leagues.find((l) => l.slug === activeSlug);
   const hasFixtures = fixtures.length > 0 && sessionLeagueSlug === activeSlug;

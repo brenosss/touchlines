@@ -37,8 +37,9 @@ export function evaluateTransferOffer(
   const expectedValue = new Player(pRating, player.age).price;
   const offerScore = fee / expectedValue;
 
+  const aiBalance = fromSquad.finances?.transferBudget ?? 0;
   const financialPressure =
-    fromSquad.money < 10_000_000 ? 1.0 : fromSquad.money < 50_000_000 ? 0.5 : 0.1;
+    aiBalance < 10_000_000 ? 1.0 : aiBalance < 50_000_000 ? 0.5 : 0.1;
 
   const decisionScore = offerScore * 0.6 + financialPressure * 0.3 - relativeStrength * 0.5;
 
@@ -56,13 +57,13 @@ export function evaluateTransferOffer(
 }
 
 /**
- * Apply an accepted transfer: move the player to the buyer and exchange the fee.
+ * Move the player between squads after an accepted transfer.
+ * Money exchange is handled separately by FinancialService.executeTransferFee.
  */
 export function squadsAfterAcceptedTransfer(
   player: RosterPlayer,
   sellingSquad: Squad,
   buyingSquad: Squad,
-  fee: number,
   buyerSquadId: string,
   playerId: string,
 ): { selling: Squad; buying: Squad } {
@@ -71,12 +72,10 @@ export function squadsAfterAcceptedTransfer(
     selling: {
       ...sellingSquad,
       players: sellingSquad.players.filter((p) => p.id !== playerId),
-      money: sellingSquad.money + fee,
     },
     buying: {
       ...buyingSquad,
       players: [...buyingSquad.players, updatedPlayer],
-      money: buyingSquad.money - fee,
     },
   };
 }

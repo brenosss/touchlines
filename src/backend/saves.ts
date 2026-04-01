@@ -1,5 +1,6 @@
 import { saveService } from "@/backend/SaveService";
 import type { SaveMeta } from "@/backend/SaveService";
+import { applyBroadcasting } from "@/backend/FinancialService";
 import { DEFAULT_TACTICS } from "@/types/tacticsTypes";
 import type { TacticsSave } from "@/types/tacticsTypes";
 import type { TrainingIntensity } from "@/types/developmentTypes";
@@ -25,7 +26,9 @@ export const saveRoutes = {
       }
       try {
         const meta = await saveService.createSave(body as Parameters<typeof saveService.createSave>[0]);
-        return Response.json(meta, { status: 201 });
+        // Credit season broadcasting revenue to initial balance
+        const finalMeta = await applyBroadcasting(meta.id, meta, meta.leagueSlug, meta.clubSlug);
+        return Response.json(finalMeta, { status: 201 });
       } catch (err) {
         const msg = err instanceof Error ? err.message : "failed to create save";
         return Response.json({ error: msg }, { status: 500 });
