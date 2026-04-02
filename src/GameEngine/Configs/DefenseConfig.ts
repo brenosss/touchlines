@@ -79,9 +79,16 @@ export function getDefenseConfig(team: TeamId): DefenseConfigValues {
 
 function mapTacticsToDefense(t: TacticsConfig): Partial<DefenseConfigValues> {
   const pressingMap: Record<TacticsConfig['pressing_style'], Partial<DefenseConfigValues>> = {
-    low_block:  { PRESSING_LINE_HEIGHT: 0.28, PRESS_INTENSITY: 0.20, TACKLE_AGGRESSION: 0.25 },
-    mid_block:  { PRESSING_LINE_HEIGHT: 0.55, PRESS_INTENSITY: 0.50, TACKLE_AGGRESSION: 0.40 },
-    high_press: { PRESSING_LINE_HEIGHT: 0.80, PRESS_INTENSITY: 0.85, TACKLE_AGGRESSION: 0.65 },
+    // MARK_LANE_T: how far along ball→mark line the defender positions (0=at ball, 1=at mark)
+    // MARK_PULL:   how strongly they commit to that position vs shape anchor
+    // low_block  → block passing lane, stay back from mark (small laneT)
+    // high_press → tight man-marking, very close to mark (large laneT)
+    low_block:  { PRESSING_LINE_HEIGHT: 0.28, PRESS_INTENSITY: 0.20, TACKLE_AGGRESSION: 0.25,
+                  MARK_LANE_T_FAR: 0.15, MARK_LANE_T_CLOSE: 0.40, MARK_PULL_MIN: 0.50, MARK_PULL_MAX: 0.80 },
+    mid_block:  { PRESSING_LINE_HEIGHT: 0.55, PRESS_INTENSITY: 0.50, TACKLE_AGGRESSION: 0.40,
+                  MARK_LANE_T_FAR: 0.30, MARK_LANE_T_CLOSE: 0.65, MARK_PULL_MIN: 0.40, MARK_PULL_MAX: 0.88 },
+    high_press: { PRESSING_LINE_HEIGHT: 0.80, PRESS_INTENSITY: 0.85, TACKLE_AGGRESSION: 0.65,
+                  MARK_LANE_T_FAR: 0.60, MARK_LANE_T_CLOSE: 0.95, MARK_PULL_MIN: 0.65, MARK_PULL_MAX: 0.95 },
   };
   const lineMap: Record<TacticsConfig['defensive_line'], Partial<DefenseConfigValues>> = {
     deep:   { DEFENSIVE_LINE_HEIGHT: 0.40 },

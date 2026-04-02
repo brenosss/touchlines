@@ -53,7 +53,6 @@ const DEF_INTENT_ROWS: { key: DefIntent; label: string; activeColor: string }[] 
   { key: 'hold_shape',           label: 'SHAPE',  activeColor: 'bg-blue-500'    },
   { key: 'track_mark',           label: 'MARK',   activeColor: 'bg-cyan-500'    },
   { key: 'press_holder',         label: 'PRESS',  activeColor: 'bg-orange-500'  },
-  { key: 'cover_pass_lane',      label: 'COVER',  activeColor: 'bg-yellow-500'  },
   { key: 'step_into_carry_lane', label: 'STEP',   activeColor: 'bg-red-500'     },
 ];
 
@@ -61,7 +60,6 @@ const DEF_INTENT_TEXT_COLOR: Record<DefIntent, string> = {
   hold_shape:           'text-blue-400',
   track_mark:           'text-cyan-400',
   press_holder:         'text-orange-400',
-  cover_pass_lane:      'text-yellow-400',
   step_into_carry_lane: 'text-red-400',
 };
 
@@ -103,7 +101,7 @@ export function DebugPanel({ gameState, selectedPlayerId, ballHolderId }: Props)
     });
   }), []);
 
-  const DEFENDING_TYPES = new Set(['hold_shape', 'track_mark', 'press', 'cover_pass_lane', 'step_into_carry_lane', 'tackle']);
+  const DEFENDING_TYPES = new Set(['hold_shape', 'track_mark', 'press', 'step_into_carry_lane', 'tackle']);
   const showBallHolder = selectedPlayerId === null || selectedPlayerId === undefined || selectedPlayerId === ballHolderId;
   const selectedDecision = selectedPlayerId != null ? gameState?.decisions?.[selectedPlayerId] : null;
   const isDefendingByDecision = selectedDecision != null && DEFENDING_TYPES.has(selectedDecision.type);

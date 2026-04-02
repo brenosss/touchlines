@@ -10,6 +10,7 @@ import { useGameSave } from "@/GameInterface/GameSaveProvider";
 import { useKeybinds } from "@/GameInterface/useKeybinds";
 import type { DisplayPlayer } from "@/GameInterface/playerHelpers";
 import type { DayLog } from "@/types/dayLogTypes";
+import type { LeagueData } from "@/types/playerTypes";
 
 export function DashboardScreen() {
   const { session, squad, fixtures, loading: saveLoading, refresh, currentDate: dateFromSave } =
@@ -19,6 +20,7 @@ export function DashboardScreen() {
   const [selectedPlayer, setSelectedPlayer] = useState<DisplayPlayer | null>(null);
   const [dayLog, setDayLog] = useState<(DayLog & { newDate: string }) | null>(null);
   const [advancing, setAdvancing] = useState(false);
+  const [leagues, setLeagues] = useState<LeagueData[]>([]);
 
   useEffect(() => {
     if (dateFromSave) setCurrentDate(dateFromSave);
@@ -29,6 +31,13 @@ export function DashboardScreen() {
       window.location.href = "/new-game";
     }
   }, [saveLoading, session]);
+
+  useEffect(() => {
+    void fetch("/api/leagues")
+      .then((r) => (r.ok ? r.json() : []))
+      .then((data: LeagueData[]) => setLeagues(Array.isArray(data) ? data : []))
+      .catch(() => setLeagues([]));
+  }, []);
 
   const handleDismissModal = useCallback(() => {
     if (dayLog?.newDate) {
@@ -95,7 +104,7 @@ export function DashboardScreen() {
           fixtures={fixtures}
           currentDate={currentDate}
           mySquadId={mySquadId}
-          leagueSlug={session.leagueSlug}
+          leagues={leagues}
         />
 
         <main className="flex-1 flex flex-col p-4 gap-4 overflow-auto">
@@ -111,7 +120,7 @@ export function DashboardScreen() {
             fixtures={fixtures}
             mySquadId={mySquadId}
             currentDate={currentDate}
-            leagueSlug={session.leagueSlug}
+            leagues={leagues}
           />
         </aside>
       </div>
@@ -122,8 +131,8 @@ export function DashboardScreen() {
         <DaySummaryModal
           dayLog={dayLog}
           onDismiss={handleDismissModal}
-          leagueSlug={session.leagueSlug}
           mySquadId={mySquadId}
+          leagues={leagues}
         />
       )}
     </div>

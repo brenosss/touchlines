@@ -43,7 +43,6 @@ export type PlayerDecision =
   | { type: 'create_space'; dx: number; dy: number }   // offBall   → move away from pressure
   | { type: 'hold_shape' }                              // defending → maintain formation shape
   | { type: 'track_mark'; markTargetId: number }        // defending → track assigned mark
-  | { type: 'cover_pass_lane' }                         // defending → cover passing lane to mark
   | { type: 'step_into_carry_lane' }                    // defending → block carry path to goal
   | { type: 'idle' }                                    // fallback  → no action
 
@@ -74,10 +73,9 @@ export const COMMIT_TICKS: Record<PlayerDecision['type'], number> = {
   press:                8,
   support_run:          5,
   create_space:         5,
-  hold_shape:           3,
-  track_mark:           4,
-  cover_pass_lane:      4,
-  step_into_carry_lane: 3,
+  hold_shape:           8,
+  track_mark:           10,
+  step_into_carry_lane: 6,
   idle:                 0,
 };
 

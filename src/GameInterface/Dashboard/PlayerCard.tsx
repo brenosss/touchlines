@@ -16,6 +16,8 @@ const STAT_ABBR: Partial<Record<keyof PlayerStatsRecord, string>> = {
   vision:       "VIS",
   pressing:     "PRS",
   tackling:     "TAC",
+  reflex:       "REF",
+  jump:         "JMP",
 };
 
 const STAT_GROUPS: { label: string; keys: (keyof PlayerStatsRecord)[] }[] = [
@@ -23,6 +25,11 @@ const STAT_GROUPS: { label: string; keys: (keyof PlayerStatsRecord)[] }[] = [
   { label: "Speed",   keys: ["speed", "acceleration"] },
   { label: "Passing", keys: ["passing", "vision"] },
   { label: "Defense", keys: ["pressing", "tackling"] },
+];
+
+/** Dashboard card: matches GK weights in roles.json (reflex, jump, passing). */
+const GK_STAT_GROUPS: { label: string; keys: (keyof PlayerStatsRecord)[] }[] = [
+  { label: "Goalkeeping", keys: ["reflex", "jump", "passing"] },
 ];
 
 function StatBar({
@@ -95,6 +102,10 @@ export function PlayerCard({
 }) {
   const mainRole = getMainRole(player.pos);
   const posColor = MAIN_ROLE_BADGE_CLASSES[mainRole] ?? "bg-muted/20 text-muted-foreground border-border";
+  const statGroups = mainRole === "GK" ? GK_STAT_GROUPS : STAT_GROUPS;
+  const paceStat = mainRole === "GK" ? player.stats.reflex : player.stats.speed;
+  const heroTint = paceStat >= 7 ? "rgba(163,230,53,0.14)" : "rgba(96,165,250,0.14)";
+  const narrowHeroTint = paceStat >= 7 ? "rgba(163,230,53,0.12)" : "rgba(96,165,250,0.12)";
 
   if (layout === "wide") {
     return (
@@ -103,7 +114,7 @@ export function PlayerCard({
         <div
           className="relative px-6 py-8 md:px-10 md:py-10 flex flex-col sm:flex-row items-center gap-6 md:gap-10 rounded-t-xl overflow-hidden"
           style={{
-            background: `linear-gradient(135deg, ${player.stats.speed >= 7 ? "rgba(163,230,53,0.14)" : "rgba(96,165,250,0.14)"} 0%, rgba(255,255,255,0.03) 55%, rgba(255,255,255,0.02) 100%)`,
+            background: `linear-gradient(135deg, ${heroTint} 0%, rgba(255,255,255,0.03) 55%, rgba(255,255,255,0.02) 100%)`,
           }}
         >
           <div className="w-24 h-24 md:w-28 md:h-28 rounded-full border-2 border-primary/40 bg-muted/30 flex items-center justify-center shrink-0 shadow-lg shadow-primary/5">
@@ -152,7 +163,7 @@ export function PlayerCard({
           <div className="p-6 md:p-8">
             <p className="text-[10px] font-black text-muted-foreground uppercase tracking-widest mb-4">Attributes</p>
             <div className="grid sm:grid-cols-2 gap-x-8 gap-y-6">
-              {STAT_GROUPS.map((group) => (
+              {statGroups.map((group) => (
                 <div key={group.label}>
                   <p className="text-[10px] font-black text-muted-foreground uppercase tracking-widest mb-2">
                     {group.label}
@@ -177,7 +188,7 @@ export function PlayerCard({
       <div
         className="relative p-4 flex items-center gap-3 rounded-t-xl overflow-hidden"
         style={{
-          background: `linear-gradient(135deg, ${player.stats.speed >= 7 ? "rgba(163,230,53,0.12)" : "rgba(96,165,250,0.12)"} 0%, rgba(255,255,255,0.03) 100%)`,
+          background: `linear-gradient(135deg, ${narrowHeroTint} 0%, rgba(255,255,255,0.03) 100%)`,
         }}
       >
         {/* Avatar */}
@@ -206,7 +217,7 @@ export function PlayerCard({
 
       {/* Stats */}
       <div className="px-4 pb-3 space-y-3 border-t border-border/50 pt-3">
-        {STAT_GROUPS.map(group => (
+        {statGroups.map(group => (
           <div key={group.label}>
             <p className="text-[9px] font-black text-muted-foreground uppercase tracking-widest mb-1.5">
               {group.label}

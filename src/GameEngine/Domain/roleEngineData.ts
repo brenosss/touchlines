@@ -31,7 +31,6 @@ export interface RoleEngineTuning {
     hold_shape:           number;
     track_mark:           number;
     press_holder:         number;
-    cover_pass_lane:      number;
     step_into_carry_lane: number;
   };
 }

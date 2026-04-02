@@ -63,7 +63,6 @@ const DECISION_BADGE: Record<PlayerDecision["type"], { label: string; cls: strin
   create_space:         { label: "SPACE",   cls: "text-purple-400 border-purple-400/50" },
   hold_shape:           { label: "SHAPE",   cls: "text-blue-400 border-blue-400/50" },
   track_mark:           { label: "MARK",    cls: "text-cyan-400 border-cyan-400/50" },
-  cover_pass_lane:      { label: "COVER",   cls: "text-violet-400 border-violet-400/50" },
   step_into_carry_lane: { label: "STEP",    cls: "text-red-400 border-red-400/50" },
   idle:                 { label: "IDLE",    cls: "text-muted-foreground/30 border-muted-foreground/20" },
 };

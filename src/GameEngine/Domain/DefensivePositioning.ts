@@ -11,7 +11,7 @@
  *   6. Intent-scored positioning — hold_shape / track_mark / press_holder (only if
  *      the ball holder is this defender's mark and within effective press range:
  *      base `pressRange` + team pressing_style ±4 yds) /
- *      cover_pass_lane / step_into_carry_lane
+ *      step_into_carry_lane
  *
  * No side effects. No gameState imports (avoids circular deps).
  */
@@ -81,7 +81,6 @@ export type DefensiveIntent =
   | 'hold_shape'
   | 'track_mark'
   | 'press_holder'
-  | 'cover_pass_lane'
   | 'step_into_carry_lane';
 
 // ── Internal context ───────────────────────────────────────────────────────────
@@ -115,6 +114,9 @@ interface DefensiveIntentContext {
   markIsPassReachable: boolean;  // mark is within passing reach of holder
   markDistFactor: number;        // 0..1, rises when defender is too far from mark
   carryLaneUrgency: number;      // 0..1 composite danger of the ball carrier penetrating
+  /** True when this defender is already goal-side of the carrier AND within the
+   *  lateral corridor — i.e. physically blocking the carry path. Phase 2: press. */
+  isBlockingCarryLane: boolean;
   rolePressBias: number;
   roleCarryLaneBias: number;
   roleMarkBias: number;
@@ -125,7 +127,6 @@ interface DefensiveIntentWeights {
   hold_shape: number;
   track_mark: number;
   press_holder: number;
-  cover_pass_lane: number;
   step_into_carry_lane: number;
 }
 
@@ -134,7 +135,6 @@ interface IntentTacticMult {
   hold_shape: number;
   track_mark: number;
   press_holder: number;
-  cover_pass_lane: number;
   step_into_carry_lane: number;
 }
 
@@ -208,20 +208,27 @@ export function computeDefensiveShapeAnchor(
   cfg: DefenseConfigValues,
 ): { x: number; y: number } {
   const base = resolveBasePosition(player.slotIndex, player.attackDir, formation, 'defending');
-  const { ballSupportScale } = player;
+  const ownGoalX = player.attackDir === 1 ? 0 : PITCH_LENGTH;
 
   let rawX = base.x;
 
-  // ── X: defensive line tracks the ball depth ─────────────────────────────
+  // ── X: defensive line tracks the ball depth — driven by tactic only ─────
   if (player.role !== 'GK') {
     const depthOffset = (1.0 - cfg.DEFENSIVE_LINE_HEIGHT) * DEPTH_OFFSET_RANGE + DEPTH_OFFSET_BASE;
-    const ballLineX   = ballPos.x - player.attackDir * depthOffset;
-    rawX += (ballLineX - rawX) * X_TRACK_WEIGHT * ballSupportScale;
+
+    // Scale depth offset by how far the ball is from our own goal.
+    // When the ball is near our goal there is no space to give — stay compact.
+    // When the ball is far away the full tactical offset applies.
+    const distBallFromOwnGoal = Math.abs(ballPos.x - ownGoalX);
+    const ballDistScale = Math.min(1, distBallFromOwnGoal / 55);
+    const scaledDepthOffset = depthOffset * ballDistScale;
+
+    const ballLineX = ballPos.x - player.attackDir * scaledDepthOffset;
+    rawX += (ballLineX - rawX) * X_TRACK_WEIGHT;
   }
 
   // ── Y: block shifts laterally with ball ─────────────────────────────────
   const blockShiftY = (ballPos.y - base.y)
-    * ballSupportScale
     * cfg.BLOCK_SHIFT_WEIGHT
     * 0.15;
   let rawY = base.y + blockShiftY;
@@ -230,7 +237,6 @@ export function computeDefensiveShapeAnchor(
   rawY += (PITCH_CENTER_Y - rawY) * cfg.HORIZONTAL_COMPACTNESS * 0.12;
 
   // ── X: lane blocking — nudge toward space between ball and own goal ─────
-  const ownGoalX = player.attackDir === 1 ? 0 : PITCH_LENGTH;
   const ballSide = ballPos.x - ownGoalX;
   if (Math.abs(ballSide) > 0.1) {
     const laneTarget = ownGoalX + ballSide * 0.7;
@@ -308,35 +314,6 @@ function computeCarryLaneIntercept(
   return {
     x: projX,
     y: projY * 0.7 + player.y * 0.3,
-  };
-}
-
-// ── Phase 8a: Pass Lane Cover Target ──────────────────────────────────────────
-
-/**
- * Compute a pass-lane screening position — genuinely in the passing corridor,
- * not just a minor shape drift.
- *
- * Changes vs original:
- * - LANE_T raised from MARK_LANE_T_FAR (0.30) to 0.45 — closer to the mark
- * - Pull raised from MARK_PULL_MIN (0.30) to ~0.51 — actually screens the lane
- */
-function computePassLaneCoverTarget(
-  shapeAnchor: { x: number; y: number },
-  ballHolder: GamePlayer,
-  markTarget: GamePlayer,
-  cfg: DefenseConfigValues,
-): { x: number; y: number } {
-  // 45% along ball→mark line — in the interceptable zone between holder and mark
-  const LANE_T = 0.45;
-  const laneX = ballHolder.x + (markTarget.x - ballHolder.x) * LANE_T;
-  const laneY = ballHolder.y + (markTarget.y - ballHolder.y) * LANE_T;
-
-  // Intermediate pull — enough to actually screen, not so much that shape breaks
-  const pull = cfg.MARK_PULL_MIN + (cfg.MARK_PULL_MAX - cfg.MARK_PULL_MIN) * 0.35; // ≈ 0.51
-  return {
-    x: shapeAnchor.x + (laneX - shapeAnchor.x) * pull,
-    y: shapeAnchor.y + (laneY - shapeAnchor.y) * pull,
   };
 }
 
@@ -471,6 +448,10 @@ function buildDefensiveIntentContext(
     canGetGoalSideOfHolder,
   );
 
+  const isBlockingCarryLane = ballHolder != null
+    && canGetGoalSideOfHolder
+    && Math.abs(player.y - ballHolder.y) < DEFENSIVE_INTENT_CONFIG.CORRIDOR_HALF_WIDTH;
+
   const roleWeights = roleEngine(player.role).defensiveIntentWeights;
 
   return {
@@ -494,6 +475,7 @@ function buildDefensiveIntentContext(
     markIsPassReachable,
     markDistFactor,
     carryLaneUrgency,
+    isBlockingCarryLane,
     rolePressBias:     roleWeights.press_holder,
     roleCarryLaneBias: roleWeights.step_into_carry_lane,
     roleMarkBias:      roleWeights.track_mark,
@@ -520,7 +502,11 @@ function scoreHoldShapeIntent(
   return s;
 }
 
-/** Stay connected to mark while preserving structure. */
+/**
+ * Default defensive behavior — always mark on the passing lane.
+ * Pressing tactic controls HOW close (via MARK_LANE_T in cfg), not WHETHER.
+ * Role has no influence here; tactic and situation drive the score.
+ */
 function scoreTrackMarkIntent(
   ctx: DefensiveIntentContext,
   w: DefensiveIntentWeights,
@@ -537,7 +523,8 @@ function scoreTrackMarkIntent(
   return s;
 }
 
-/** Only when our mark has the ball and within effective press range. */
+/** Only when our mark has the ball and within effective press range,
+ *  OR when this defender is already physically blocking the carry lane. */
 function scorePressHolderIntent(
   ctx: DefensiveIntentContext,
   w: DefensiveIntentWeights,
@@ -547,7 +534,7 @@ function scorePressHolderIntent(
   holderIsMyMark: boolean,
 ): number {
   let s = w.press_holder * press.press_holder * line.press_holder;
-  if (!ctx.ballHolder || !holderIsMyMark) return 0;
+  if (!ctx.ballHolder || (!holderIsMyMark && !ctx.isBlockingCarryLane)) return 0;
   if (ctx.distToHolder > pressRangeYds) return 0;
 
   const { DISTANCE_AT_EDGE, DISTANCE_ON_HOLDER, INTENT_SCALE } = PRESS_HOLDER_SCORING;
@@ -561,21 +548,6 @@ function scorePressHolderIntent(
   return s;
 }
 
-/** Screen the ball→mark lane without fully breaking shape. */
-function scoreCoverPassLaneIntent(
-  ctx: DefensiveIntentContext,
-  w: DefensiveIntentWeights,
-  press: IntentTacticMult,
-  line: IntentTacticMult,
-): number {
-  let s = w.cover_pass_lane * press.cover_pass_lane * line.cover_pass_lane;
-  s *= (0.3 + ctx.holderThreat * 0.4 + ctx.markThreat * 0.3);
-  if (!ctx.markTarget) s *= 0.3;
-  // Suppress lane-cover when carrier is already well-covered from the front.
-  s *= Math.max(0.3, 1 - ctx.frontBlocker * 0.7);
-  return s;
-}
-
 /** Step in to block a dangerous carry when corridor threat dominates. */
 function scoreStepIntoCarryLaneIntent(
   ctx: DefensiveIntentContext,
@@ -583,7 +555,10 @@ function scoreStepIntoCarryLaneIntent(
   press: IntentTacticMult,
   line: IntentTacticMult,
 ): { score: number; carryLaneBonus: number } {
-  if (!ctx.canGetGoalSideOfHolder) {
+  if (!ctx.ballHolder) return { score: 0, carryLaneBonus: 0 };
+
+  // Already in position — hand off to press_holder.
+  if (ctx.isBlockingCarryLane) {
     return { score: 0, carryLaneBonus: 0 };
   }
 
@@ -595,20 +570,16 @@ function scoreStepIntoCarryLaneIntent(
 
   if (!ctx.holderInMyCorridor) s *= 0.4;
 
-  // Continuous "already blocking" suppression: if I'm goal-side of the carrier,
-  // scale down proportionally to how directly I'm in their path.
-  if (ctx.ballHolder) {
-    const { player } = ctx;
-    const goalSide = player.attackDir === 1
-      ? player.x < ctx.ballHolder.x
-      : player.x > ctx.ballHolder.x;
-    if (goalSide) {
-      const lateralDist = Math.abs(player.y - ctx.ballHolder.y);
-      const corridorW = DEFENSIVE_INTENT_CONFIG.CORRIDOR_HALF_WIDTH;
-      // 1.0 when right on the carrier's line, 0 at corridor edge or beyond
-      const blockingAmount = Math.max(0, 1 - lateralDist / corridorW);
-      s *= (1 - blockingAmount * 0.85);
-    }
+  // Goal-side position modifier: being already goal-side is ideal (+30%).
+  // Not yet goal-side is NOT a disqualifier — penalise proportionally to how
+  // far behind the defender is (0 yards behind = no penalty, 20+ yards = 0.2x).
+  if (ctx.canGetGoalSideOfHolder) {
+    s *= 1.3;
+  } else {
+    // How many yards the carrier is ahead of the defender (goal-side)
+    const yardsBeind = Math.abs(ctx.ballHolder.x - ctx.player.x);
+    const behindPenalty = Math.max(0.2, 1 - yardsBeind / 20);
+    s *= behindPenalty;
   }
 
   const carryLaneBonus = 0.4;
@@ -636,27 +607,22 @@ function selectDefensiveIntent(ctx: DefensiveIntentContext): {
   const holdShapeScore = scoreHoldShapeIntent(ctx, w, pressMult, lineMult);
   const trackMarkScore = scoreTrackMarkIntent(ctx, w, pressMult, lineMult);
   const pressHolderScore = scorePressHolderIntent(ctx, w, pressMult, lineMult, pressRangeYds, holderIsMyMark);
-  const coverPassLaneScore = scoreCoverPassLaneIntent(ctx, w, pressMult, lineMult);
   const { score: stepIntoCarryLaneScore, carryLaneBonus } = scoreStepIntoCarryLaneIntent(ctx, w, pressMult, lineMult);
 
   const scores: Record<DefensiveIntent, number> = {
     hold_shape:           holdShapeScore,
     track_mark:           trackMarkScore,
     press_holder:         pressHolderScore,
-    cover_pass_lane:      coverPassLaneScore,
     step_into_carry_lane: stepIntoCarryLaneScore,
   };
 
-  // Tie-breaking priority (first checked wins on equal score):
-  //   press_holder > step_into_carry_lane > track_mark > cover_pass_lane > hold_shape
-  // This ensures track_mark beats hold_shape on ties, not the other way around.
+  // Tie-breaking priority: press_holder > step_into_carry_lane > track_mark > hold_shape
   let best: DefensiveIntent = 'hold_shape';
   let bestScore = -Infinity;
   const order: DefensiveIntent[] = [
     'press_holder',
     'step_into_carry_lane',
     'track_mark',
-    'cover_pass_lane',
     'hold_shape',
   ];
   for (const intent of order) {
@@ -722,8 +688,6 @@ export function evaluateDefensiveDecision(
       return { type: 'track_mark', markTargetId: markTargetId ?? -1 };
     case 'hold_shape':
       return { type: 'hold_shape' };
-    case 'cover_pass_lane':
-      return { type: 'cover_pass_lane' };
     case 'step_into_carry_lane':
       return { type: 'step_into_carry_lane' };
   }
@@ -779,12 +743,6 @@ export function computeDefensivePosition(
     );
     rawX = intercept.x;
     rawY = intercept.y;
-  }
-
-  if (intent === 'cover_pass_lane' && ballHolder && markTarget) {
-    const result = computePassLaneCoverTarget(shapeAnchor, ballHolder, markTarget, cfg);
-    rawX = result.x;
-    rawY = result.y;
   }
 
   return {

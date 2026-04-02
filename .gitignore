@@ -42,3 +42,5 @@ src/Data/*
 data_process/to_process/*
 data_process/.envrc
 data_process/__pycache__/*
+
+debug/

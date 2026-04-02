@@ -1,8 +1,32 @@
 import { useState, useMemo } from "react";
 import { Trophy, Dumbbell, ChevronLeft, ChevronRight } from "lucide-react";
 import type { Fixture } from "@/types/calendarTypes";
+import type { LeagueData } from "@/types/playerTypes";
+import { teamDisplayNameFromLeagues } from "@/GameInterface/teamDisplayName";
 
 const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
+
+type MatchOutcome = "W" | "D" | "L";
+
+function matchEventLabel(
+  fixture: Fixture,
+  opponentName: string,
+  isHome: boolean,
+): { label: string; outcome: MatchOutcome | null } {
+  const prefix = isHome ? "vs" : "@";
+  if (!fixture.played || fixture.result == null) {
+    return { label: `${prefix} ${opponentName}`, outcome: null };
+  }
+  const { home: gh, away: ga } = fixture.result;
+  const myGoals = isHome ? gh : ga;
+  const oppGoals = isHome ? ga : gh;
+  let outcome: MatchOutcome;
+  if (myGoals > oppGoals) outcome = "W";
+  else if (myGoals === oppGoals) outcome = "D";
+  else outcome = "L";
+  const score = `${myGoals}–${oppGoals}`;
+  return { label: `${outcome} ${score} ${prefix} ${opponentName}`, outcome };
+}
 const MONTH_NAMES = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"] as const;
 
 function getMondayOf(dateStr: string): Date {
@@ -17,24 +41,14 @@ function toDateStr(d: Date): string {
   return d.toISOString().slice(0, 10);
 }
 
-function squadIdToName(squadId: string, leagueSlug: string): string {
-  const clubSlug = squadId.startsWith(leagueSlug + "_")
-    ? squadId.slice(leagueSlug.length + 1)
-    : squadId;
-  return clubSlug
-    .split("_")
-    .map(w => w.charAt(0).toUpperCase() + w.slice(1))
-    .join(" ");
-}
-
 interface Props {
   fixtures:    Fixture[];
   mySquadId:   string;
   currentDate: string;
-  leagueSlug:  string;
+  leagues:     LeagueData[];
 }
 
-export function WeekCalendar({ fixtures, mySquadId, currentDate, leagueSlug }: Props) {
+export function WeekCalendar({ fixtures, mySquadId, currentDate, leagues }: Props) {
   const [weekOffset, setWeekOffset] = useState(0);
 
   const weekDays = useMemo(() => {
@@ -51,15 +65,15 @@ export function WeekCalendar({ fixtures, mySquadId, currentDate, leagueSlug }: P
         f => f.date === dateStr && (f.home === mySquadId || f.away === mySquadId),
       );
 
-      const events: { type: string; label: string }[] = [];
+      const events: { type: string; label: string; outcome: MatchOutcome | null }[] = [];
       if (myFixture) {
         const isHome = myFixture.home === mySquadId;
         const opponentId = isHome ? myFixture.away : myFixture.home;
-        const opponentName = squadIdToName(opponentId, leagueSlug);
-        const prefix = isHome ? "vs" : "@";
-        events.push({ type: "match", label: `${prefix} ${opponentName}` });
+        const opponentName = teamDisplayNameFromLeagues(opponentId, leagues);
+        const { label, outcome } = matchEventLabel(myFixture, opponentName, isHome);
+        events.push({ type: "match", label, outcome });
       } else {
-        events.push({ type: "training", label: "Training" });
+        events.push({ type: "training", label: "Training", outcome: null });
       }
 
       return {
@@ -71,7 +85,7 @@ export function WeekCalendar({ fixtures, mySquadId, currentDate, leagueSlug }: P
         events,
       };
     });
-  }, [fixtures, mySquadId, currentDate, leagueSlug, weekOffset]);
+  }, [fixtures, mySquadId, currentDate, leagues, weekOffset]);
 
   if (!currentDate || weekDays.length === 0) return null;
 
@@ -132,16 +146,23 @@ export function WeekCalendar({ fixtures, mySquadId, currentDate, leagueSlug }: P
             <div className="flex flex-col gap-1.5">
               {day.events.map((event, idx) => {
                 const Icon = event.type === "match" ? Trophy : Dumbbell;
-                const colors = event.type === "match"
-                  ? "bg-primary/20 text-primary border-primary/40"
-                  : "bg-muted/50 text-muted-foreground border-border";
+                const matchColors =
+                  event.outcome === "W"
+                    ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/35"
+                    : event.outcome === "D"
+                      ? "bg-amber-500/15 text-amber-800 dark:text-amber-400 border-amber-500/35"
+                      : event.outcome === "L"
+                        ? "bg-red-500/15 text-red-800 dark:text-red-400 border-red-500/35"
+                        : "bg-primary/20 text-primary border-primary/40";
+                const colors =
+                  event.type === "match" ? matchColors : "bg-muted/50 text-muted-foreground border-border";
                 return (
                   <div
                     key={idx}
                     className={`flex items-center gap-2 px-2.5 py-2 rounded-lg border text-[11px] font-semibold ${colors}`}
                   >
                     <Icon className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate">{event.label}</span>
+                    <span className="truncate min-w-0">{event.label}</span>
                   </div>
                 );
               })}

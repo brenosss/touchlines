@@ -554,7 +554,9 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
           y: Math.max(0, Math.min(PITCH_WIDTH,  ty)),
         };
       } else {
-        target = computeTargetPosition(player, phase, ballPos, s.players, formation, s.ballHolderId, decision?.type, offsideLine, markAssignments.get(player.id));
+        const committedMarkId = decision?.type === 'track_mark' ? decision.markTargetId : undefined;
+        const markTargetId = committedMarkId ?? markAssignments.get(player.id);
+        target = computeTargetPosition(player, phase, ballPos, s.players, formation, s.ballHolderId, decision?.type, offsideLine, markTargetId);
       }
 
       const dx   = target.x - player.x;

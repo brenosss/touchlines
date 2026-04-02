@@ -1,22 +1,14 @@
 import { Trophy, Dumbbell, X, TrendingUp, TrendingDown } from "lucide-react";
 import type { DayLog, DayEvent, MatchEvent, TrainingEvent, PlayerDevelopmentChange } from "@/types/dayLogTypes";
+import type { LeagueData } from "@/types/playerTypes";
 import { Modal } from "@/GameInterface/Components/Modal";
+import { teamDisplayNameFromLeagues } from "@/GameInterface/teamDisplayName";
 
 interface Props {
   dayLog: DayLog;
   onDismiss: () => void;
-  leagueSlug: string;
   mySquadId: string;
-}
-
-function squadIdToName(squadId: string, leagueSlug: string): string {
-  const clubSlug = squadId.startsWith(leagueSlug + "_")
-    ? squadId.slice(leagueSlug.length + 1)
-    : squadId;
-  return clubSlug
-    .split("_")
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-    .join(" ");
+  leagues: LeagueData[];
 }
 
 function formatDate(dateStr: string): string {
@@ -29,9 +21,9 @@ function formatDate(dateStr: string): string {
   });
 }
 
-function MatchCard({ event, leagueSlug }: { event: MatchEvent; leagueSlug: string }) {
-  const homeName = squadIdToName(event.home, leagueSlug);
-  const awayName = squadIdToName(event.away, leagueSlug);
+function MatchCard({ event, leagues }: { event: MatchEvent; leagues: LeagueData[] }) {
+  const homeName = teamDisplayNameFromLeagues(event.home, leagues);
+  const awayName = teamDisplayNameFromLeagues(event.away, leagues);
 
   return (
     <div className="card-arcade rounded-xl overflow-hidden">
@@ -97,8 +89,8 @@ function StatCell({ label, home, away }: { label: string; home: number; away: nu
   );
 }
 
-function TrainingCard({ event, leagueSlug }: { event: TrainingEvent; leagueSlug: string }) {
-  const teamName = squadIdToName(event.squadId, leagueSlug);
+function TrainingCard({ event, leagues }: { event: TrainingEvent; leagues: LeagueData[] }) {
+  const teamName = teamDisplayNameFromLeagues(event.squadId, leagues);
 
   return (
     <div className="card-arcade rounded-xl overflow-hidden">
@@ -190,18 +182,18 @@ function DevChangesCard({ changes }: { changes: PlayerDevelopmentChange[] }) {
   );
 }
 
-function EventCard({ event, leagueSlug }: { event: DayEvent; leagueSlug: string }) {
+function EventCard({ event, leagues }: { event: DayEvent; leagues: LeagueData[] }) {
   switch (event.kind) {
     case "match":
-      return <MatchCard event={event} leagueSlug={leagueSlug} />;
+      return <MatchCard event={event} leagues={leagues} />;
     case "training":
-      return <TrainingCard event={event} leagueSlug={leagueSlug} />;
+      return <TrainingCard event={event} leagues={leagues} />;
     default:
       return null;
   }
 }
 
-export function DaySummaryModal({ dayLog, onDismiss, leagueSlug, mySquadId }: Props) {
+export function DaySummaryModal({ dayLog, onDismiss, mySquadId, leagues }: Props) {
   const matchEvents = dayLog.events.filter((e): e is MatchEvent => e.kind === "match");
   const trainingEvents = dayLog.events.filter(
     (e): e is TrainingEvent => e.kind === "training" && e.squadId === mySquadId,
@@ -251,7 +243,7 @@ export function DaySummaryModal({ dayLog, onDismiss, leagueSlug, mySquadId }: Pr
               </h3>
               <div className="space-y-3">
                 {matchEvents.map((e) => (
-                  <EventCard key={e.fixtureId} event={e} leagueSlug={leagueSlug} />
+                  <EventCard key={e.fixtureId} event={e} leagues={leagues} />
                 ))}
               </div>
             </section>
@@ -270,7 +262,7 @@ export function DaySummaryModal({ dayLog, onDismiss, leagueSlug, mySquadId }: Pr
               </h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {trainingEvents.map((e) => (
-                  <EventCard key={e.squadId} event={e} leagueSlug={leagueSlug} />
+                  <EventCard key={e.squadId} event={e} leagues={leagues} />
                 ))}
               </div>
             </section>

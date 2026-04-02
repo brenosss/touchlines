@@ -5,6 +5,8 @@ import type { GameSession } from "@/GameInterface/gameSession";
 import type { DisplayPlayer } from "@/GameInterface/playerHelpers";
 import { PlayerCard } from "@/GameInterface/Dashboard/PlayerCard";
 import { ClubIdentity, ClubGradientAccent } from "@/GameInterface/Components/ClubIdentity";
+import { teamDisplayNameFromLeagues } from "@/GameInterface/teamDisplayName";
+import type { LeagueData } from "@/types/playerTypes";
 
 interface Props {
   session: GameSession;
@@ -13,7 +15,7 @@ interface Props {
   fixtures: Fixture[];
   currentDate: string;
   mySquadId: string;
-  leagueSlug: string;
+  leagues: LeagueData[];
 }
 
 function parseDate(dateStr: string): number {
@@ -26,16 +28,6 @@ function formatDateLabel(dateStr: string): string {
   const dd = String(d.getDate()).padStart(2, "0");
   const mm = String(d.getMonth() + 1).padStart(2, "0");
   return `${dd}/${mm}`;
-}
-
-function squadIdToName(squadId: string, leagueSlug: string): string {
-  const clubSlug = squadId.startsWith(leagueSlug + "_")
-    ? squadId.slice(leagueSlug.length + 1)
-    : squadId;
-  return clubSlug
-    .split("_")
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-    .join(" ");
 }
 
 function getNextFixture(fixtures: Fixture[], mySquadId: string, currentDate: string): Fixture | null {
@@ -56,14 +48,14 @@ export function ClubSidebar({
   fixtures,
   currentDate,
   mySquadId,
-  leagueSlug,
+  leagues,
 }: Props) {
   const money = `€${(session.clubMoney / 1_000_000).toFixed(1)}M`;
   const playerCount = squad?.players.length ?? 0;
   const nextFixture = getNextFixture(fixtures, mySquadId, currentDate);
   const isHome = nextFixture ? nextFixture.home === mySquadId : false;
   const opponentId = nextFixture ? (isHome ? nextFixture.away : nextFixture.home) : "";
-  const opponentName = nextFixture ? squadIdToName(opponentId, leagueSlug) : "";
+  const opponentName = nextFixture ? teamDisplayNameFromLeagues(opponentId, leagues) : "";
   const venueLabel = nextFixture ? (isHome ? "Home" : "Away") : "";
 
   return (
