@@ -11,9 +11,13 @@ import {
   ShoppingBag,
   TrendingUp,
   ChevronRight,
+  Swords,
+  Dumbbell,
 } from "lucide-react";
 import type { ComponentType, SVGProps } from "react";
 import { useGameSave } from "@/GameInterface/GameSaveProvider";
+import type { LeagueData } from "@/types/playerTypes";
+import { fallbackTeamNameFromSquadId, teamDisplayNameFromLeagues } from "@/GameInterface/teamDisplayName";
 
 interface NavItem {
   icon: ComponentType<SVGProps<SVGSVGElement>>;
@@ -35,25 +39,39 @@ const navItems: NavItem[] = [
   { icon: BarChart3, label: "Stats", href: "/stats" },
 ];
 
-function formatSimDate(dateStr: string): string {
-  if (!dateStr) return "—";
-  const d = new Date(dateStr + "T12:00:00");
-  if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleDateString("en-GB", { day: "2-digit", month: "2-digit", year: "numeric" });
-}
-
 interface Props {
   onAdvanceDay?: () => void;
   advancing?: boolean;
-  currentDate?: string;
+  leagues?: LeagueData[];
 }
 
-export function TopNavigation({ onAdvanceDay, advancing, currentDate: dateProp }: Props = {}) {
-  const { currentDate: fromSave } = useGameSave();
-  const currentDate = dateProp ?? fromSave ?? "";
+export function TopNavigation({ onAdvanceDay, advancing, leagues = [] }: Props = {}) {
+  const { currentDate, session, squad, fixtures } = useGameSave();
+
+  const mySquadId = squad?.id ?? (session ? `${session.leagueSlug}_${session.clubSlug}` : "");
+
+  const todayFixture = currentDate && mySquadId
+    ? fixtures.find(
+        (f) =>
+          f.date === currentDate &&
+          (f.home === mySquadId || f.away === mySquadId) &&
+          !f.played,
+      )
+    : undefined;
+
+  let nextEventLabel = "Training";
+  let isMatch = false;
+  if (todayFixture) {
+    isMatch = true;
+    const opponentId = todayFixture.home === mySquadId ? todayFixture.away : todayFixture.home;
+    const opponentName = leagues.length
+      ? teamDisplayNameFromLeagues(opponentId, leagues)
+      : fallbackTeamNameFromSquadId(opponentId);
+    nextEventLabel = `vs ${opponentName}`;
+  }
 
   return (
-    <header className="h-16 border-b border-border bg-card/90 backdrop-blur-md shrink-0">
+    <header className="fixed top-0 left-0 right-0 z-50 h-16 border-b border-border bg-card/90 backdrop-blur-md">
       <nav className="h-full flex items-center justify-between px-4">
         <a href="/" className="flex items-center gap-2 no-underline">
           <span className="text-2xl font-black font-display tracking-tight">
@@ -79,9 +97,19 @@ export function TopNavigation({ onAdvanceDay, advancing, currentDate: dateProp }
         </div>
 
         <div className="flex items-center gap-3">
-          <div className="text-sm font-bold text-primary bg-primary/10 px-4 py-2 rounded-lg border border-primary/20 font-display tracking-wider">
-            {formatSimDate(currentDate)}
-          </div>
+          {currentDate && (
+            <div className={`flex items-center gap-2 text-sm font-bold px-4 py-2 rounded-lg border font-display tracking-wider ${
+              isMatch
+                ? "text-destructive bg-destructive/10 border-destructive/20"
+                : "text-primary bg-primary/10 border-primary/20"
+            }`}>
+              {isMatch
+                ? <Swords className="w-4 h-4 shrink-0" />
+                : <Dumbbell className="w-4 h-4 shrink-0" />
+              }
+              {nextEventLabel}
+            </div>
+          )}
 
           {onAdvanceDay && (
             <button

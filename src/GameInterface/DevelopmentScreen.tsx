@@ -1,6 +1,4 @@
 import { useState, useEffect, useMemo } from "react";
-import { TopNavigation } from "@/GameInterface/Components/TopNavigation";
-import { StatusBar } from "@/GameInterface/Components/StatusBar";
 import { PageHeadline } from "@/GameInterface/Components/PageHeadline";
 import { useGameSave } from "@/GameInterface/GameSaveProvider";
 import { PlayerProfile } from "@/GameInterface/Development/PlayerProfile";
@@ -176,7 +174,7 @@ export function DevelopmentScreen() {
 
   if (saveLoading) {
     return (
-      <div className="min-h-screen bg-background flex items-center justify-center">
+      <div className="flex-1 flex items-center justify-center">
         <p className="text-muted-foreground text-sm">Loading...</p>
       </div>
     );
@@ -184,12 +182,8 @@ export function DevelopmentScreen() {
 
   if (!squad || !player) {
     return (
-      <div className="min-h-screen bg-background flex flex-col">
-        <TopNavigation />
-        <main className="flex-1 flex items-center justify-center">
-          <p className="text-muted-foreground text-sm">No squad data found.</p>
-        </main>
-        <StatusBar />
+      <div className="flex-1 flex items-center justify-center">
+        <p className="text-muted-foreground text-sm">No squad data found.</p>
       </div>
     );
   }
@@ -203,10 +197,7 @@ export function DevelopmentScreen() {
   const recentForm = buildRecentForm(player);
 
   return (
-    <div className="min-h-screen bg-background flex flex-col">
-      <TopNavigation />
-
-      <main className="flex-1 p-4 lg:p-6 overflow-auto">
+    <main className="flex-1 p-4 lg:p-6 overflow-auto">
         <div className="max-w-7xl mx-auto space-y-6">
           <PageHeadline backHref="/dashboard">
             Player <span className="text-primary">Development</span>
@@ -247,9 +238,6 @@ export function DevelopmentScreen() {
             </aside>
           </div>
         </div>
-      </main>
-
-      <StatusBar />
-    </div>
+    </main>
   );
 }

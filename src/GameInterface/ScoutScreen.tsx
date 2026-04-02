@@ -1,7 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from "react";
-import { TopNavigation } from "@/GameInterface/Components/TopNavigation";
 import { PageHeadline } from "@/GameInterface/Components/PageHeadline";
-import { StatusBar } from "@/GameInterface/Components/StatusBar";
 import { ScoutFilters } from "@/GameInterface/Scout/ScoutFilters";
 import { createDefaultScoutFilters, type ScoutFilterState } from "@/GameInterface/Scout/scoutFilterState";
 
@@ -135,9 +133,7 @@ export function ScoutScreen() {
   }
 
   return (
-    <div className="min-h-screen bg-background flex flex-col">
-      <TopNavigation />
-
+    <>
       <div className="flex-1 p-4 flex flex-col gap-4 overflow-auto">
         <PageHeadline backHref="/dashboard">
           Scout <span className="text-primary glow-text">Database</span>
@@ -159,13 +155,11 @@ export function ScoutScreen() {
         />
       </div>
 
-      <StatusBar />
-
       <PlayerOfferModal
         player={offerTarget}
         onClose={() => setOfferTarget(null)}
         onTransferComplete={refreshScoutPlayersAfterTransfer}
       />
-    </div>
+    </>
   );
 }

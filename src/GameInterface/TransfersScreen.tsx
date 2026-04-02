@@ -1,6 +1,4 @@
 import { useState } from "react";
-import { TopNavigation } from "@/GameInterface/Components/TopNavigation";
-import { StatusBar } from "@/GameInterface/Components/StatusBar";
 import { PageHeadline } from "@/GameInterface/Components/PageHeadline";
 import { MyTransfers } from "@/GameInterface/Transfers/MyTransfers";
 
@@ -8,10 +6,7 @@ export function TransfersScreen() {
   const [activeTab, setActiveTab] = useState<"my" | "world">("my");
 
   return (
-    <div className="min-h-screen bg-background flex flex-col">
-      <TopNavigation />
-
-      <main className="flex-1 p-4 lg:p-6 overflow-auto">
+    <main className="flex-1 p-4 lg:p-6 overflow-auto">
         <div className="max-w-7xl mx-auto space-y-6">
           <PageHeadline
             backHref="/dashboard"
@@ -53,9 +48,6 @@ export function TransfersScreen() {
             </div>
           )}
         </div>
-      </main>
-
-      <StatusBar />
-    </div>
+    </main>
   );
 }

@@ -1,4 +1,13 @@
 import { createPage } from "@/createPage";
+import { Layout } from "@/GameInterface/Components/Layout";
 import { FormationScreen } from "@/GameInterface/FormationScreen";
 
-createPage(FormationScreen);
+function FormationPage() {
+  return (
+    <Layout>
+      <FormationScreen />
+    </Layout>
+  );
+}
+
+createPage(FormationPage);

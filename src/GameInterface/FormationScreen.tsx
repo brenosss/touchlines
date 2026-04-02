@@ -1,7 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { Gauge, Shield, ArrowLeftRight, TrendingUp, Save, Users, UserPlus, Star, Zap, AlertTriangle } from "lucide-react";
-import { TopNavigation } from "@/GameInterface/Components/TopNavigation";
-import { StatusBar } from "@/GameInterface/Components/StatusBar";
 import { PageHeadline } from "@/GameInterface/Components/PageHeadline";
 import { updateSaveFormation, updateSaveTactics, saveFormationAndTactics } from "@/GameInterface/gameSession";
 import { useGameSave } from "@/GameInterface/GameSaveProvider";
@@ -258,17 +256,14 @@ export function FormationScreen() {
 
   if (saveLoading || !session) {
     return (
-      <div className="min-h-screen bg-background flex items-center justify-center">
+      <div className="flex-1 flex items-center justify-center">
         <p className="text-muted-foreground text-sm">Loading...</p>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-background flex flex-col">
-      <TopNavigation />
-
-      <main className="flex-1 p-4 overflow-auto">
+    <main className="flex-1 p-4 overflow-auto">
         <div className="max-w-7xl mx-auto space-y-4">
           <PageHeadline
             backHref="/dashboard"
@@ -494,10 +489,7 @@ export function FormationScreen() {
             </div>
           </div>
         </div>
-      </main>
-
-      <StatusBar />
-    </div>
+    </main>
   );
 }
 

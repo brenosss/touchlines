@@ -206,6 +206,8 @@ export function TestScreen() {
   const [liveBallHolder, setLiveBallHolder]     = useState<number>(-1);
   const liveStateRef = useRef<GameState | null>(null);
   const [livePlayer, setLivePlayer] = useState<GamePlayer | null>(null);
+  const lastDefensiveScoresRef = useRef<Record<number, unknown>>({});
+  const lastOffBallScoresRef   = useRef<Record<number, unknown>>({});
 
   // ── Persisted state (save/load) ───────────────────────────────────────────
   const [loadedState, setLoadedState] = useState<GameState | null>(() => {
@@ -309,6 +311,14 @@ export function TestScreen() {
     });
   }, [selectedPlayerId]);
 
+  useEffect(() => gameBus.on('defensiveScores', e => {
+    lastDefensiveScoresRef.current[e.playerId] = e;
+  }), []);
+
+  useEffect(() => gameBus.on('offBallScores', e => {
+    lastOffBallScoresRef.current[e.playerId] = e;
+  }), []);
+
   // ── Actions ───────────────────────────────────────────────────────────────
   const reset = useCallback(() => {
     setLoadedState(null);
@@ -325,6 +335,52 @@ export function TestScreen() {
     const s = liveStateRef.current;
     if (!s) return;
     localStorage.setItem('futsim-test-state', JSON.stringify(s));
+  }, []);
+
+  const handleSaveDebug = useCallback(async () => {
+    const s = liveStateRef.current;
+    if (!s) return;
+
+    const holder = s.players.find(p => p.id === s.ballHolderId);
+
+    const snapshot = {
+      timestamp: new Date().toISOString(),
+      ballHolder: holder ? { id: holder.id, name: holder.name, team: holder.team, x: holder.x, y: holder.y, role: holder.role } : null,
+      ball: { x: s.ball?.x ?? null, y: s.ball?.y ?? null },
+      score: s.score,
+      matchTime: s.matchTime,
+      players: s.players.map(p => ({
+        id:         p.id,
+        name:       p.name,
+        team:       p.team,
+        role:       p.role,
+        mainRole:   p.mainRole,
+        x:          p.x,
+        y:          p.y,
+        attackDir:  p.attackDir,
+        decision:   s.decisions[p.id] ?? null,
+        defensiveScores: lastDefensiveScoresRef.current[p.id] ?? null,
+        offBallScores:   lastOffBallScoresRef.current[p.id]   ?? null,
+        stats: {
+          withBall:    p.stats.withBall,
+          withoutBall: p.stats.withoutBall,
+        },
+        bounds: p.bounds,
+      })),
+      rawState: s,
+    };
+
+    try {
+      const res = await fetch('/api/debug/snapshot', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(snapshot),
+      });
+      const { file } = await res.json() as { file: string };
+      console.info(`[debug] snapshot saved → ${file}`);
+    } catch (e) {
+      console.error('[debug] failed to save snapshot', e);
+    }
   }, []);
 
   const handleLoad = useCallback(() => {
@@ -573,6 +629,10 @@ export function TestScreen() {
         <button onClick={handleSave}
           className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-secondary/30 hover:bg-secondary/50 text-muted-foreground hover:text-foreground transition-colors cursor-pointer font-semibold text-sm">
           <Icon name="save" size={14} />Save
+        </button>
+        <button onClick={handleSaveDebug}
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-yellow-500/40 bg-yellow-500/10 hover:bg-yellow-500/20 text-yellow-400 transition-colors cursor-pointer font-semibold text-sm">
+          <Icon name="debug" size={14} />Debug
         </button>
         <button onClick={handleLoad} disabled={!hasSave}
           className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border transition-colors font-semibold text-sm ${

@@ -1,6 +1,4 @@
 import { Trophy, Medal, Award, Target, Handshake, Star, ArrowRight, Crown } from "lucide-react";
-import { TopNavigation } from "@/GameInterface/Components/TopNavigation";
-import { StatusBar } from "@/GameInterface/Components/StatusBar";
 
 export interface SeasonStanding {
   position: number;
@@ -77,10 +75,7 @@ export function SeasonEndScreen() {
   const data = mockData;
 
   return (
-    <div className="min-h-screen bg-background flex flex-col">
-      <TopNavigation />
-
-      <main className="flex-1 p-4 lg:p-8 overflow-auto">
+    <main className="flex-1 p-4 lg:p-8 overflow-auto">
         {data.yourStats.isChampion && (
           <div className="fixed inset-0 overflow-hidden pointer-events-none">
             <div className="absolute top-0 left-1/4 w-96 h-96 rounded-full bg-yellow-500/10 blur-3xl animate-pulse" />
@@ -209,10 +204,7 @@ export function SeasonEndScreen() {
             </a>
           </div>
         </div>
-      </main>
-
-      <StatusBar />
-    </div>
+    </main>
   );
 }
 

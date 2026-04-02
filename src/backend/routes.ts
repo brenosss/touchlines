@@ -327,4 +327,16 @@ export const apiRoutes = {
       players: playerStats,
     });
   },
+  "/api/debug/snapshot": async (req: Request) => {
+    if (req.method !== 'POST') return new Response('Method Not Allowed', { status: 405 });
+    try {
+      const body = await req.json();
+      const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+      const dir = `${process.cwd()}/debug`;
+      await Bun.write(`${dir}/${timestamp}.json`, JSON.stringify(body, null, 2));
+      return Response.json({ ok: true, file: `debug/${timestamp}.json` });
+    } catch (e) {
+      return Response.json({ error: String(e) }, { status: 500 });
+    }
+  },
 } as const;

@@ -4,8 +4,6 @@ import {
   Tv, Handshake, Building2, ArrowLeftRight,
   AlertTriangle, CreditCard, Save, MapPin, Users, Expand,
 } from "lucide-react";
-import { TopNavigation } from "@/GameInterface/Components/TopNavigation";
-import { StatusBar } from "@/GameInterface/Components/StatusBar";
 import { PageHeadline } from "@/GameInterface/Components/PageHeadline";
 import { useGameSave } from "@/GameInterface/GameSaveProvider";
 import type { GameSession } from "@/GameInterface/gameSession";
@@ -262,7 +260,7 @@ export function FinancesScreen() {
 
   if (saveLoading || !session || !data || budgetSplit === null) {
     return (
-      <div className="min-h-screen bg-background flex items-center justify-center">
+      <div className="flex-1 flex items-center justify-center">
         <p className="text-muted-foreground text-sm">Loading...</p>
       </div>
     );
@@ -300,10 +298,7 @@ export function FinancesScreen() {
   const budgetChanged = draftWages !== data.wagesBudget;
 
   return (
-    <div className="min-h-screen bg-background flex flex-col">
-      <TopNavigation />
-
-      <main className="flex-1 p-4 lg:p-6 overflow-auto">
+    <main className="flex-1 p-4 lg:p-6 overflow-auto">
         <div className="max-w-7xl mx-auto space-y-6">
           <PageHeadline backHref="/dashboard">
             Club <span className="text-primary">Finances</span>
@@ -379,10 +374,7 @@ export function FinancesScreen() {
 
           {warnings.length > 0 && <FinanceWarnings warnings={warnings} />}
         </div>
-      </main>
-
-      <StatusBar />
-    </div>
+    </main>
   );
 }
 
