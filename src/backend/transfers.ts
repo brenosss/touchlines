@@ -6,7 +6,7 @@ import type { TransferRef } from "@/types/dayLogTypes";
 import {
   evaluateTransferOffer,
   squadsAfterAcceptedTransfer,
-} from "@/GameEngine/Domain/Transfers";
+} from "@/Domain/transfer/transferAcceptance";
 
 export const transferRoutes = {
   "/api/saves/:saveId/transfers": async (

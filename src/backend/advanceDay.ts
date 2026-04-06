@@ -1,6 +1,9 @@
+import { randomUUID } from "crypto";
 import { saveService } from "@/backend/SaveService";
+import { executeTransferFee } from "@/backend/FinancialService";
 import type { Squad } from "@/types/playerTypes";
 import type { StoredDayLog } from "@/types/dayLogTypes";
+import type { TransferRecord } from "@/types/transferTypes";
 import { clubSlugFromSquadId, squadIdToClubSlugMap } from "@/backend/squadIdResolve";
 import {
   addOneDay,
@@ -12,8 +15,25 @@ import {
   resolveTrainingPolicy,
 } from "@/Domain/advanceDay";
 import { computeMatchSimulationLineups } from "@/Domain/advanceDay/matchSimulationLineups";
+import { defaultRng } from "@/Domain/transfer/transferNeeds";
+import { dailyMarketTick, initMarketState } from "@/Domain/transfer/marketRotation";
 
 const DATA_DIR = new URL("../Data", import.meta.url).pathname;
+
+function withDefaultFinances(s: Squad): Squad {
+  if (s.finances) return s;
+  return {
+    ...s,
+    finances: {
+      broadcasting: 0,
+      commercial: 0,
+      total: 0,
+      wagesBudget: 0,
+      transferBudget: 0,
+      followers: 0,
+    },
+  };
+}
 
 export const advanceDayRoutes = {
   "/api/advance-day/:saveId": async (req: Request & { params: Record<string, string> }) => {
@@ -115,6 +135,74 @@ export const advanceDayRoutes = {
     const dayLog: StoredDayLog = { saveId, date: currentDate, events: dayEvents };
     await saveService.writeDayLog(saveId, currentDate, dayLog);
 
+    let workingMeta = meta;
+
+    const allSquadsMarket = await saveService.getAllSquads(saveId);
+    const rawMarket = await saveService.getMarket(saveId);
+    const marketForTick = rawMarket ?? initMarketState(allSquadsMarket);
+    const { updatedMarket, completedTransfers } = dailyMarketTick(
+      marketForTick,
+      allSquadsMarket,
+      currentDate,
+      defaultRng,
+      { excludePlayerSquadId: playerSquadId ?? null },
+    );
+
+    for (const tx of completedTransfers) {
+      const buyerResolved = await saveService.resolveSquadId(saveId, tx.buyerSquad.id);
+      const sellerResolved = await saveService.resolveSquadId(saveId, tx.sellerSquad.id);
+      if (!buyerResolved || !sellerResolved) continue;
+
+      const buying = withDefaultFinances(tx.updatedBuyer);
+      const selling = withDefaultFinances(tx.updatedSeller);
+
+      const isBuyerPlayer = buyerResolved.clubSlug === workingMeta.clubSlug;
+      const isSellerPlayer = sellerResolved.clubSlug === workingMeta.clubSlug;
+
+      workingMeta = await executeTransferFee(
+        saveId,
+        workingMeta,
+        {
+          squad: buying,
+          leagueSlug: buyerResolved.leagueSlug,
+          clubSlug: buyerResolved.clubSlug,
+          isPlayerClub: isBuyerPlayer,
+        },
+        {
+          squad: selling,
+          leagueSlug: sellerResolved.leagueSlug,
+          clubSlug: sellerResolved.clubSlug,
+          isPlayerClub: isSellerPlayer,
+        },
+        tx.fee,
+      );
+
+      const transferId = randomUUID();
+      const record: TransferRecord = {
+        id: transferId,
+        date: currentDate,
+        playerId: tx.player.id,
+        playerName: tx.player.name,
+        playerPosition: tx.player.positions[0] ?? "—",
+        playerAge: tx.player.age,
+        fromSquadId: tx.sellerSquad.id,
+        fromSquadName: tx.sellerSquad.name,
+        toSquadId: tx.buyerSquad.id,
+        toSquadName: tx.buyerSquad.name,
+        fee: tx.fee,
+        direction: isBuyerPlayer ? "in" : isSellerPlayer ? "out" : "in",
+        status: "accepted",
+        reason: "AI transfer",
+      };
+      await saveService.appendTransfer(saveId, record);
+      await saveService.appendDayEvent(saveId, currentDate, {
+        kind: "transfer_ref",
+        transferId,
+      });
+    }
+
+    await saveService.saveMarket(saveId, updatedMarket);
+
     const dayOfWeek = new Date(currentDate + "T12:00:00").getDay();
     const isWeeklyTick = dayOfWeek === 1;
     const needsPlayerSquad =
@@ -136,7 +224,7 @@ export const advanceDayRoutes = {
     const nextDate = addOneDay(currentDate);
     const metaPatch: Parameters<typeof saveService.updateMeta>[1] = { currentDate: nextDate };
     if (moneyDelta !== 0) {
-      metaPatch.clubMoney = (meta.clubMoney ?? 0) + moneyDelta;
+      metaPatch.clubMoney = (workingMeta.clubMoney ?? 0) + moneyDelta;
     }
     const updatedMeta = await saveService.updateMeta(saveId, metaPatch);
 

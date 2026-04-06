@@ -4,6 +4,7 @@ import type { SeasonData } from "@/types/calendarTypes";
 import type { TransferRecord } from "@/types/transferTypes";
 import type { StoredDayLog } from "@/types/dayLogTypes";
 import type { TacticsSave } from "@/types/tacticsTypes";
+import type { MarketState } from "@/types/transferMarketTypes";
 
 export interface ISaveDAL {
   // ── Save meta ─────────────────────────────────────────────────────────────
@@ -31,6 +32,10 @@ export interface ISaveDAL {
   // ── Tactics ───────────────────────────────────────────────────────────────
   readTactics(saveId: string): Promise<TacticsSave | null>;
   writeTactics(saveId: string, tactics: TacticsSave): Promise<void>;
+
+  // ── Transfer market (AI needs + rotation) ─────────────────────────────────
+  readMarket(saveId: string): Promise<MarketState | null>;
+  writeMarket(saveId: string, market: MarketState): Promise<void>;
 
   // ── Day logs ──────────────────────────────────────────────────────────────
   readDayLog(saveId: string, date: string): Promise<StoredDayLog | null>;

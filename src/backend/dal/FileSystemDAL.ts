@@ -5,6 +5,7 @@ import type { SeasonData } from "@/types/calendarTypes";
 import type { TransferRecord } from "@/types/transferTypes";
 import type { StoredDayLog } from "@/types/dayLogTypes";
 import type { TacticsSave } from "@/types/tacticsTypes";
+import type { MarketState } from "@/types/transferMarketTypes";
 import { mkdir, readdir, rm, unlink } from "fs/promises";
 
 const SAVES_DIR = new URL("../../Data/saves", import.meta.url).pathname;
@@ -16,6 +17,7 @@ function squadPath(saveId: string, league: string, club: string) {
   return `${SAVES_DIR}/${saveId}/squads/${league}/${club}.json`;
 }
 function tacticsPath(saveId: string)    { return `${SAVES_DIR}/${saveId}/tactics.json`; }
+function marketPath(saveId: string)      { return `${SAVES_DIR}/${saveId}/market.json`; }
 function dayLogPath(saveId: string, date: string) {
   const [yyyy, mm] = date.split("-");
   return `${SAVES_DIR}/${saveId}/days/${yyyy}/${mm}/${date}.json`;
@@ -146,6 +148,17 @@ export class FileSystemDAL implements ISaveDAL {
   async writeTactics(saveId: string, tactics: TacticsSave): Promise<void> {
     await mkdir(`${SAVES_DIR}/${saveId}`, { recursive: true });
     await Bun.write(tacticsPath(saveId), JSON.stringify(tactics, null, 2));
+  }
+
+  async readMarket(saveId: string): Promise<MarketState | null> {
+    const file = Bun.file(marketPath(saveId));
+    if (!(await file.exists())) return null;
+    return file.json() as Promise<MarketState>;
+  }
+
+  async writeMarket(saveId: string, market: MarketState): Promise<void> {
+    await mkdir(`${SAVES_DIR}/${saveId}`, { recursive: true });
+    await Bun.write(marketPath(saveId), JSON.stringify(market, null, 2));
   }
 
   // ── Day logs ──────────────────────────────────────────────────────────────

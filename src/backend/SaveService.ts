@@ -9,6 +9,7 @@ import type { Squad } from "@/types/playerTypes";
 import { emptySeasonLog } from "@/types/playerTypes";
 import type { TransferRecord } from "@/types/transferTypes";
 import type { TrainingIntensity } from "@/types/developmentTypes";
+import type { MarketState } from "@/types/transferMarketTypes";
 import { DEFAULT_MIN_ENERGY_TO_TRAIN, DEFAULT_TRAINING_INTENSITY } from "@/types/developmentTypes";
 import type { StoredDayEvent, StoredDayLog, DayLog, TransferEvent } from "@/types/dayLogTypes";
 import { squadFileStemFromClubParam } from "@/backend/squadIdResolve";
@@ -148,6 +149,14 @@ export class SaveService {
 
   saveTactics(saveId: string, tactics: TacticsSave): Promise<void> {
     return this.dal.writeTactics(saveId, tactics);
+  }
+
+  getMarket(saveId: string): Promise<MarketState | null> {
+    return this.dal.readMarket(saveId);
+  }
+
+  saveMarket(saveId: string, market: MarketState): Promise<void> {
+    return this.dal.writeMarket(saveId, market);
   }
 
   // ── Transfers ──────────────────────────────────────────────────────────────
