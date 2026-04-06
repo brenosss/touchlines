@@ -3,6 +3,8 @@ import { PageHeadline } from "@/GameInterface/Components/PageHeadline";
 import type { LeagueData, LeagueTeam, Squad } from "@/types/playerTypes";
 import { simulateMatch } from "@/GameEngine/Domain/SimulateMatch";
 import type { MatchResult } from "@/GameEngine/Domain/SimulateMatch";
+import { autoLineupDefaultFormation } from "@/Domain/advanceDay/matchSimulationLineups";
+import { DEFAULT_SIM_FORMATION_ID, formationForSimId } from "@/Domain/matchFormations";
 import { useGameSave } from "@/GameInterface/GameSaveProvider";
 import { clubSlugFromSquadId, squadIdToClubSlugMap } from "@/backend/squadIdResolve";
 
@@ -286,7 +288,15 @@ export function SimulationScreen() {
         fetchSquad(saveId, teamB.league, teamB.club),
       ]);
 
-      const res = simulateMatch(squadA, squadB);
+      const formation = formationForSimId(DEFAULT_SIM_FORMATION_ID);
+      const res = simulateMatch(
+        squadA,
+        squadB,
+        formation,
+        formation,
+        autoLineupDefaultFormation(squadA),
+        autoLineupDefaultFormation(squadB),
+      );
       setResult(res);
       setResultNames({ A: squadA.name, B: squadB.name });
     } catch (e) {

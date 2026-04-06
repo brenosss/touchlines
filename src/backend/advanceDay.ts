@@ -11,6 +11,7 @@ import {
   resolvePlayerSquadId,
   resolveTrainingPolicy,
 } from "@/Domain/advanceDay";
+import { computeMatchSimulationLineups } from "@/Domain/advanceDay/matchSimulationLineups";
 
 const DATA_DIR = new URL("../Data", import.meta.url).pathname;
 
@@ -54,6 +55,9 @@ export const advanceDayRoutes = {
     const squadWrites: Array<{ league: string; club: string; squad: Squad }> = [];
     const teamsPlaying = new Set<string>();
 
+    const tactics = await saveService.getTactics(saveId);
+    const playerSquadId = resolvePlayerSquadId(standingsForLeague, idToClubSlug, meta.clubSlug);
+
     for (const fixture of todayFixtures) {
       const homeClub = clubSlugFromSquadId(fixture.home, leagueSlug, idToClubSlug);
       const awayClub = clubSlugFromSquadId(fixture.away, leagueSlug, idToClubSlug);
@@ -64,7 +68,8 @@ export const advanceDayRoutes = {
       ]);
       if (!homeSquad || !awaySquad) continue;
 
-      const { event, updatedHome, updatedAway } = buildMatchEvent(fixture, homeSquad, awaySquad);
+      const sim = computeMatchSimulationLineups(fixture, homeSquad, awaySquad, playerSquadId, tactics);
+      const { event, updatedHome, updatedAway } = buildMatchEvent(fixture, homeSquad, awaySquad, sim);
       dayEvents.push(event);
       squadWrites.push({ league: leagueSlug, club: homeClub, squad: updatedHome });
       squadWrites.push({ league: leagueSlug, club: awayClub, squad: updatedAway });
@@ -110,7 +115,6 @@ export const advanceDayRoutes = {
     const dayLog: StoredDayLog = { saveId, date: currentDate, events: dayEvents };
     await saveService.writeDayLog(saveId, currentDate, dayLog);
 
-    const playerSquadId = resolvePlayerSquadId(standingsForLeague, idToClubSlug, meta.clubSlug);
     const dayOfWeek = new Date(currentDate + "T12:00:00").getDay();
     const isWeeklyTick = dayOfWeek === 1;
     const needsPlayerSquad =

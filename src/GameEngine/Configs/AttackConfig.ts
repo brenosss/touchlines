@@ -154,9 +154,13 @@ const BUILD_UP_CARRY: Record<TacticsConfig['build_up'], TeamCarryWeights> = {
   },
   balanced: { ...CARRY_WEIGHT_DEFAULTS },
   possession: {
-    CLEARANCE_WEIGHT:     0.50,
+    // Higher clearance weight so truly open lanes score above MIN_TOTAL_SCORE (0.55).
+    // Moderate carries (clearance ~0.60) still fail the threshold — only clearly
+    // open space qualifies. Progress is de-emphasised; possession carries sideways
+    // or slightly backward when space is genuinely there.
+    CLEARANCE_WEIGHT:     0.65,
     PROGRESS_WEIGHT:      0.15,
-    ANGLE_WEIGHT:         0.15,
+    ANGLE_WEIGHT:         0.10,
     CROWD_PENALTY_WEIGHT: 0.45,
     MIN_TOTAL_SCORE:      0.55,
   },

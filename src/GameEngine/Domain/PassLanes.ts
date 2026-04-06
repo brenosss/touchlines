@@ -176,10 +176,15 @@ export function scorePassToReceiver(
     goalProximityBonus * cfg.GOAL_PROXIMITY_WEIGHT    -
     distancePenalty    * cfg.DISTANCE_PENALTY_WEIGHT;
 
-  const playerModifier =
+  // Gate playerModifier by laneScore — mirrors how carry gates its playerModifier
+  // by clearanceScore. A blocked pass gets little player-skill bonus; a clear pass
+  // gets the full bonus. Without gating, the unconditional +0.40 inflates every pass
+  // score and pass wins regardless of carry quality.
+  const rawModifier =
     holder.stats.withBall.passingSkill  * PASS_CONFIG.PASSING_SKILL_WEIGHT    +
     holder.stats.withBall.vision        * PASS_CONFIG.VISION_WEIGHT           +
     receiver.stats.withBall.firstTouch  * PASS_CONFIG.RECEIVER_CONTROL_WEIGHT;
+  const playerModifier = rawModifier * laneScore;
 
   const tacticalModifier =
     getWidthScore(receiver) * PASS_CONFIG.WIDTH_PREFERENCE_WEIGHT;

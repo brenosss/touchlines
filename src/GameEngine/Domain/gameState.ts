@@ -8,6 +8,7 @@ import { computeTargetPosition } from '@/GameEngine/Domain/Positioning';
 import { assignMarkTargets } from '@/GameEngine/Domain/DefensivePositioning';
 import { teamLineup } from '@/GameEngine/Domain/TeamLineup';
 import { evaluatePassLanes } from '@/GameEngine/Domain/PassLanes';
+import { PASS_CONFIG } from '@/GameEngine/Configs/PassConfig';
 import type { RosterPlayer } from '@/types/playerTypes';
 import { PITCH_LENGTH, PITCH_WIDTH, GOAL_Y_MIN, GOAL_Y_MAX } from '@/GameEngine/Domain/pitch';
 import {
@@ -145,6 +146,7 @@ function buildTeam(
  * @param playersB    Roster of Team B (the opponent).
  * @param formationB  Formation object for Team B.
  * @param lineupA     Optional ordered player IDs for Team A (index = slot index).
+ * @param lineupB     Optional ordered player IDs for Team B (index = slot index).
  */
 export function createMatchState(
   playersA:   RosterPlayer[],
@@ -152,9 +154,10 @@ export function createMatchState(
   playersB:   RosterPlayer[],
   formationB: Formation,
   lineupA?:   string[],
+  lineupB?:   string[],
 ): GameState {
   const teamA   = buildTeam(playersA, formationA, 'A', 0, lineupA);
-  const teamB   = buildTeam(playersB, formationB, 'B', 11);
+  const teamB   = buildTeam(playersB, formationB, 'B', 11, lineupB);
 
   // Team A kicks off — apply kickOff to A, kickOffDefend to B
   const spA = getFormationSetPieces(formationA.id);
@@ -338,8 +341,20 @@ function startPass(state: GameState): GameState {
   const opponents = state.players.filter(p => p.team !== holder.team);
   const lanes     = evaluatePassLanes(holder, teammates, opponents);
 
-  // Pick the highest-scoring candidate; if all are below threshold, still pick best
-  const chosen = lanes.reduce((best, lane) => lane.score > best.score ? lane : best);
+  // Proportional selection among top 3 lanes: score^k weighting.
+  // Close scores (0.9/0.8/0.7) → competitive; large gap (0.9/0.4/0.3) → top dominates.
+  const top3    = [...lanes].sort((a, b) => b.score - a.score).slice(0, 3);
+  const k       = PASS_CONFIG.PASS_SELECTION_EXPONENT;
+  const weights = top3.map(l => Math.pow(Math.max(0, l.score), k));
+  const total   = weights.reduce((s, w) => s + w, 0);
+  let chosen    = top3[0]; // fallback: best lane
+  if (total > 0) {
+    let roll = Math.random() * total;
+    for (let i = 0; i < top3.length; i++) {
+      roll -= weights[i];
+      if (roll <= 0) { chosen = top3[i]; break; }
+    }
+  }
   const to     = state.players.find(p => p.id === chosen.toId)!;
 
   // Snapshot offside position at the moment the pass is played (not at arrival)

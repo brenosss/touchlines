@@ -401,12 +401,17 @@ export function MatchPreviewScreen() {
   async function handleCommenceMatch() {
     if (!session || commencing) return;
     setCommencing(true);
+    const matchDate = session.currentDate ?? "";
     try {
       await fetch(`/api/advance-day/${session.saveId}`, { method: "POST" });
     } catch {
-      // continue even on error — dashboard will handle it
+      // continue even on error — match result may still load from day log
     }
-    window.location.href = "/dashboard";
+    if (matchDate) {
+      window.location.href = `/match-result?date=${encodeURIComponent(matchDate)}`;
+    } else {
+      window.location.href = "/match-result";
+    }
   }
 
   // ── Loading / guard states ────────────────────────────────────────────────

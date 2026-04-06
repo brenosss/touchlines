@@ -23,7 +23,7 @@ import {
   buildSlotAlignedLineup,
   isOutOfPosition,
   slotRoleFitRank,
-} from "@/GameInterface/lineupHelpers";
+} from "@/Domain/lineupHelpers";
 
 interface FormationOption {
   id: string;

@@ -39,7 +39,7 @@ export function autoFillLineup(slots: FormationSlot[], players: RosterPlayer[]):
     if (result[i]) continue;
     const role = slots[i]!.role;
     const remaining = players
-      .filter(p => !used.has(p.id))
+      .filter((p) => !used.has(p.id))
       .sort((a, b) => Player.weightedScore(b.stats, role) - Player.weightedScore(a.stats, role));
 
     if (remaining[0]) {

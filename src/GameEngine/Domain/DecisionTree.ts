@@ -217,7 +217,8 @@ function evalPass(player: GamePlayer, opponents: GamePlayer[], allPlayers: GameP
   const lanes = evaluatePassLanes(player, teammates, opponents);
   const best  = lanes.reduce((a, b) => b.score > a.score ? b : a);
 
-  return { type: 'pass', score: best.score, targetId: best.toId };
+  // Cap at 1.0 — same ceiling as evalCarry — so pass and carry compete on the same scale.
+  return { type: 'pass', score: Math.min(1, best.score), targetId: best.toId };
 }
 
 function evalCarry(player: GamePlayer, opponents: GamePlayer[]): ActionScore {

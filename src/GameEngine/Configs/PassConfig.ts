@@ -39,4 +39,12 @@ export const PASS_CONFIG = {
   CLEAR_RADIUS: 7.0,
   /** Yards — opponents within this radius around the receiver count as pressure. */
   RECEIVER_SPACE_RADIUS: 8,
+
+  /**
+   * Exponent for proportional target selection in startPass().
+   * Scores are raised to this power before weighted random roll.
+   * Higher = stronger bias toward the top lane; lower = more even distribution.
+   * 3 → [0.9,0.4,0.3] gives ~89/8/3%; [0.9,0.8,0.7] gives ~46/32/22%.
+   */
+  PASS_SELECTION_EXPONENT: 3,
 } as const;

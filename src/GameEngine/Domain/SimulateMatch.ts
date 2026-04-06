@@ -83,6 +83,8 @@ const DEFAULT_FORMATION: Formation = {
  *
  * @param formationA  Formation for Team A (defaults to 4-3-3 if omitted).
  * @param formationB  Formation for Team B (defaults to 4-3-3 if omitted).
+ * @param lineupA     Optional player IDs in slot order for Team A (home in league sims).
+ * @param lineupB     Optional player IDs in slot order for Team B (away in league sims).
  *
  * Note: uses the shared Statistics and PlayerRating modules, so results
  * will overwrite any in-progress live match data.
@@ -92,12 +94,14 @@ export function simulateMatch(
   squadB: Squad,
   formationA: Formation = DEFAULT_FORMATION,
   formationB: Formation = DEFAULT_FORMATION,
+  lineupA?: string[],
+  lineupB?: string[],
 ): MatchResult {
   const startMs = performance.now();
 
   // Build state — skip preMatch presentation so the loop starts in firstHalf
   let s: GameState = {
-    ...createMatchState(squadA.players, formationA, squadB.players, formationB),
+    ...createMatchState(squadA.players, formationA, squadB.players, formationB, lineupA, lineupB),
     matchPhase:            'firstHalf',
     presentationCountdown: 0,
   };

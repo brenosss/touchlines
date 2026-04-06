@@ -1,4 +1,5 @@
 import { simulateMatch } from "@/GameEngine/Domain/SimulateMatch";
+import type { Formation } from "@/GameEngine/types";
 import type { Squad, RosterPlayer } from "@/types/playerTypes";
 import type { Fixture } from "@/types/calendarTypes";
 import type {
@@ -29,8 +30,21 @@ export function buildMatchEvent(
   fixture: Fixture,
   homeSquad: Squad,
   awaySquad: Squad,
+  sim: {
+    homeFormation: Formation;
+    homeLineup: string[];
+    awayFormation: Formation;
+    awayLineup: string[];
+  },
 ): MatchSimResult {
-  const result = simulateMatch(homeSquad, awaySquad);
+  const result = simulateMatch(
+    homeSquad,
+    awaySquad,
+    sim.homeFormation,
+    sim.awayFormation,
+    sim.homeLineup,
+    sim.awayLineup,
+  );
 
   const nameToRosterId = new Map<string, string>();
   for (const rp of [...homeSquad.players, ...awaySquad.players]) {
