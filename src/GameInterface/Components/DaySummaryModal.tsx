@@ -221,6 +221,7 @@ function EventCard({ event, leagues }: { event: DayEvent; leagues: LeagueData[] 
 
 export function DaySummaryModal({ dayLog, onDismiss, mySquadId, leagues }: Props) {
   const matchEvents = dayLog.events.filter((e): e is MatchEvent => e.kind === "match");
+  const myMatch = matchEvents.find((e) => e.home === mySquadId || e.away === mySquadId);
   const trainingEvents = dayLog.events.filter(
     (e): e is TrainingEvent => e.kind === "training" && e.squadId === mySquadId,
   );
@@ -312,7 +313,15 @@ export function DaySummaryModal({ dayLog, onDismiss, mySquadId, leagues }: Props
         </div>
 
         {/* Footer */}
-        <div className="px-6 py-4 border-t border-border bg-card/50 flex justify-end">
+        <div className="px-6 py-4 border-t border-border bg-card/50 flex items-center justify-end gap-3 flex-wrap">
+          {myMatch && (
+            <a
+              href={`/match-result?date=${encodeURIComponent(dayLog.date)}`}
+              className="mr-auto text-sm font-bold text-primary hover:text-primary/90 no-underline hover:underline transition-colors"
+            >
+              Full match report →
+            </a>
+          )}
           <button
             type="button"
             onClick={onDismiss}

@@ -450,7 +450,7 @@ function buildDefensiveIntentContext(
 
   const isBlockingCarryLane = ballHolder != null
     && canGetGoalSideOfHolder
-    && Math.abs(player.y - ballHolder.y) < DEFENSIVE_INTENT_CONFIG.CORRIDOR_HALF_WIDTH;
+    && Math.abs(player.y - ballHolder.y) < DEFENSIVE_INTENT_CONFIG.CARRY_BLOCK_WIDTH;
 
   const roleWeights = roleEngine(player.role).defensiveIntentWeights;
 
@@ -534,7 +534,10 @@ function scorePressHolderIntent(
   holderIsMyMark: boolean,
 ): number {
   let s = w.press_holder * press.press_holder * line.press_holder;
-  if (!ctx.ballHolder || (!holderIsMyMark && !ctx.isBlockingCarryLane)) return 0;
+  // Within OPPORTUNISTIC_PRESS_RANGE yards, press regardless of mark assignment —
+  // abandoning a chase at close range due to greedy mark-reassignment is never correct.
+  const opportunisticPress = ctx.distToHolder < DEFENSIVE_INTENT_CONFIG.OPPORTUNISTIC_PRESS_RANGE;
+  if (!ctx.ballHolder || (!holderIsMyMark && !ctx.isBlockingCarryLane && !opportunisticPress)) return 0;
   if (ctx.distToHolder > pressRangeYds) return 0;
 
   const { DISTANCE_AT_EDGE, DISTANCE_ON_HOLDER, INTENT_SCALE } = PRESS_HOLDER_SCORING;

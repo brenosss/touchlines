@@ -20,9 +20,27 @@ export const INTENT_DEFENSIVE_LINE: Record<TacticsConfig['defensive_line'], DefI
 };
 
 export const DEFENSIVE_INTENT_CONFIG = {
-  CORRIDOR_HALF_WIDTH:         15,    // yds — lateral width for holderInMyCorridor
+  /**
+   * Lateral distance used to decide if the ball carrier is in this defender's
+   * general zone — drives holderInMyCorridor and the step_into_carry_lane penalty.
+   * Wide enough to cover a defender's zone of responsibility (~1.5 pitch lanes).
+   */
+  CORRIDOR_HALF_WIDTH:         12,    // yds — lateral width for holderInMyCorridor
+  /**
+   * Narrower threshold for isBlockingCarryLane — the defender must be literally
+   * in the carry path (goal-side AND laterally close) to hand off from
+   * step_into_carry_lane to press_holder.
+   */
+  CARRY_BLOCK_WIDTH:           6,     // yds — lateral width for isBlockingCarryLane
   CARRY_LANE_LOOKAHEAD:        15,    // yds — how far ahead to project holder's path
   PRESS_SCORE_THRESHOLD:       0.35, // minimum press_holder score to trigger press
+  /**
+   * Within this distance a defender presses regardless of mark assignment.
+   * Prevents abandoning a chase when already right next to the ball holder
+   * due to the greedy mark-reassignment algorithm stealing the "holder is my mark"
+   * condition mid-pursuit.
+   */
+  OPPORTUNISTIC_PRESS_RANGE:   6,    // yds
 } as const;
 
 /**

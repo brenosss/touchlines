@@ -19,6 +19,7 @@ import seasonEndPage from "./pages/season-end/index.html";
 import firedPage from "./pages/fired/index.html";
 import financesPage from "./pages/finances/index.html";
 import matchPreviewPage from "./pages/match-preview/index.html";
+import matchResultPage from "./pages/match-result/index.html";
 
 const server = serve({
   routes: {
@@ -39,6 +40,7 @@ const server = serve({
     "/tactics": comingSoonPage,
     "/formation": formationPage,
     "/match-preview": matchPreviewPage,
+    "/match-result": matchResultPage,
     "/development": developmentPage,
     "/finances": financesPage,
     "/staff": comingSoonPage,

@@ -16,6 +16,12 @@ import type { TacticsConfig, TacticsSave } from "@/types/tacticsTypes";
 import { getMainRole, MAIN_ROLE_ABBR, getPositionColor } from "@/GameInterface/positionHelpers";
 import { ClubLogo } from "@/GameInterface/Components/ClubLogo";
 import { ratingTextClassDisplay100 } from "@/GameInterface/scoreColors";
+import {
+  FALLBACK_AWAY_ACCENT,
+  FALLBACK_HOME_ACCENT,
+  squadPrimaryColor,
+  tacticPillStyle,
+} from "@/GameInterface/matchTeamColors";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -159,9 +165,17 @@ const TACTIC_DEFS = [
   { key: "build_up"       as keyof TacticsConfig, label: "Build-up",   icon: TrendingUp,     options: BUILD_UP_OPTIONS },
 ] as const;
 
-function TacticsRow({ tactics, side }: { tactics: TacticsConfig; side: "home" | "away" }) {
+function TacticsRow({
+  tactics,
+  side,
+  accentHex,
+}: {
+  tactics: TacticsConfig;
+  side: "home" | "away";
+  accentHex: string;
+}) {
   const isHome = side === "home";
-  const accentClass = isHome ? "text-primary bg-primary/10 border-primary/30" : "text-blue-400 bg-blue-500/10 border-blue-500/30";
+  const pillStyle = tacticPillStyle(accentHex);
 
   return (
     <div className={`grid grid-cols-2 gap-x-4 gap-y-2 pt-3 border-t border-border/30 ${isHome ? "" : ""}`}>
@@ -173,7 +187,7 @@ function TacticsRow({ tactics, side }: { tactics: TacticsConfig; side: "home" | 
             <Icon className="w-3 h-3 text-muted-foreground shrink-0" />
             <div className={`flex-1 flex items-center gap-1.5 ${isHome ? "" : "justify-end"}`}>
               <span className="text-[10px] text-muted-foreground">{label}</span>
-              <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${accentClass}`}>
+              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded border border-border" style={pillStyle}>
                 {displayLabel}
               </span>
             </div>
@@ -193,6 +207,7 @@ function TeamCard({
   formationSlots,
   tactics,
   logoUrl,
+  accentHex,
 }: {
   side: "home" | "away";
   squadName: string;
@@ -202,19 +217,23 @@ function TeamCard({
   formationSlots: FormationSlotDef[];
   tactics: TacticsConfig;
   logoUrl?: string;
+  accentHex: string;
 }) {
   const allOrdered = squad ? getOrderedPlayers(squad.players, lineup) : [];
   const starting = allOrdered.slice(0, 11);
   const benchCount = Math.max(0, allOrdered.length - 11);
   const isHome = side === "home";
 
-  const borderClass = isHome
-    ? "border-l-2 border-l-primary/60 border-r border-t border-b border-border"
-    : "border-r-2 border-r-blue-500/60 border-l border-t border-b border-border";
-  const accentText = isHome ? "text-primary" : "text-blue-400";
+  const accentBorder =
+    isHome
+      ? { borderLeftWidth: 2, borderLeftStyle: "solid" as const, borderLeftColor: accentHex }
+      : { borderRightWidth: 2, borderRightStyle: "solid" as const, borderRightColor: accentHex };
 
   return (
-    <div className={`flex-1 rounded-xl bg-card/60 backdrop-blur-sm p-5 flex flex-col gap-3 ${borderClass}`}>
+    <div
+      className="flex-1 rounded-xl bg-card/60 backdrop-blur-sm p-5 flex flex-col gap-3 border border-border"
+      style={accentBorder}
+    >
       {/* Club header */}
       <div className={`flex items-center gap-3 ${isHome ? "" : "flex-row-reverse"}`}>
         <ClubLogo
@@ -226,7 +245,7 @@ function TeamCard({
           <h2 className="text-base font-black font-display text-foreground uppercase tracking-wider m-0 leading-tight truncate">
             {squadName}
           </h2>
-          <p className={`text-[10px] font-bold uppercase tracking-widest m-0 ${accentText}`}>
+          <p className="text-[10px] font-bold uppercase tracking-widest m-0" style={{ color: accentHex }}>
             {formation}
           </p>
         </div>
@@ -263,7 +282,7 @@ function TeamCard({
       </div>
 
       {/* Tactics */}
-      <TacticsRow tactics={tactics} side={side} />
+      <TacticsRow tactics={tactics} side={side} accentHex={accentHex} />
     </div>
   );
 }
@@ -481,6 +500,8 @@ export function MatchPreviewScreen() {
   const awayTactics      = isHome ? oppTactics             : myTactics;
   const homeLogoUrl      = isHome ? myLogoUrl              : oppLogoUrl;
   const awayLogoUrl      = isHome ? oppLogoUrl             : myLogoUrl;
+  const homeHex = squadPrimaryColor(homeSquad, FALLBACK_HOME_ACCENT);
+  const awayHex = squadPrimaryColor(awaySquad, FALLBACK_AWAY_ACCENT);
 
   // ── Render ────────────────────────────────────────────────────────────────
 
@@ -489,13 +510,23 @@ export function MatchPreviewScreen() {
 
       {/* Match title */}
       <div className="text-center space-y-1 shrink-0">
-        <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-primary m-0">
+        <p
+          className="text-[11px] font-bold uppercase tracking-[0.2em] m-0 bg-clip-text text-transparent"
+          style={{
+            backgroundImage: `linear-gradient(90deg, ${homeHex}, ${awayHex})`,
+            WebkitBackgroundClip: "text",
+            backgroundClip: "text",
+          }}
+        >
           Matchday {matchday} &bull; {competition}
         </p>
         <h1 className="text-4xl font-black font-display text-foreground uppercase tracking-wider m-0">
           Match Preview
         </h1>
-        <div className="w-16 h-0.5 bg-primary mx-auto rounded-full opacity-60" />
+        <div
+          className="w-16 h-0.5 mx-auto rounded-full opacity-80"
+          style={{ background: `linear-gradient(to right, ${homeHex}, ${awayHex})` }}
+        />
       </div>
 
       {/* Team cards */}
@@ -509,6 +540,7 @@ export function MatchPreviewScreen() {
           formationSlots={homeSlots}
           tactics={homeTactics}
           logoUrl={homeLogoUrl}
+          accentHex={homeHex}
         />
 
         {/* VS separator */}
@@ -531,6 +563,7 @@ export function MatchPreviewScreen() {
           formationSlots={awaySlots}
           tactics={awayTactics}
           logoUrl={awayLogoUrl}
+          accentHex={awayHex}
         />
       </div>
 
