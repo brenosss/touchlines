@@ -1,7 +1,7 @@
 import { randomUUID } from "crypto";
 import { readdir } from "fs/promises";
 import { FileSystemDAL } from "@/backend/dal/FileSystemDAL";
-import { generateCalendar, parseSeasonDates } from "@/backend/calendar";
+import { generateCalendar, generateRestDays, parseSeasonDates } from "@/backend/calendar";
 import { DEFAULT_TACTICS } from "@/types/tacticsTypes";
 import type { TacticsConfig, TacticsSave } from "@/types/tacticsTypes";
 import type { SeasonData } from "@/types/calendarTypes";
@@ -297,7 +297,8 @@ export class SaveService {
       if (league) {
         const teamIds = league.standings.map((s) => s.squadId);
         const { year, start, end } = parseSeasonDates(league.season);
-        season = { year, start, end, calendar: generateCalendar(league.slug, teamIds, start, end) };
+        const calendar = generateCalendar(league.slug, teamIds, start, end);
+        season = { year, start, end, calendar, restDays: generateRestDays(calendar) };
       }
     } catch { /* non-fatal: save created without calendar if data is missing */ }
 

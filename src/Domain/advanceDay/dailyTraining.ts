@@ -4,10 +4,15 @@ import type { TrainingIntensity } from "@/types/developmentTypes";
 import {
   DEFAULT_MIN_ENERGY_TO_TRAIN,
   DEFAULT_TRAINING_INTENSITY,
-  trainingFatigueBias,
-  trainingIntensityScale,
+  GOALKEEPER_TRAINING_FATIGUE_MULTIPLIER,
+  isGoalkeeperPlayer,
+  trainingPointsRange,
+  trainingFitnessCostRange,
+  trainingAgeCostFactor,
 } from "@/types/developmentTypes";
 import { ensureSeasonLog } from "@/Domain/advanceDay/seasonLog";
+
+export const MAX_TRAINING_POINTS = 5;
 
 /** Subset of save meta needed to resolve training for a club. */
 export type TrainingMetaSlice = {
@@ -16,11 +21,22 @@ export type TrainingMetaSlice = {
   training_intensity?: TrainingIntensity;
 };
 
-export function resolveTrainingPolicy(meta: TrainingMetaSlice, squadClubSlug: string): {
+/**
+ * @param resolvedClubSlug — from `clubSlugFromSquadId` (filesystem / URL slug).
+ * @param standingsSquadId — optional `squadId` from league standings. When save `clubSlug`
+ *   is stored as a numeric id (e.g. `"124"`), it matches `standingsSquadId`, not the resolved slug.
+ */
+export function resolveTrainingPolicy(
+  meta: TrainingMetaSlice,
+  resolvedClubSlug: string,
+  standingsSquadId?: string,
+): {
   minEnergyToTrain: number;
   intensity: TrainingIntensity;
 } {
-  const userClub = squadClubSlug === meta.clubSlug;
+  const userClub =
+    resolvedClubSlug === meta.clubSlug ||
+    (standingsSquadId != null && String(standingsSquadId) === String(meta.clubSlug));
   if (!userClub) {
     return {
       minEnergyToTrain: DEFAULT_MIN_ENERGY_TO_TRAIN,
@@ -38,30 +54,61 @@ export interface TrainingResult {
   updatedSquad: Squad;
 }
 
+export interface TrainingOutcome {
+  /** Always ≤ 0. Heavier sessions and older players pay more. */
+  fitnessDelta: number;
+  /** Points earned this session. Accumulated total is capped at MAX_TRAINING_POINTS. */
+  trainingPoints: number;
+}
+
+/**
+ * Rolls one training session outcome.
+ * - `trainingPoints`: random draw within the intensity range [min, max].
+ * - `fitnessDelta`: negative cost scaled by intensity and age.
+ * Calls `rand` twice: once for points, once for fitness cost.
+ */
+export function rollTrainingOutcome(
+  intensity: TrainingIntensity,
+  age: number,
+  rand: () => number = Math.random,
+  isGoalkeeper = false,
+): TrainingOutcome {
+  const [pMin, pMax] = trainingPointsRange(intensity);
+  const [cMin, cMax] = trainingFitnessCostRange(intensity);
+  const ageFactor = trainingAgeCostFactor(age);
+
+  const trainingPoints = +((pMin + rand() * (pMax - pMin)).toFixed(2));
+  const baseCost = cMin + rand() * (cMax - cMin);
+  let fitnessDelta = +(-(baseCost * ageFactor).toFixed(1));
+  if (isGoalkeeper) {
+    fitnessDelta = +(fitnessDelta * GOALKEEPER_TRAINING_FATIGUE_MULTIPLIER).toFixed(1);
+  }
+
+  return { fitnessDelta, trainingPoints };
+}
+
 export function buildTrainingEvent(
   squadId: string,
   squad: Squad,
   policy: { minEnergyToTrain: number; intensity: TrainingIntensity },
 ): TrainingResult {
-  const scale = trainingIntensityScale(policy.intensity);
-  const fatigue = trainingFatigueBias(policy.intensity);
-
   const eligible = squad.players.filter((p) => {
     const pl = ensureSeasonLog(p);
     return (pl.seasonLog?.fitness ?? 0) >= policy.minEnergyToTrain;
   });
-  const trainingPool = eligible.slice(0, 11);
 
-  const effects = trainingPool.map((p) => {
-    const rawF = Math.random() * 2 - 0.5;
-    const rawM = Math.random() * 2 - 0.5;
-    const fitnessDelta = +((rawF * scale - fatigue * Math.random()).toFixed(1));
-    const moraleDelta = +((rawM * scale).toFixed(1));
+  const effects = eligible.map((p) => {
+    const { fitnessDelta, trainingPoints } = rollTrainingOutcome(
+      policy.intensity,
+      p.age,
+      Math.random,
+      isGoalkeeperPlayer(p.positions),
+    );
     return {
       playerId: String(p.id),
       name: p.name,
       fitnessDelta,
-      moraleDelta,
+      trainingPoints,
     };
   });
 
@@ -74,9 +121,11 @@ export function buildTrainingEvent(
       const log = { ...pl.seasonLog! };
       const eff = effectMap.get(String(p.id));
       if (eff) {
-        log.trainingSessions += 1;
+        log.trainingSessions = Math.min(
+          MAX_TRAINING_POINTS,
+          +(log.trainingSessions + eff.trainingPoints).toFixed(2),
+        );
         log.fitness = Math.min(100, Math.max(0, +(log.fitness + eff.fitnessDelta).toFixed(1)));
-        log.morale = Math.min(100, Math.max(0, +(log.morale + eff.moraleDelta).toFixed(1)));
       }
       return { ...pl, seasonLog: log };
     }),

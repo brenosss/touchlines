@@ -1,12 +1,14 @@
 import { useState, useMemo } from "react";
-import { Trophy, Dumbbell, ChevronLeft, ChevronRight } from "lucide-react";
+import { Trophy, Dumbbell, ChevronLeft, ChevronRight, Moon } from "lucide-react";
 import type { Fixture } from "@/types/calendarTypes";
 import type { LeagueData } from "@/types/playerTypes";
 import { teamDisplayNameFromLeagues } from "@/GameInterface/teamDisplayName";
 
 const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
+const MONTH_NAMES = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"] as const;
 
 type MatchOutcome = "W" | "D" | "L";
+type DayEventType = "match" | "training" | "rest";
 
 function matchEventLabel(
   fixture: Fixture,
@@ -24,15 +26,12 @@ function matchEventLabel(
   if (myGoals > oppGoals) outcome = "W";
   else if (myGoals === oppGoals) outcome = "D";
   else outcome = "L";
-  const score = `${myGoals}–${oppGoals}`;
-  return { label: `${outcome} ${score} ${prefix} ${opponentName}`, outcome };
+  return { label: `${outcome} ${myGoals}–${oppGoals} ${prefix} ${opponentName}`, outcome };
 }
-const MONTH_NAMES = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"] as const;
 
 function getMondayOf(dateStr: string): Date {
-  // Use noon to avoid DST edge cases
   const d = new Date(dateStr + "T12:00:00");
-  const dow = d.getDay(); // 0=Sun … 6=Sat
+  const dow = d.getDay();
   d.setDate(d.getDate() - (dow === 0 ? 6 : dow - 1));
   return d;
 }
@@ -42,14 +41,17 @@ function toDateStr(d: Date): string {
 }
 
 interface Props {
-  fixtures:    Fixture[];
-  mySquadId:   string;
-  currentDate: string;
-  leagues:     LeagueData[];
+  fixtures:         Fixture[];
+  restDays:         string[];
+  mySquadId:        string;
+  currentDate:      string;
+  leagues:          LeagueData[];
+  onToggleDayType:  (date: string, type: "training" | "rest") => void;
 }
 
-export function WeekCalendar({ fixtures, mySquadId, currentDate, leagues }: Props) {
+export function WeekCalendar({ fixtures, restDays, mySquadId, currentDate, leagues, onToggleDayType }: Props) {
   const [weekOffset, setWeekOffset] = useState(0);
+  const restSet = useMemo(() => new Set(restDays), [restDays]);
 
   const weekDays = useMemo(() => {
     if (!currentDate) return [];
@@ -62,30 +64,46 @@ export function WeekCalendar({ fixtures, mySquadId, currentDate, leagues }: Prop
       const dateStr = toDateStr(d);
 
       const myFixture = fixtures.find(
-        f => f.date === dateStr && (f.home === mySquadId || f.away === mySquadId),
+        (f) => f.date === dateStr && (f.home === mySquadId || f.away === mySquadId),
       );
 
-      const events: { type: string; label: string; outcome: MatchOutcome | null }[] = [];
+      const isPast   = dateStr < currentDate;
+      const isGame   = Boolean(myFixture);
+      const isRest   = !isGame && restSet.has(dateStr);
+      const isToggleable = !isPast && !isGame;
+
+      let eventType: DayEventType;
+      let label: string;
+      let outcome: MatchOutcome | null = null;
+
       if (myFixture) {
+        eventType = "match";
         const isHome = myFixture.home === mySquadId;
         const opponentId = isHome ? myFixture.away : myFixture.home;
         const opponentName = teamDisplayNameFromLeagues(opponentId, leagues);
-        const { label, outcome } = matchEventLabel(myFixture, opponentName, isHome);
-        events.push({ type: "match", label, outcome });
+        ({ label, outcome } = matchEventLabel(myFixture, opponentName, isHome));
+      } else if (isRest) {
+        eventType = "rest";
+        label = "Rest Day";
       } else {
-        events.push({ type: "training", label: "Training", outcome: null });
+        eventType = "training";
+        label = "Training";
       }
 
       return {
-        day:      DAY_NAMES[i]!,
-        date:     d.getDate(),
-        month:    MONTH_NAMES[d.getMonth()]!,
+        day:          DAY_NAMES[i]!,
+        date:         d.getDate(),
+        month:        MONTH_NAMES[d.getMonth()]!,
         dateStr,
-        isToday:  dateStr === currentDate,
-        events,
+        isToday:      dateStr === currentDate,
+        isPast,
+        isToggleable,
+        eventType,
+        label,
+        outcome,
       };
     });
-  }, [fixtures, mySquadId, currentDate, leagues, weekOffset]);
+  }, [fixtures, mySquadId, currentDate, leagues, weekOffset, restSet]);
 
   if (!currentDate || weekDays.length === 0) return null;
 
@@ -101,13 +119,13 @@ export function WeekCalendar({ fixtures, mySquadId, currentDate, leagues }: Prop
         </h3>
         <div className="flex items-center gap-1">
           <button
-            onClick={() => setWeekOffset(w => w - 1)}
+            onClick={() => setWeekOffset((w) => w - 1)}
             className="p-1.5 rounded-lg hover:bg-muted/50 transition-colors border border-transparent hover:border-border cursor-pointer bg-transparent"
           >
             <ChevronLeft className="w-4 h-4 text-muted-foreground" />
           </button>
           <button
-            onClick={() => setWeekOffset(w => w + 1)}
+            onClick={() => setWeekOffset((w) => w + 1)}
             className="p-1.5 rounded-lg hover:bg-muted/50 transition-colors border border-transparent hover:border-border cursor-pointer bg-transparent"
           >
             <ChevronRight className="w-4 h-4 text-muted-foreground" />
@@ -118,68 +136,88 @@ export function WeekCalendar({ fixtures, mySquadId, currentDate, leagues }: Prop
       <p className="text-[10px] text-muted-foreground mb-3">{weekLabel}</p>
 
       <div className="flex-1 flex flex-col gap-2 overflow-y-auto">
-        {weekDays.map((day) => (
-          <div
-            key={day.dateStr}
-            className={`rounded-xl border p-3 transition-all ${
-              day.isToday
-                ? "border-primary/50 bg-primary/10 glow-primary-sm"
-                : "border-border bg-card/30 hover:bg-card/50"
-            }`}
-          >
-            <div className="flex items-center justify-between mb-2">
-              <div className="flex items-center gap-2">
-                <span className={`text-xs font-bold uppercase tracking-wider ${day.isToday ? "text-primary" : "text-muted-foreground"}`}>
-                  {day.day}
-                </span>
-                <span className={`text-xl font-black font-display ${day.isToday ? "text-primary glow-text" : "text-foreground"}`}>
-                  {day.date}
-                </span>
-              </div>
-              {day.isToday && (
-                <span className="text-[10px] font-black text-primary-foreground bg-primary px-2 py-0.5 rounded-md uppercase tracking-wider">
-                  Today
-                </span>
-              )}
-            </div>
+        {weekDays.map((day) => {
+          const Icon =
+            day.eventType === "match"    ? Trophy :
+            day.eventType === "rest"     ? Moon   :
+            Dumbbell;
 
-            <div className="flex flex-col gap-1.5">
-              {day.events.map((event, idx) => {
-                const Icon = event.type === "match" ? Trophy : Dumbbell;
-                const matchColors =
-                  event.outcome === "W"
-                    ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/35"
-                    : event.outcome === "D"
-                      ? "bg-amber-500/15 text-amber-800 dark:text-amber-400 border-amber-500/35"
-                      : event.outcome === "L"
-                        ? "bg-red-500/15 text-red-800 dark:text-red-400 border-red-500/35"
-                        : "bg-primary/20 text-primary border-primary/40";
-                const colors =
-                  event.type === "match" ? matchColors : "bg-muted/50 text-muted-foreground border-border";
-                return (
-                  <div
-                    key={idx}
-                    className={`flex items-center gap-2 px-2.5 py-2 rounded-lg border text-[11px] font-semibold ${colors}`}
-                  >
-                    <Icon className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate min-w-0">{event.label}</span>
-                  </div>
-                );
-              })}
+          const matchColors =
+            day.outcome === "W"
+              ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/35"
+              : day.outcome === "D"
+                ? "bg-amber-500/15 text-amber-800 dark:text-amber-400 border-amber-500/35"
+                : day.outcome === "L"
+                  ? "bg-red-500/15 text-red-800 dark:text-red-400 border-red-500/35"
+                  : "bg-primary/20 text-primary border-primary/40";
+
+          const eventColors =
+            day.eventType === "match"    ? matchColors :
+            day.eventType === "rest"     ? "bg-indigo-500/15 text-indigo-400 border-indigo-500/35" :
+            "bg-muted/50 text-muted-foreground border-border";
+
+          return (
+            <div
+              key={day.dateStr}
+              className={`rounded-xl border p-3 transition-all ${
+                day.isToday
+                  ? "border-primary/50 bg-primary/10 glow-primary-sm"
+                  : "border-border bg-card/30 hover:bg-card/50"
+              }`}
+            >
+              <div className="flex items-center justify-between mb-2">
+                <div className="flex items-center gap-2">
+                  <span className={`text-xs font-bold uppercase tracking-wider ${day.isToday ? "text-primary" : "text-muted-foreground"}`}>
+                    {day.day}
+                  </span>
+                  <span className={`text-xl font-black font-display ${day.isToday ? "text-primary glow-text" : "text-foreground"}`}>
+                    {day.date}
+                  </span>
+                </div>
+                {day.isToday && (
+                  <span className="text-[10px] font-black text-primary-foreground bg-primary px-2 py-0.5 rounded-md uppercase tracking-wider">
+                    Today
+                  </span>
+                )}
+              </div>
+
+              <div
+                className={`flex items-center gap-2 px-2.5 py-2 rounded-lg border text-[11px] font-semibold ${eventColors} ${
+                  day.isToggleable
+                    ? "cursor-pointer hover:opacity-80 active:scale-[0.98] transition-all select-none"
+                    : ""
+                }`}
+                onClick={
+                  day.isToggleable
+                    ? () => onToggleDayType(day.dateStr, day.eventType === "rest" ? "training" : "rest")
+                    : undefined
+                }
+                title={day.isToggleable ? (day.eventType === "rest" ? "Switch to Training" : "Switch to Rest") : undefined}
+              >
+                <Icon className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate min-w-0 flex-1">{day.label}</span>
+                {day.isToggleable && (
+                  <span className="text-[9px] opacity-50 shrink-0">tap to switch</span>
+                )}
+              </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
 
       <div className="mt-4 pt-4 border-t border-border">
-        <div className="grid grid-cols-2 gap-2 text-[10px]">
-          <div className="flex items-center gap-2">
+        <div className="grid grid-cols-3 gap-2 text-[10px]">
+          <div className="flex items-center gap-1.5">
             <Trophy className="w-3 h-3 text-primary" />
             <span className="text-muted-foreground font-medium">Match</span>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
             <Dumbbell className="w-3 h-3 text-muted-foreground" />
             <span className="text-muted-foreground font-medium">Training</span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <Moon className="w-3 h-3 text-indigo-400" />
+            <span className="text-muted-foreground font-medium">Rest</span>
           </div>
         </div>
       </div>

@@ -7,7 +7,7 @@ import type { DisplayPlayer } from "@/GameInterface/playerHelpers";
 import type { LeagueData } from "@/types/playerTypes";
 
 export function DashboardScreen() {
-  const { session, squad, fixtures, loading: saveLoading, currentDate } = useGameSave();
+  const { session, squad, fixtures, restDays, loading: saveLoading, currentDate, toggleDayType } = useGameSave();
 
   const [selectedPlayer, setSelectedPlayer] = useState<DisplayPlayer | null>(null);
   const [leagues, setLeagues] = useState<LeagueData[]>([]);
@@ -54,9 +54,11 @@ export function DashboardScreen() {
       <aside className="w-64 p-4 border-l border-border bg-sidebar shrink-0 overflow-y-auto">
         <WeekCalendar
           fixtures={fixtures}
+          restDays={restDays}
           mySquadId={mySquadId}
           currentDate={currentDate}
           leagues={leagues}
+          onToggleDayType={toggleDayType}
         />
       </aside>
     </div>

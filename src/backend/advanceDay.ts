@@ -5,6 +5,7 @@ import { clubSlugFromSquadId, squadIdToClubSlugMap } from "@/backend/squadIdReso
 import {
   addOneDay,
   buildMatchEvent,
+  buildRestEvent,
   buildTrainingEvent,
   computeAdvanceDayMoneyDelta,
   resolvePlayerSquadId,
@@ -76,16 +77,24 @@ export const advanceDayRoutes = {
       }
     }
 
+    const isRestDay = (season?.restDays ?? []).includes(currentDate);
+
     if (standingsForLeague && idToClubSlug) {
       for (const row of standingsForLeague) {
         if (teamsPlaying.has(row.squadId)) continue;
         const club = clubSlugFromSquadId(row.squadId, leagueSlug, idToClubSlug);
         const squad = await saveService.getSquad(saveId, leagueSlug, club);
         if (squad) {
-          const policy = resolveTrainingPolicy(meta, club);
-          const { event, updatedSquad } = buildTrainingEvent(row.squadId, squad, policy);
-          dayEvents.push(event);
-          squadWrites.push({ league: leagueSlug, club, squad: updatedSquad });
+          if (isRestDay) {
+            const { event, updatedSquad } = buildRestEvent(row.squadId, squad);
+            dayEvents.push(event);
+            squadWrites.push({ league: leagueSlug, club, squad: updatedSquad });
+          } else {
+            const policy = resolveTrainingPolicy(meta, club, row.squadId);
+            const { event, updatedSquad } = buildTrainingEvent(row.squadId, squad, policy);
+            dayEvents.push(event);
+            squadWrites.push({ league: leagueSlug, club, squad: updatedSquad });
+          }
         }
       }
     }
@@ -141,5 +150,30 @@ export const advanceDayRoutes = {
     const resolved = await saveService.resolveDayLog(saveId!, date!);
     if (!resolved) return Response.json({ error: "day log not found" }, { status: 404 });
     return Response.json(resolved);
+  },
+
+  "/api/saves/:saveId/day-type/:date": async (
+    req: Request & { params: Record<string, string> },
+  ) => {
+    if (req.method !== "PATCH") {
+      return Response.json({ error: "method not allowed" }, { status: 405 });
+    }
+    const { saveId, date } = req.params;
+    const body = (await req.json()) as { type?: string };
+    if (body.type !== "training" && body.type !== "rest") {
+      return Response.json({ error: "type must be 'training' or 'rest'" }, { status: 400 });
+    }
+    const season = await saveService.getSeason(saveId!);
+    if (!season) return Response.json({ error: "season not found" }, { status: 404 });
+
+    const current = new Set(season.restDays ?? []);
+    if (body.type === "rest") {
+      current.add(date!);
+    } else {
+      current.delete(date!);
+    }
+    const restDays = Array.from(current).sort();
+    await saveService.writeSeason(saveId!, { ...season, restDays });
+    return Response.json({ restDays });
   },
 };

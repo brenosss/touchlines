@@ -61,16 +61,31 @@ export interface MatchEvent {
 // ── Training event ─────────────────────────────────────────────────────────
 
 export interface TrainingEffect {
-  playerId: string;
-  name:     string;
-  fitnessDelta: number;
-  moraleDelta:  number;
+  playerId:      string;
+  name:          string;
+  fitnessDelta:  number;
+  trainingPoints: number;
 }
 
 export interface TrainingEvent {
   kind:    "training";
   squadId: string;
   effects: TrainingEffect[];
+}
+
+// ── Rest event ─────────────────────────────────────────────────────────────
+
+export interface RestEffect {
+  playerId:     string;
+  name:         string;
+  fitnessDelta: number;
+  pointsDelta:  number;
+}
+
+export interface RestEvent {
+  kind:    "rest";
+  squadId: string;
+  effects: RestEffect[];
 }
 
 // ── Transfer event (resolved / API-facing) ──────────────────────────────────
@@ -96,7 +111,7 @@ export interface TransferRef {
 
 // ── Stored on disk: TransferRef instead of full TransferEvent ───────────────
 
-export type StoredDayEvent = MatchEvent | TrainingEvent | TransferRef;
+export type StoredDayEvent = MatchEvent | TrainingEvent | RestEvent | TransferRef;
 
 export interface StoredDayLog {
   saveId: string;
@@ -106,7 +121,7 @@ export interface StoredDayLog {
 
 // ── API-facing (resolved): full TransferEvent ──────────────────────────────
 
-export type DayEvent = MatchEvent | TrainingEvent | TransferEvent;
+export type DayEvent = MatchEvent | TrainingEvent | RestEvent | TransferEvent;
 
 export interface DayLog {
   saveId: string;

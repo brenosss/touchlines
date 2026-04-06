@@ -1,5 +1,5 @@
-import { Trophy, Dumbbell, X, TrendingUp, TrendingDown } from "lucide-react";
-import type { DayLog, DayEvent, MatchEvent, TrainingEvent, PlayerDevelopmentChange } from "@/types/dayLogTypes";
+import { Trophy, Dumbbell, Moon, X, TrendingUp, TrendingDown } from "lucide-react";
+import type { DayLog, DayEvent, MatchEvent, TrainingEvent, RestEvent, PlayerDevelopmentChange } from "@/types/dayLogTypes";
 import type { LeagueData } from "@/types/playerTypes";
 import { Modal } from "@/GameInterface/Components/Modal";
 import { teamDisplayNameFromLeagues } from "@/GameInterface/teamDisplayName";
@@ -109,7 +109,35 @@ function TrainingCard({ event, leagues }: { event: TrainingEvent; leagues: Leagu
               <span className="text-foreground/80 truncate flex-1">{e.name}</span>
               <div className="flex items-center gap-3 shrink-0">
                 <DeltaBadge label="FIT" value={e.fitnessDelta} />
-                <DeltaBadge label="MOR" value={e.moraleDelta} />
+ ()                <DeltaBadge label="TRN" value={e.trainingPoints} />
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function RestCard({ event, leagues }: { event: RestEvent; leagues: LeagueData[] }) {
+  const teamName = teamDisplayNameFromLeagues(event.squadId, leagues);
+  return (
+    <div className="card-arcade rounded-xl overflow-hidden">
+      <div className="flex items-center gap-2 px-4 py-2 border-b border-border bg-secondary/20">
+        <Moon className="w-3.5 h-3.5 text-indigo-400" />
+        <span className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
+          Rest Day
+        </span>
+        <span className="text-[10px] font-semibold text-foreground ml-auto">{teamName}</span>
+      </div>
+      <div className="px-4 py-3">
+        <div className="space-y-1.5">
+          {event.effects.map((e, i) => (
+            <div key={i} className="flex items-center justify-between text-[11px]">
+              <span className="text-foreground/80 truncate flex-1">{e.name}</span>
+              <div className="flex items-center gap-3 shrink-0">
+                <DeltaBadge label="FIT" value={e.fitnessDelta} />
+                <DeltaBadge label="TRN" value={e.pointsDelta} />
               </div>
             </div>
           ))}
@@ -184,12 +212,10 @@ function DevChangesCard({ changes }: { changes: PlayerDevelopmentChange[] }) {
 
 function EventCard({ event, leagues }: { event: DayEvent; leagues: LeagueData[] }) {
   switch (event.kind) {
-    case "match":
-      return <MatchCard event={event} leagues={leagues} />;
-    case "training":
-      return <TrainingCard event={event} leagues={leagues} />;
-    default:
-      return null;
+    case "match":    return <MatchCard    event={event} leagues={leagues} />;
+    case "training": return <TrainingCard event={event} leagues={leagues} />;
+    case "rest":     return <RestCard     event={event} leagues={leagues} />;
+    default:         return null;
   }
 }
 
@@ -197,6 +223,9 @@ export function DaySummaryModal({ dayLog, onDismiss, mySquadId, leagues }: Props
   const matchEvents = dayLog.events.filter((e): e is MatchEvent => e.kind === "match");
   const trainingEvents = dayLog.events.filter(
     (e): e is TrainingEvent => e.kind === "training" && e.squadId === mySquadId,
+  );
+  const restEvents = dayLog.events.filter(
+    (e): e is RestEvent => e.kind === "rest" && e.squadId === mySquadId,
   );
 
   // Collect development changes for my squad's players only
@@ -262,6 +291,19 @@ export function DaySummaryModal({ dayLog, onDismiss, mySquadId, leagues }: Props
               </h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {trainingEvents.map((e) => (
+                  <EventCard key={e.squadId} event={e} leagues={leagues} />
+                ))}
+              </div>
+            </section>
+          )}
+
+          {restEvents.length > 0 && (
+            <section>
+              <h3 className="text-xs font-black text-indigo-400 uppercase tracking-widest mb-3 font-display">
+                Rest Day
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {restEvents.map((e) => (
                   <EventCard key={e.squadId} event={e} leagues={leagues} />
                 ))}
               </div>

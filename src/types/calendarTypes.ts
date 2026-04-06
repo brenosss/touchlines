@@ -14,4 +14,10 @@ export interface SeasonData {
   start:    string;
   end:      string;
   calendar: Fixture[];
+  /**
+   * ISO dates that are rest days (recovery, no training).
+   * Pre-seeded with the day before and after each match date.
+   * Players can toggle future non-game days between "training" and "rest".
+   */
+  restDays?: string[];
 }

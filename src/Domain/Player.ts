@@ -53,11 +53,12 @@ export class Player {
     return 1;
   }
 
-  static trainingToStatus(sessions: number): StatusLevel {
-    if (sessions >= 20) return 5;
-    if (sessions >= 10) return 4;
-    if (sessions >= 5) return 3;
-    if (sessions >= 1) return 2;
+  /** `points` is the accumulated training score (0–5). Maps directly to intensity bands. */
+  static trainingToStatus(points: number): StatusLevel {
+    if (points > 4) return 5;
+    if (points > 2) return 4;
+    if (points > 1) return 3;
+    if (points > 0) return 2;
     return 1;
   }
 

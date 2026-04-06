@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import {
   Settings,
   LayoutGrid,
@@ -13,6 +14,7 @@ import {
   ChevronRight,
   Swords,
   Dumbbell,
+  Moon,
 } from "lucide-react";
 import type { ComponentType, SVGProps } from "react";
 import { useGameSave } from "@/GameInterface/GameSaveProvider";
@@ -46,9 +48,11 @@ interface Props {
 }
 
 export function TopNavigation({ onAdvanceDay, advancing, leagues = [] }: Props = {}) {
-  const { currentDate, session, squad, fixtures } = useGameSave();
+  const { currentDate, session, squad, fixtures, restDays } = useGameSave();
 
   const mySquadId = squad?.id ?? (session ? `${session.leagueSlug}_${session.clubSlug}` : "");
+
+  const restDaySet = useMemo(() => new Set(restDays), [restDays]);
 
   const todayFixture = currentDate && mySquadId
     ? fixtures.find(
@@ -61,6 +65,7 @@ export function TopNavigation({ onAdvanceDay, advancing, leagues = [] }: Props =
 
   let nextEventLabel = "Training";
   let isMatch = false;
+  let isRest = false;
   if (todayFixture) {
     isMatch = true;
     const opponentId = todayFixture.home === mySquadId ? todayFixture.away : todayFixture.home;
@@ -68,6 +73,9 @@ export function TopNavigation({ onAdvanceDay, advancing, leagues = [] }: Props =
       ? teamDisplayNameFromLeagues(opponentId, leagues)
       : fallbackTeamNameFromSquadId(opponentId);
     nextEventLabel = `vs ${opponentName}`;
+  } else if (currentDate && restDaySet.has(currentDate)) {
+    isRest = true;
+    nextEventLabel = "Rest Day";
   }
 
   return (
@@ -98,15 +106,22 @@ export function TopNavigation({ onAdvanceDay, advancing, leagues = [] }: Props =
 
         <div className="flex items-center gap-3">
           {currentDate && (
-            <div className={`flex items-center gap-2 text-sm font-bold px-4 py-2 rounded-lg border font-display tracking-wider ${
-              isMatch
-                ? "text-destructive bg-destructive/10 border-destructive/20"
-                : "text-primary bg-primary/10 border-primary/20"
-            }`}>
-              {isMatch
-                ? <Swords className="w-4 h-4 shrink-0" />
-                : <Dumbbell className="w-4 h-4 shrink-0" />
-              }
+            <div
+              className={`flex items-center gap-2 text-sm font-bold px-4 py-2 rounded-lg border font-display tracking-wider ${
+                isMatch
+                  ? "text-destructive bg-destructive/10 border-destructive/20"
+                  : isRest
+                    ? "text-indigo-400 bg-indigo-500/15 border-indigo-500/35"
+                    : "text-primary bg-primary/10 border-primary/20"
+              }`}
+            >
+              {isMatch ? (
+                <Swords className="w-4 h-4 shrink-0" />
+              ) : isRest ? (
+                <Moon className="w-4 h-4 shrink-0" />
+              ) : (
+                <Dumbbell className="w-4 h-4 shrink-0" />
+              )}
               {nextEventLabel}
             </div>
           )}

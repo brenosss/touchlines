@@ -23,12 +23,16 @@ export interface GameSaveContextValue {
   loading: boolean;
   /** Calendar from the loaded save (empty if no season). */
   fixtures: Fixture[];
+  /** ISO dates that are rest days (pre-seeded + user toggles). */
+  restDays: string[];
   /** Best-known sim date from save or session. */
   currentDate: string;
   /** Refetch save JSON + club squad; syncs `clubMoney`, tactics fields, and session storage. */
   refresh: () => Promise<void>;
   /** Persist and broadcast session updates (e.g. after tactics APIs that already wrote to disk). */
   mergeSession: (patch: Partial<GameSession>) => void;
+  /** Toggle a future non-game day between "training" and "rest". Optimistically updates local state. */
+  toggleDayType: (date: string, type: "training" | "rest") => Promise<void>;
 }
 
 const GameSaveContext = createContext<GameSaveContextValue | null>(null);
@@ -60,6 +64,7 @@ export function GameSaveProvider({ children }: { children: ReactNode }) {
   const [squad, setSquad] = useState<Squad | null>(null);
   const [save, setSave] = useState<GameSaveApiResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [restDaysOverride, setRestDaysOverride] = useState<string[] | null>(null);
 
   const mergeSession = useCallback((patch: Partial<GameSession>) => {
     setSession((prev) => {
@@ -70,6 +75,31 @@ export function GameSaveProvider({ children }: { children: ReactNode }) {
       return next;
     });
   }, []);
+
+  const toggleDayType = useCallback(async (date: string, type: "training" | "rest") => {
+    const s = loadSession();
+    if (!s) return;
+    // Optimistic update
+    setRestDaysOverride((prev) => {
+      const current = new Set(prev ?? save?.season?.restDays ?? []);
+      if (type === "rest") current.add(date);
+      else current.delete(date);
+      return Array.from(current).sort();
+    });
+    try {
+      const res = await fetch(`/api/saves/${s.saveId}/day-type/${date}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { restDays: string[] };
+        setRestDaysOverride(data.restDays);
+      }
+    } catch {
+      setRestDaysOverride(null);
+    }
+  }, [save?.season?.restDays]);
 
   const refresh = useCallback(async () => {
     const s = loadSession();
@@ -99,6 +129,7 @@ export function GameSaveProvider({ children }: { children: ReactNode }) {
       setSession(nextSession);
       setSave(saveJson);
       setSquad(squadJson);
+      setRestDaysOverride(null);
     } finally {
       setLoading(false);
     }
@@ -109,6 +140,10 @@ export function GameSaveProvider({ children }: { children: ReactNode }) {
   }, [refresh]);
 
   const fixtures = useMemo(() => save?.season?.calendar ?? [], [save]);
+  const restDays = useMemo(
+    () => restDaysOverride ?? save?.season?.restDays ?? [],
+    [restDaysOverride, save?.season?.restDays],
+  );
   const currentDate = useMemo(
     () => save?.currentDate ?? session?.currentDate ?? "",
     [save?.currentDate, session?.currentDate],
@@ -121,11 +156,13 @@ export function GameSaveProvider({ children }: { children: ReactNode }) {
       save,
       loading,
       fixtures,
+      restDays,
       currentDate,
       refresh,
       mergeSession,
+      toggleDayType,
     }),
-    [session, squad, save, loading, fixtures, currentDate, refresh, mergeSession],
+    [session, squad, save, loading, fixtures, restDays, currentDate, refresh, mergeSession, toggleDayType],
   );
 
   return <GameSaveContext.Provider value={value}>{children}</GameSaveContext.Provider>;
