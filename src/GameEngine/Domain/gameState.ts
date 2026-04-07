@@ -7,6 +7,13 @@ import { resolveBasePosition } from '@/GameEngine/FormationSlots';
 import { computeTargetPosition } from '@/GameEngine/Domain/Positioning';
 import { assignMarkTargets } from '@/GameEngine/Domain/DefensivePositioning';
 import { teamLineup } from '@/GameEngine/Domain/TeamLineup';
+import {
+  applyStaminaCost,
+  consumeEnergy,
+  getRuntimeLineup,
+  normalizeGamePlayer,
+  type StaminaAction,
+} from '@/GameEngine/Domain/RuntimeLineup';
 import { evaluatePassLanes } from '@/GameEngine/Domain/PassLanes';
 import { PASS_CONFIG } from '@/GameEngine/Configs/PassConfig';
 import type { RosterPlayer } from '@/types/playerTypes';
@@ -126,6 +133,8 @@ function buildTeam(
       minY: Math.max(0,           slotY - yRange),
       maxY: Math.min(PITCH_WIDTH, slotY + yRange),
     };
+    const baseStats = teamLineup(buffed, slotDef.role);
+    const energy = 100;
     return {
       id:               idOffset + i + 1,
       name:             rp.name,
@@ -134,7 +143,10 @@ function buildTeam(
       attackDir,
       x:                startPos.x,
       y:                startPos.y,
-      stats:            teamLineup(buffed, slotDef.role),
+      baseStats,
+      runtimeStats:     getRuntimeLineup(baseStats, { energy }),
+      energy,
+      stamina:          buffed.stamina,
       ballSupportScale: roleEng.ballSupportScale,
       slotIndex:        i,
       basePosition:     startPos,
@@ -214,6 +226,28 @@ function teamHasBall(state: GameState, teamId: GamePlayer['team']): boolean {
     return receiver?.team === teamId;
   }
   return holder.team === teamId;
+}
+
+function shouldDrainStamina(state: GameState): boolean {
+  if (state.matchPhase !== 'firstHalf' && state.matchPhase !== 'secondHalf') return false;
+  if (state.kickoffCountdown > 0) return false;
+  return true;
+}
+
+function resolveStaminaAction(
+  p: GamePlayer,
+  ballHolderId: number,
+  holderTeam: TeamId,
+  dec: PlayerDecision | undefined,
+): StaminaAction {
+  if (p.id === ballHolderId) {
+    if (dec?.type === 'carry' || dec?.type === 'dribble') return 'carry';
+    if (dec?.type === 'pass') return 'pass';
+    if (dec?.type === 'shoot') return 'shot';
+    return 'move';
+  }
+  if (p.team !== holderTeam && dec?.type === 'press') return 'press';
+  return 'move';
 }
 
 function getTeammates(state: GameState, playerId: number): GamePlayer[] {
@@ -520,6 +554,20 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
 
   s = { ...s, decisions: newDecisions, players: playersWithMemory };
 
+  if (shouldDrainStamina(s)) {
+    s = {
+      ...s,
+      players: s.players.map(p => {
+        const pl = normalizeGamePlayer(p);
+        if (pl.baseStats == null) return p;
+        const dec = newDecisions[pl.id];
+        const action = resolveStaminaAction(pl, s.ballHolderId, holder.team, dec);
+        const energy = consumeEnergy(pl.energy, pl.stamina, action);
+        return { ...pl, energy, runtimeStats: getRuntimeLineup(pl.baseStats, { energy }) };
+      }),
+    };
+  }
+
   // ── 1. Formation movement — runs every tick, including during passes/shots ──
   {
     const markAssignments = assignMarkTargets(s.players, defendingTeam);
@@ -537,7 +585,7 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
           const dist = Math.sqrt(dx * dx + dy * dy);
           if (dist < 0.01) return { ...player, targetPosition: gkTarget };
           const recoveryMult = player.recoveryTime > 0 ? DUEL_RECOVERY_SPEED_FACTOR : 1;
-          const step = Math.min(player.stats.withoutBall.pressSpeed * recoveryMult * dt, dist);
+          const step = Math.min(player.runtimeStats.withoutBall.pressSpeed * recoveryMult * dt, dist);
           return {
             ...player,
             x: player.x + (dx / dist) * step,
@@ -559,7 +607,7 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
       if (isPressing) {
         target = { x: holder.x, y: holder.y };
       } else if (isOffBallRun && (decision?.type === 'support_run' || decision?.type === 'create_space')) {
-        const visionNorm = Math.min(1, player.stats.withBall.carryVision / 18);
+        const visionNorm = Math.min(1, player.runtimeStats.withBall.carryVision / 18);
         const roleBias   = getOffBallBias(player.role);
         const baseLookahead = OFF_BALL_CONFIG.BASE_LOOKAHEAD
           + (OFF_BALL_CONFIG.MAX_LOOKAHEAD - OFF_BALL_CONFIG.BASE_LOOKAHEAD) * visionNorm;
@@ -597,9 +645,9 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
       const dist = Math.sqrt(dx * dx + dy * dy);
       if (dist < 0.01) return { ...player, targetPosition: target };
 
-      const baseSpeed    = player.stats.withoutBall.pressSpeed;
+      const baseSpeed    = player.runtimeStats.withoutBall.pressSpeed;
       const accelBurst   = isPressing
-        ? player.stats.withoutBall.acceleration * getDefenseConfig(player.team).PRESS_ACCEL_SPEED_BOOST
+        ? player.runtimeStats.withoutBall.acceleration * getDefenseConfig(player.team).PRESS_ACCEL_SPEED_BOOST
         : 0;
       const recoveryMult = player.recoveryTime > 0 ? DUEL_RECOVERY_SPEED_FACTOR : 1;
       const step = Math.min((baseSpeed + accelBurst) * recoveryMult * dt, dist);
@@ -647,6 +695,9 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
         const gkFormation = gkOwner.team === 'A' ? s.formationA : s.formationB;
         const goalKickLayout = getFormationSetPieces(gkFormation.id)?.goalKick;
         let gkPlayers = s.players;
+        if (defendingGK && inPosts && !isGoal) {
+          gkPlayers = applyStaminaCost(gkPlayers, defendingGK.id, 'gkSave');
+        }
         if (goalKickLayout && defendingGK) gkPlayers = applySetPieceToTeam(gkPlayers, defendingGK.team, goalKickLayout);
         const newHolder = defendingGK ?? shooter;
         return {
@@ -687,8 +738,13 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
       }
 
       if (tackler !== null) {
-        s = { ...s, tackleCooldown: TACKLE_COOLDOWN };
-        const { success, chance } = resolveTackle(tackler, updatedHolder);
+        s = {
+          ...s,
+          tackleCooldown: TACKLE_COOLDOWN,
+          players: applyStaminaCost(s.players, tackler.id, 'tackle'),
+        };
+        const tacklerNow = s.players.find(p => p.id === tackler!.id)!;
+        const { success, chance } = resolveTackle(tacklerNow, updatedHolder);
         gameBus.emit('tackle', { player: tackler.id, targetId: updatedHolder.id, success, chance });
         if (success) {
           s = {
@@ -725,7 +781,7 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
 
     if (holderDecision?.type === 'carry') {
       const carrier = s.players.find(p => p.id === s.ballHolderId)!;
-      const wb      = carrier.stats.withBall;
+      const wb      = carrier.runtimeStats.withBall;
 
       const isUnderPressure = s.players.some(p =>
         p.team !== carrier.team &&
@@ -757,7 +813,7 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
         if (dist > DRIBBLE_RESOLUTION_RANGE) {
           // Approach phase: drive toward the defender with ball at feet
           const recoveryMult = attacker.recoveryTime > 0 ? DUEL_RECOVERY_SPEED_FACTOR : 1;
-          const step = Math.min(attacker.stats.withBall.carrySpeed * recoveryMult * dt, dist);
+          const step = Math.min(attacker.runtimeStats.withBall.carrySpeed * recoveryMult * dt, dist);
           const newX = Math.max(0, Math.min(PITCH_LENGTH, attacker.x + (ddx / dist) * step));
           const newY = Math.max(0, Math.min(PITCH_WIDTH,  attacker.y + (ddy / dist) * step));
           const updatedAttacker = { ...attacker, x: newX, y: newY, targetPosition: { x: defender.x, y: defender.y } };
@@ -821,8 +877,13 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
       const perpDist = getInterceptionPerpDist(player, ballPos, passReceiver, corridor);
       if (perpDist === null) continue; // outside this player's corridor or not on the pass line
 
-      s = { ...s, tackleCooldown: TACKLE_COOLDOWN };
-      const { success, chance } = resolveInterception(player, perpDist, corridor);
+      s = {
+        ...s,
+        tackleCooldown: TACKLE_COOLDOWN,
+        players: applyStaminaCost(s.players, player.id, 'interception'),
+      };
+      const interceptorNow = s.players.find(p => p.id === player.id)!;
+      const { success, chance } = resolveInterception(interceptorNow, perpDist, corridor);
       gameBus.emit('interception', { player: player.id, success, chance });
       if (success) {
         gameBus.emit('passFailed', { player: activePass.fromId, toId: activePass.toId });

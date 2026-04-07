@@ -10,6 +10,7 @@
 
 import type { GameState, GamePlayer, Formation, TeamId, PlayerRole } from '@/GameEngine/types';
 import { teamLineup } from '@/GameEngine/Domain/TeamLineup';
+import { getRuntimeLineup } from '@/GameEngine/Domain/RuntimeLineup';
 import { PITCH_LENGTH } from '@/GameEngine/Domain/pitch';
 import { EMPTY_DECISION_MEMORY } from '@/GameEngine/Domain/DecisionTree';
 import rolesJson from '@/Data/roles.json';
@@ -72,11 +73,16 @@ function makePlayer(
   const bounds  = team === 'A'
     ? { minX: roleEng.bounds.minX, maxX: roleEng.bounds.maxX, minY: 0, maxY: 74 }
     : { minX: PITCH_LENGTH - roleEng.bounds.maxX, maxX: PITCH_LENGTH - roleEng.bounds.minX, minY: 0, maxY: 74 };
+  const baseStats = teamLineup(attrs, role);
+  const energy = 100;
   return {
     id, name, team, role,
     attackDir:        (team === 'A' ? 1 : -1) as 1 | -1,
     x, y,
-    stats:            teamLineup(attrs, role),
+    baseStats,
+    runtimeStats:     getRuntimeLineup(baseStats, { energy }),
+    energy,
+    stamina:          attrs.stamina,
     ballSupportScale: roleEng.ballSupportScale,
     slotIndex:        0,
     basePosition:     { x, y },

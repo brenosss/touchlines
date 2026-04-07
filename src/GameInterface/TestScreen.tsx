@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { PixiPitch, DEFAULT_DEBUG_OVERLAYS } from "@/GraficsEngine/PixiPitch";
 import type { DebugOverlays } from "@/GraficsEngine/PixiPitch";
 import { DebugPanel } from "@/GameInterface/DebugPanel";
@@ -15,6 +15,7 @@ import { TEST_SCENARIOS } from "@/GameEngine/Suport/TestCases";
 import type { TestScenario } from "@/GameEngine/Suport/TestCases";
 import { createMatchState } from "@/GameEngine/Domain/gameState";
 import { teamLineup } from "@/GameEngine/Domain/TeamLineup";
+import { getRuntimeLineup, normalizeGameState } from "@/GameEngine/Domain/RuntimeLineup";
 import { gameBus } from "@/GameEngine/Infrastructure/EventBus";
 import { applyTeamTacticsConfig, presetToTactics } from "@/GameEngine/Configs/DefenseConfig";
 import { applyTeamAttackConfig } from "@/GameEngine/Configs/AttackConfig";
@@ -86,7 +87,15 @@ function applyAttrOverride(players: GamePlayer[], a: number, b: number): GamePla
       pressing: v, tackling: v, speed: v, acceleration: v,
       stamina: v, heading: v, strength: v, reflex: v, jump: v,
     };
-    return { ...p, stats: teamLineup(raw, p.role) };
+    const baseStats = teamLineup(raw, p.role);
+    const energy = 100;
+    return {
+      ...p,
+      baseStats,
+      stamina: raw.stamina,
+      energy,
+      runtimeStats: getRuntimeLineup(baseStats, { energy }),
+    };
   });
 }
 
@@ -116,6 +125,9 @@ function PlayerRow({
     >
       <div className={`w-1.5 h-1.5 rounded-full shrink-0 ${dot}`} />
       <span className="w-7 text-[9px] font-bold text-muted-foreground uppercase shrink-0">{player.role}</span>
+      <span className="w-7 text-[9px] font-mono tabular-nums text-amber-400/90 shrink-0" title="Energy">
+        {typeof player.energy === "number" ? Math.round(player.energy) : "—"}
+      </span>
       <span className="flex-1 text-xs font-medium text-foreground truncate">{player.name}</span>
       {badge && (
         <span className={`px-1 py-0.5 rounded text-[8px] font-bold uppercase border ${badge.cls}`}>
@@ -139,7 +151,7 @@ function TeamList({
   const label     = team === 'A' ? 'Team A' : 'Team B';
   const labelCls  = team === 'A' ? 'text-blue-400' : 'text-red-400';
   return (
-    <div className="w-44 shrink-0 card-arcade rounded-xl overflow-hidden flex flex-col self-stretch">
+    <div className="w-[13.5rem] shrink-0 card-arcade rounded-xl overflow-hidden flex flex-col self-stretch">
       <div className={`px-3 py-2 border-b border-border text-[10px] font-bold uppercase tracking-widest ${labelCls}`}>
         {label}
       </div>
@@ -364,8 +376,8 @@ export function TestScreen() {
         defensiveScores: lastDefensiveScoresRef.current[p.id] ?? null,
         offBallScores:   lastOffBallScoresRef.current[p.id]   ?? null,
         stats: {
-          withBall:    p.stats.withBall,
-          withoutBall: p.stats.withoutBall,
+          withBall:    p.runtimeStats.withBall,
+          withoutBall: p.runtimeStats.withoutBall,
         },
         bounds: p.bounds,
       })),
@@ -389,7 +401,7 @@ export function TestScreen() {
     try {
       const raw = localStorage.getItem('futsim-test-state');
       if (!raw) return;
-      const state = JSON.parse(raw) as GameState;
+      const state = normalizeGameState(JSON.parse(raw) as GameState);
       setLoadedState(state);
       setPlayerList(state.players);
       setLoadKey(k => k + 1);
@@ -466,7 +478,10 @@ export function TestScreen() {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Derived ───────────────────────────────────────────────────────────────
-  const activeState = loadedState ?? (mode === '11v11' ? matchState : scenarioState);
+  const activeState = useMemo(() => {
+    const raw = loadedState ?? (mode === '11v11' ? matchState : scenarioState);
+    return raw ? normalizeGameState(raw) : null;
+  }, [loadedState, mode, matchState, scenarioState]);
   const pitchKey    = loadedState
     ? `loaded-${loadKey}`
     : mode === '11v11'
@@ -475,8 +490,9 @@ export function TestScreen() {
 
   const hasSave = !!localStorage.getItem('futsim-test-state');
 
-  const teamA = playerList.filter(p => p.team === 'A');
-  const teamB = playerList.filter(p => p.team === 'B');
+  const rosterForSidebar = liveGameState?.players ?? playerList;
+  const teamA = rosterForSidebar.filter(p => p.team === 'A');
+  const teamB = rosterForSidebar.filter(p => p.team === 'B');
 
   const currentFormation = livePlayer
     ? (livePlayer.team === 'A' ? liveStateRef.current?.formationA : liveStateRef.current?.formationB)
@@ -820,7 +836,7 @@ export function TestScreen() {
             {/* With ball */}
             <div className="p-3 space-y-1">
               <div className="text-[10px] text-muted-foreground uppercase tracking-widest mb-1">With Ball</div>
-              {Object.entries(livePlayer.stats.withBall).map(([k, v]) => (
+              {Object.entries(livePlayer.runtimeStats.withBall).map(([k, v]) => (
                 <StatRow key={k} label={k} value={typeof v === 'number' ? v : String(v)} />
               ))}
             </div>
@@ -828,7 +844,7 @@ export function TestScreen() {
             {/* Without ball */}
             <div className="p-3 space-y-1">
               <div className="text-[10px] text-muted-foreground uppercase tracking-widest mb-1">Without Ball</div>
-              {Object.entries(livePlayer.stats.withoutBall).map(([k, v]) => (
+              {Object.entries(livePlayer.runtimeStats.withoutBall).map(([k, v]) => (
                 <StatRow key={k} label={k} value={typeof v === 'number' ? v : String(v)} />
               ))}
             </div>

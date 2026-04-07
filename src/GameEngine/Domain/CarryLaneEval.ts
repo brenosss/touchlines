@@ -20,7 +20,7 @@ function getClearanceScore(
   dirX: number, dirY: number,
   opponents: GamePlayer[],
 ): number {
-  const vision = player.stats.withBall.carryVision;
+  const vision = player.runtimeStats.withBall.carryVision;
   if (vision <= 0) return 0;
 
   let minDist = vision;
@@ -70,7 +70,7 @@ function getCrowdPenalty(
 }
 
 function getVisionBonus(player: GamePlayer, progressScore: number, angleScore: number): number {
-  const visionNorm = Math.min(1, player.stats.withBall.carryVision / 18);
+  const visionNorm = Math.min(1, player.runtimeStats.withBall.carryVision / 18);
   return visionNorm * ((progressScore + angleScore) / 2) * CARRY_CONFIG.VISION_WEIGHT;
 }
 
@@ -112,7 +112,7 @@ export function evaluateCarryLane(
 ): number {
   const targetX    = player.x + dirX * cfg.LOOKAHEAD_DISTANCE;
   const targetY    = player.y + dirY * cfg.LOOKAHEAD_DISTANCE;
-  const visionNorm = Math.min(1, player.stats.withBall.carryVision / 18);
+  const visionNorm = Math.min(1, player.runtimeStats.withBall.carryVision / 18);
 
   const clearanceScore = getClearanceScore(player, dirX, dirY, opponents);
   const progressScore  = getProgressScore(player, dirX);

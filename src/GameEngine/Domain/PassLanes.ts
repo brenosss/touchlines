@@ -14,6 +14,7 @@
  */
 
 import type { GamePlayer, GameState } from '@/GameEngine/types';
+import { normalizeGamePlayers } from '@/GameEngine/Domain/RuntimeLineup';
 import { PASS_CONFIG } from '@/GameEngine/Configs/PassConfig';
 import { getTeamPassConfig } from '@/GameEngine/Configs/AttackConfig';
 import { computeOpenAngle, MAX_OPEN_ANGLE } from '@/GameEngine/Infrastructure/ActionOutcomes';
@@ -115,7 +116,7 @@ function getDistancePenalty(holder: GamePlayer, receiver: GamePlayer): number {
 const VISION_RANGE_MIN_HORIZON = 25; // yards — low-vision players see this far clearly
 
 function getVisionRangePenalty(holder: GamePlayer, receiver: GamePlayer): number {
-  const vision   = holder.stats.withBall.vision; // 0..1
+  const vision   = holder.runtimeStats.withBall.vision; // 0..1
   const horizon  = VISION_RANGE_MIN_HORIZON + vision * (PASS_CONFIG.MAX_PASS_DISTANCE - VISION_RANGE_MIN_HORIZON);
   const dist     = Math.sqrt((receiver.x - holder.x) ** 2 + (receiver.y - holder.y) ** 2);
   const overrun  = dist - horizon;
@@ -202,9 +203,9 @@ export function scorePassToReceiver(
   // gets the full bonus. Without gating, the unconditional +0.40 inflates every pass
   // score and pass wins regardless of carry quality.
   const rawModifier =
-    holder.stats.withBall.passingSkill  * PASS_CONFIG.PASSING_SKILL_WEIGHT    +
-    holder.stats.withBall.vision        * PASS_CONFIG.VISION_WEIGHT           +
-    receiver.stats.withBall.firstTouch  * PASS_CONFIG.RECEIVER_CONTROL_WEIGHT;
+    holder.runtimeStats.withBall.passingSkill  * PASS_CONFIG.PASSING_SKILL_WEIGHT    +
+    holder.runtimeStats.withBall.vision        * PASS_CONFIG.VISION_WEIGHT           +
+    receiver.runtimeStats.withBall.firstTouch  * PASS_CONFIG.RECEIVER_CONTROL_WEIGHT;
   const playerModifier = rawModifier * laneScore;
 
   const tacticalModifier =
@@ -238,10 +239,11 @@ export function evaluatePassLanes(
 
 /** Convenience: derive pass lanes directly from a GameState. */
 export function getPassLanes(state: GameState): PassLaneInfo[] {
-  const holder = state.players.find(p => p.id === state.ballHolderId);
+  const players = normalizeGamePlayers(state.players);
+  const holder = players.find(p => p.id === state.ballHolderId);
   if (!holder) return [];
-  const teammates = state.players.filter(p => p.team === holder.team && p.id !== holder.id);
-  const opponents = state.players.filter(p => p.team !== holder.team);
+  const teammates = players.filter(p => p.team === holder.team && p.id !== holder.id);
+  const opponents = players.filter(p => p.team !== holder.team);
   return evaluatePassLanes(holder, teammates, opponents);
 }
 

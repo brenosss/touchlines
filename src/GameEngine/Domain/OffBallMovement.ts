@@ -142,7 +142,7 @@ function buildContext(
   opponents:   GamePlayer[],
   offsideLine: number | null,
 ): OffBallContext {
-  const visionNorm      = Math.min(1, player.stats.withBall.carryVision / 18);
+  const visionNorm      = Math.min(1, player.runtimeStats.withBall.carryVision / 18);
   const relativeAdvance = (player.x - ballHolder.x) * player.attackDir;
   const isAheadOfBall   = relativeAdvance > 0;
 

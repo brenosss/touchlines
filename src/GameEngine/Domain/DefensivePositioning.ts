@@ -36,7 +36,7 @@ import type { PressingStyle } from '@/types/tacticsTypes';
 
 const PITCH_CENTER_Y = 37;
 
-/** Added to `player.stats.withoutBall.pressRange` from team `pressing_style`. */
+/** Added to `player.runtimeStats.withoutBall.pressRange` from team `pressing_style`. */
 const PRESS_RANGE_TACTIC_DELTA_YARDS: Record<PressingStyle, number> = {
   low_block:  -4,
   mid_block:  0,
@@ -45,7 +45,7 @@ const PRESS_RANGE_TACTIC_DELTA_YARDS: Record<PressingStyle, number> = {
 
 /** Base roster `pressRange` plus team pressing instruction (see DefenseConfig tactic keys). */
 export function effectivePressRange(player: GamePlayer): number {
-  const base = player.stats.withoutBall.pressRange;
+  const base = player.runtimeStats.withoutBall.pressRange;
   const { pressingStyle } = getDefenseTacticKeys(player.team);
   return base + PRESS_RANGE_TACTIC_DELTA_YARDS[pressingStyle];
 }

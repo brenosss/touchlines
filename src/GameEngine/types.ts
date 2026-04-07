@@ -123,7 +123,14 @@ export interface GamePlayer {
   x: number;
   /** Yards from the top touchline (0 = top, 74 = bottom) */
   y: number;
-  stats: PlayerStats;
+  /** Static output of `teamLineup()` — recomputed only when the lineup is built, not each tick. */
+  baseStats: PlayerStats;
+  /** Effective stats after fatigue; the engine must use this for all in-match behaviour. */
+  runtimeStats: PlayerStats;
+  /** Current stamina reserve 0–100; drained by actions each tick. */
+  energy: number;
+  /** Roster stamina attribute (0–10 scale) — reduces energy cost in `consumeEnergy`. */
+  stamina: number;
   /** 0..1 — how much this role tracks the ball's Y position (from roles.json engine block). */
   ballSupportScale: number;
   /** Index into the formation's slot arrays — stable for the entire match. */

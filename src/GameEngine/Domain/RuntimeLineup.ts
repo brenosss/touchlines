@@ -1,0 +1,126 @@
+/**
+ * Runtime lineup — applies deterministic fatigue multipliers to `baseStats` from `teamLineup()`.
+ * Does not call `teamLineup`; base stats are computed once per match / lineup change.
+ */
+
+import type { GamePlayer, GameState, PlayerStats } from '@/GameEngine/types';
+
+/** Per-tick energy drain (0–100 scale). Tuned low so a full match does not empty the bar instantly. */
+export const STAMINA_COST = {
+  move: 0.005,
+  pass: 0.01,
+  shot: 0.05,
+  tackle: 0.05,
+  interception: 0.05,
+  gkSave: 0.1,
+  carry: 0.05,
+  press: 0.06,
+} as const;
+
+export type StaminaAction = keyof typeof STAMINA_COST;
+
+function clampEnergy(n: number): number {
+  return Math.max(0, Math.min(100, n));
+}
+
+export function getReductionFactor(energyLost: number, step: number): number {
+  const reduction = Math.floor(energyLost / step);
+  return Math.max(0.1, 1 - reduction * 0.1);
+}
+
+export function consumeEnergy(
+  energy: number,
+  stamina: number,
+  action: StaminaAction,
+): number {
+  const base = STAMINA_COST[action];
+  const reduction = stamina * 0.05; // 0–50%
+  const cost = base * (1 - reduction);
+  return clampEnergy(energy - cost);
+}
+
+export function getRuntimeLineup(base: PlayerStats, player: Pick<GamePlayer, 'energy'>): PlayerStats {
+  const energyLost = 100 - player.energy;
+
+  const physicalRed = getReductionFactor(energyLost, 10);
+  const semiRed = getReductionFactor(energyLost, 20);
+  const techRed = getReductionFactor(energyLost, 40);
+
+  return {
+    withBall: {
+      ...base.withBall,
+
+      carrySpeed: base.withBall.carrySpeed * physicalRed,
+      speed: base.withBall.speed * physicalRed,
+      acceleration: base.withBall.acceleration * physicalRed,
+
+      passingSkill: base.withBall.passingSkill * techRed,
+      vision: base.withBall.vision * techRed,
+      firstTouch: base.withBall.firstTouch * techRed,
+      dribbling: base.withBall.dribbling * techRed,
+    },
+
+    withoutBall: {
+      ...base.withoutBall,
+
+      pressSpeed: base.withoutBall.pressSpeed * physicalRed,
+      speed: base.withoutBall.speed * physicalRed,
+      acceleration: base.withoutBall.acceleration * physicalRed,
+
+      tackleChance: base.withoutBall.tackleChance * semiRed,
+      interceptionChance: base.withoutBall.interceptionChance * semiRed,
+    },
+  };
+}
+
+/** Old saves / snapshots used `stats` instead of `baseStats` + `runtimeStats`. */
+type LegacyGamePlayer = GamePlayer & { stats?: PlayerStats };
+
+/**
+ * Ensure lineup + stamina fields exist (e.g. after loading legacy JSON from localStorage).
+ */
+export function normalizeGamePlayer(p: GamePlayer): GamePlayer {
+  if (
+    p.runtimeStats != null &&
+    p.baseStats != null &&
+    typeof p.energy === 'number' &&
+    typeof p.stamina === 'number'
+  ) {
+    return p;
+  }
+  const legacy = p as LegacyGamePlayer;
+  const baseStats = legacy.baseStats ?? legacy.stats;
+  if (!baseStats) return p;
+  const energy = typeof legacy.energy === 'number' ? legacy.energy : 100;
+  const stamina = typeof legacy.stamina === 'number' ? legacy.stamina : 7;
+  return {
+    ...legacy,
+    baseStats,
+    runtimeStats: getRuntimeLineup(baseStats, { energy }),
+    energy,
+    stamina,
+  };
+}
+
+export function normalizeGamePlayers(players: GamePlayer[]): GamePlayer[] {
+  return players.map(normalizeGamePlayer);
+}
+
+export function normalizeGameState(state: GameState): GameState {
+  return { ...state, players: normalizeGamePlayers(state.players) };
+}
+
+/** Apply one extra stamina hit (e.g. tackle burst) after the per-tick locomotion drain. */
+export function applyStaminaCost(
+  players: GamePlayer[],
+  playerId: number,
+  action: StaminaAction,
+): GamePlayer[] {
+  return players.map(p => {
+    if (p.id !== playerId) return p;
+    const pl = normalizeGamePlayer(p);
+    if (pl.baseStats == null) return p;
+    const energy = consumeEnergy(pl.energy, pl.stamina, action);
+    return { ...pl, energy, runtimeStats: getRuntimeLineup(pl.baseStats, { energy }) };
+  });
+}

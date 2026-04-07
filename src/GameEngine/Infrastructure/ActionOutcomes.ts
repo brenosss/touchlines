@@ -45,7 +45,7 @@ export const MAX_INTERCEPTION_CORRIDOR   = BASE_INTERCEPTION_CORRIDOR + SPEED_CO
  * Faster and more explosive players can cover more ground to reach a passing lane.
  */
 export function playerInterceptionCorridor(player: GamePlayer): number {
-  const { speed, acceleration } = player.stats.withoutBall;
+  const { speed, acceleration } = player.runtimeStats.withoutBall;
   return BASE_INTERCEPTION_CORRIDOR + speed * SPEED_CORRIDOR_FACTOR + acceleration * ACCEL_CORRIDOR_FACTOR;
 }
 
@@ -83,7 +83,7 @@ export interface ShotAim {
  * Higher accuracy → tighter spread toward the centre of the goal.
  */
 export function computeShotAim(shooter: GamePlayer): ShotAim {
-  const { shootAccuracy } = shooter.stats.withBall;
+  const { shootAccuracy } = shooter.runtimeStats.withBall;
   const toX = shooter.attackDir === 1 ? PITCH_LENGTH : 0;
 
   const spread    = (GOAL_Y_MAX - GOAL_Y_MIN) * (1 - shootAccuracy);
@@ -155,7 +155,7 @@ export function computeXG(dist: number, openAngle: number, pressure: number): nu
  */
 export function computeShooterEffect(shooter: GamePlayer): number {
   const val = SHOOTER_EFFECT_MIN
-    + shooter.stats.withBall.shootAccuracy * (SHOOTER_EFFECT_MAX - SHOOTER_EFFECT_MIN) / 0.95;
+    + shooter.runtimeStats.withBall.shootAccuracy * (SHOOTER_EFFECT_MAX - SHOOTER_EFFECT_MIN) / 0.95;
   return clamp(val, SHOOTER_EFFECT_MIN, SHOOTER_EFFECT_MAX);
 }
 
@@ -204,7 +204,7 @@ export function computeGKEffect(
 ): number {
   const closeWeight = clamp(1 - distToGoal / GK_DISTANCE_SCALE, 0, 1);
   const farWeight   = 1 - closeWeight;
-  const { gkPositioning, gkReflex, gkDiving } = gk.stats.withoutBall;
+  const { gkPositioning, gkReflex, gkDiving } = gk.runtimeStats.withoutBall;
 
   const posQuality = computeGKPositionQuality(gk, ballPos);
 
@@ -268,8 +268,8 @@ export interface DribbleResult {
  * Dribbling stat affects resolution, NOT the decision to attempt.
  */
 export function resolveDribble(attacker: GamePlayer, defender: GamePlayer): DribbleResult {
-  const attackerScore = attacker.stats.withBall.dribbling;
-  const defenderScore = defender.stats.withoutBall.tackleChance * 0.85;
+  const attackerScore = attacker.runtimeStats.withBall.dribbling;
+  const defenderScore = defender.runtimeStats.withoutBall.tackleChance * 0.85;
   const winProb = attackerScore / (attackerScore + defenderScore + 0.001); // guard div/0
   return { attackerWins: Math.random() < winProb, winProb };
 }
@@ -289,10 +289,10 @@ export function resolveDribble(attacker: GamePlayer, defender: GamePlayer): Drib
  *   behind → −0.30   (desperate lunge from behind)
  */
 export function resolveTackle(tackler: GamePlayer, holder: GamePlayer): TackleResult {
-  const base    = tackler.stats.withoutBall.tackleChance;
+  const base    = tackler.runtimeStats.withoutBall.tackleChance;
   const angleMod = tackleAngleModifier(tackler, holder);
   // Good dribblers are harder to tackle: dribbling 1.0 reduces tackle chance by 40%
-  const dribbleReduction = 1 - holder.stats.withBall.dribbling * 0.4;
+  const dribbleReduction = 1 - holder.runtimeStats.withBall.dribbling * 0.4;
   const chance  = Math.max(0, Math.min(1, (base + angleMod) * dribbleReduction));
   const success = Math.random() < chance;
   return { success, chance };
@@ -319,7 +319,7 @@ export function resolveInterception(
   perpDist: number,
   corridor: number,
 ): InterceptionResult {
-  const baseChance = interceptor.stats.withoutBall.interceptionChance;
+  const baseChance = interceptor.runtimeStats.withoutBall.interceptionChance;
   const distFactor = Math.sqrt(Math.max(0, 1 - perpDist / corridor));
   const chance     = baseChance * distFactor;
   const success    = Math.random() < chance;

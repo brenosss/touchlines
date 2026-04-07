@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { Application, Container, Graphics, Text, TextStyle } from "pixi.js";
 import { tickState, getBallPos } from "@/GameEngine/Domain/gameState";
+import { normalizeGameState } from "@/GameEngine/Domain/RuntimeLineup";
 import { getPassLanes } from "@/GameEngine/Domain/PassLanes";
 import { playerInterceptionCorridor, computeXG, computeOpenAngle } from "@/GameEngine/Infrastructure/ActionOutcomes";
 import { gameBus } from "@/GameEngine/Infrastructure/EventBus";
@@ -348,7 +349,7 @@ export function PixiPitch({
       app.stage.addChild(world);
 
       // ── Game state ──
-      const stateRef = { current: initialState! };
+      const stateRef = { current: normalizeGameState(initialState!) };
 
       // ── Player graphics ──
       const playerGraphics = new Map<number, Graphics>();
