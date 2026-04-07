@@ -14,6 +14,8 @@ export interface ScoutFilterState {
   nationality: string;
   /** Per-stat min/max (0–10). Full span 0–10 means no extra constraint for that stat. */
   attributeRanges: Record<AttributeId, { min: number; max: number }>;
+  /** When true, only show players who appear on any team's sell list. */
+  onlyForSale: boolean;
 }
 
 export function defaultAttributeRanges(): Record<AttributeId, { min: number; max: number }> {
@@ -37,5 +39,6 @@ export function createDefaultScoutFilters(): ScoutFilterState {
     league: "all",
     nationality: "all",
     attributeRanges: defaultAttributeRanges(),
+    onlyForSale: false,
   };
 }

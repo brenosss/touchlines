@@ -2,7 +2,7 @@ import { Player } from "@/Domain/Player";
 import type { MainRole } from "@/GameInterface/positionHelpers";
 import { getMainRole } from "@/GameInterface/positionHelpers";
 import type { Squad, RosterPlayer } from "@/types/playerTypes";
-import type { SquadMarketProfile, TransferNeed, TransferBudgetTier } from "@/types/transferMarketTypes";
+import type { SquadMarketProfile, TransferNeed, TransferBudgetTier, SellCandidate } from "@/types/transferMarketTypes";
 
 const MAIN_BANDS: MainRole[] = ["GK", "Defender", "Midfielder", "Forward"];
 
@@ -93,6 +93,7 @@ export function generateTransferNeeds(
   return {
     squadId: squad.id,
     needs,
+    sellList: [],
     lastUpdateDay: currentDate,
   };
 }
@@ -103,7 +104,7 @@ function priceCapForTier(tier: TransferBudgetTier): number | null {
   return PRICE_CAP_LOW;
 }
 
-function playerMatchesBand(player: RosterPlayer, band: MainRole): boolean {
+export function playerMatchesBand(player: RosterPlayer, band: MainRole): boolean {
   return getMainRole(player.positions[0] ?? "CM") === band;
 }
 
@@ -135,12 +136,17 @@ export function findCandidates(
   return out;
 }
 
+/**
+ * Score a transfer candidate for a buyer's need.
+ * `sellerSellList` is the seller's current sell list — listed players get a scoring boost.
+ */
 export function scoreCandidate(
   player: RosterPlayer,
   need: TransferNeed,
   fee: number,
   buyerTransferBudget: number,
   rng: () => number = defaultRng,
+  sellerSellList: SellCandidate[] = [],
 ): number {
   const rating = playerOverallRating(player);
   const targetMid = (need.targetMin + need.targetMax) / 2;
@@ -155,8 +161,11 @@ export function scoreCandidate(
   else if (player.age < 28) ageScore = 0.85;
   else if (player.age < 32) ageScore = 0.65;
 
+  const sellEntry = sellerSellList.find((c) => c.playerId === player.id);
+  const sellScore = sellEntry ? sellEntry.priority : 0;
+
   const noise = (rng() - 0.5) * 0.05;
-  return fit * 0.45 + priceScore * 0.3 + ageScore * 0.2 + noise;
+  return fit * 0.35 + priceScore * 0.2 + ageScore * 0.15 + sellScore * 0.25 + noise;
 }
 
 export function findSquadContainingPlayer(
@@ -180,6 +189,7 @@ export interface TransferAttemptResult {
 
 /**
  * Picks highest-urgency need, scores candidates, returns best bid if buyer can afford fee.
+ * `sellerSellLists` maps squad id → sell list for sell-score boosting during scoring.
  */
 export function processTeamTransferAttempt(
   buyerSquad: Squad,
@@ -187,6 +197,7 @@ export function processTeamTransferAttempt(
   allSquads: Squad[],
   rng: () => number = defaultRng,
   excludePlayerClubSquadId?: string | null,
+  sellerSellLists: Record<string, SellCandidate[]> = {},
 ): TransferAttemptResult | null {
   if (!profile?.needs.length) return null;
 
@@ -195,13 +206,20 @@ export function processTeamTransferAttempt(
   const candidates = findCandidates(need, allSquads, buyerSquad.id, excludePlayerClubSquadId);
   if (candidates.length === 0) return null;
 
+  const squadByPlayerId = new Map<string, string>();
+  for (const s of allSquads) {
+    for (const p of s.players) squadByPlayerId.set(p.id, s.id);
+  }
+
   let best: { player: RosterPlayer; score: number; fee: number } | null = null;
   for (const player of candidates) {
     const rating = playerOverallRating(player);
     const fairPrice = new Player(rating, player.age).price;
     const fee = Math.round(fairPrice * (0.9 + rng() * 0.25));
     if (fee > buyerBudget) continue;
-    const score = scoreCandidate(player, need, fee, buyerBudget, rng);
+    const sellerSquadId = squadByPlayerId.get(player.id) ?? "";
+    const sellList = sellerSellLists[sellerSquadId] ?? [];
+    const score = scoreCandidate(player, need, fee, buyerBudget, rng, sellList);
     if (!best || score > best.score) best = { player, score, fee };
   }
   if (!best) return null;

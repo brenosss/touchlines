@@ -1,4 +1,4 @@
-import { Search, RotateCcw } from "lucide-react";
+import { Search, RotateCcw, Tag } from "lucide-react";
 import { SelectListbox, formSelectBoxClass } from "@/GameInterface/Components/SelectListbox";
 import { ScoutAttributeFiltersDisclosure } from "@/GameInterface/Scout/ScoutAttributeFiltersDisclosure";
 import {
@@ -175,6 +175,22 @@ export function ScoutFilters({
           onChange={(v) => setFilters({ ...filters, nationality: v })}
           options={nationalityOptions}
         />
+      </div>
+
+      {/* For Sale Only toggle */}
+      <div className="mt-4 pt-4 border-t border-border/40">
+        <button
+          type="button"
+          onClick={() => setFilters({ ...filters, onlyForSale: !filters.onlyForSale })}
+          className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold uppercase tracking-wider border transition-all cursor-pointer ${
+            filters.onlyForSale
+              ? "bg-primary/20 text-primary border-primary/40"
+              : "bg-muted/20 text-muted-foreground border-border hover:text-primary hover:border-primary/30"
+          }`}
+        >
+          <Tag className="w-3.5 h-3.5" />
+          For Sale Only
+        </button>
       </div>
 
       <ScoutAttributeFiltersDisclosure filters={filters} setFilters={setFilters} />

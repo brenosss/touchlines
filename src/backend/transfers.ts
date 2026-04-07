@@ -1,12 +1,67 @@
 import { randomUUID } from "crypto";
 import { saveService } from "@/backend/SaveService";
 import { executeTransferFee, getPlayerClubBalance } from "@/backend/FinancialService";
-import type { TransferRecord } from "@/types/transferTypes";
+import type { TransferRecord, TransfersSplitResponse } from "@/types/transferTypes";
 import type { TransferRef } from "@/types/dayLogTypes";
+import type { SellCandidate } from "@/types/transferMarketTypes";
 import {
   evaluateTransferOffer,
   squadsAfterAcceptedTransfer,
 } from "@/Domain/transfer/transferAcceptance";
+import { getSellPriority } from "@/Domain/transfer/sellList";
+import { initMarketState } from "@/Domain/transfer/marketRotation";
+
+async function resolvePlayerSquadId(
+  saveId: string,
+  meta: { leagueSlug: string; clubSlug: string },
+): Promise<string | null> {
+  const squads = await saveService.getAllSquads(saveId);
+  const s = squads.find((x) => x.leagueSlug === meta.leagueSlug && x.id === meta.clubSlug);
+  return s?.id ?? null;
+}
+
+function splitTransfersByClub(
+  transfers: TransferRecord[],
+  playerSquadId: string | null,
+): TransfersSplitResponse {
+  if (!playerSquadId) {
+    return { club: transfers, world: [], playerSquadId: null };
+  }
+  const club: TransferRecord[] = [];
+  const world: TransferRecord[] = [];
+  for (const t of transfers) {
+    if (t.fromSquadId === playerSquadId || t.toSquadId === playerSquadId) club.push(t);
+    else world.push(t);
+  }
+  return { club, world, playerSquadId };
+}
+
+async function enrichTransfersWithLogos(
+  saveId: string,
+  transfers: TransferRecord[],
+): Promise<TransferRecord[]> {
+  const ids = new Set<string>();
+  for (const t of transfers) {
+    ids.add(t.fromSquadId);
+    ids.add(t.toSquadId);
+  }
+  const resolved = new Map<string, { leagueSlug: string; clubSlug: string }>();
+  for (const id of ids) {
+    const r = await saveService.resolveSquadId(saveId, id);
+    if (r) resolved.set(id, r);
+  }
+  return transfers.map((t) => {
+    const from = resolved.get(t.fromSquadId);
+    const to = resolved.get(t.toSquadId);
+    return {
+      ...t,
+      fromLeagueSlug: from?.leagueSlug,
+      fromClubSlug: from?.clubSlug,
+      toLeagueSlug: to?.leagueSlug,
+      toClubSlug: to?.clubSlug,
+    };
+  });
+}
 
 export const transferRoutes = {
   "/api/saves/:saveId/transfers": async (
@@ -17,7 +72,11 @@ export const transferRoutes = {
     if (req.method === "GET") {
       const meta = await saveService.getMeta(saveId);
       if (!meta) return Response.json({ error: "save not found" }, { status: 404 });
-      return Response.json(await saveService.getTransfers(saveId));
+      const raw = await saveService.getTransfers(saveId);
+      const enriched = await enrichTransfersWithLogos(saveId, raw);
+      const playerSquadId = await resolvePlayerSquadId(saveId, meta);
+      const body: TransfersSplitResponse = splitTransfersByClub(enriched, playerSquadId);
+      return Response.json(body);
     }
 
     if (req.method === "POST") {
@@ -72,8 +131,16 @@ export const transferRoutes = {
       const player = sellerSquad.players.find((p) => p.id === playerId);
       if (!player) return Response.json({ error: "player not found" }, { status: 404 });
 
+      // ── Look up seller's sell list for acceptance boost ───────────────────
+      const rawMarket = await saveService.getMarket(saveId);
+      const market = rawMarket ? { ...rawMarket, playerSellList: rawMarket.playerSellList ?? [] } : null;
+      const sellerProfile = market?.profiles[fromSquadId];
+      const sellPriority = sellerProfile
+        ? (getSellPriority(playerId, sellerProfile.sellList ?? []) ?? undefined)
+        : undefined;
+
       // ── AI acceptance decision ────────────────────────────────────────────
-      const { accepted, reason } = evaluateTransferOffer(player, sellerSquad, fee);
+      const { accepted, reason } = evaluateTransferOffer(player, sellerSquad, fee, sellPriority);
 
       const transferId = randomUUID();
       const date = meta.currentDate ?? new Date().toISOString().slice(0, 10);
@@ -121,6 +188,18 @@ export const transferRoutes = {
           saveService.saveSquad(saveId, sellerResolved.leagueSlug, sellerResolved.clubSlug, selling),
           saveService.saveSquad(saveId, buyerResolved.leagueSlug, buyerResolved.clubSlug, buying),
         ]);
+
+        // Remove the sold player from the seller's sell list in the market profile
+        if (market && sellerProfile) {
+          const updatedProfile = {
+            ...sellerProfile,
+            sellList: (sellerProfile.sellList ?? []).filter((c) => c.playerId !== playerId),
+          };
+          await saveService.saveMarket(saveId, {
+            ...market,
+            profiles: { ...market.profiles, [fromSquadId]: updatedProfile },
+          });
+        }
       }
 
       await saveService.appendTransfer(saveId, record);
@@ -131,5 +210,79 @@ export const transferRoutes = {
     }
 
     return Response.json({ error: "method not allowed" }, { status: 405 });
+  },
+
+  // ── Sell list routes ───────────────────────────────────────────────────────
+
+  "/api/saves/:saveId/sell-list": async (
+    req: Request & { params: Record<string, string> },
+  ) => {
+    const saveId = req.params.saveId!;
+    const rawMarket = await saveService.getMarket(saveId);
+    const market = rawMarket ? { ...rawMarket, playerSellList: (rawMarket.playerSellList ?? []) as SellCandidate[] } : null;
+
+    if (req.method === "GET") {
+      return Response.json(market?.playerSellList ?? []);
+    }
+
+    if (req.method === "POST") {
+      let body: unknown;
+      try { body = await req.json(); } catch {
+        return Response.json({ error: "invalid body" }, { status: 400 });
+      }
+      const { playerId } = body as Record<string, unknown>;
+      if (typeof playerId !== "string" || playerId.length === 0) {
+        return Response.json({ error: "missing playerId" }, { status: 400 });
+      }
+
+      const allSquads = await saveService.getAllSquads(saveId);
+      const baseMarket = market ?? initMarketState(allSquads);
+      const currentList: SellCandidate[] = baseMarket.playerSellList;
+
+      let newList: SellCandidate[];
+      const existingIdx = currentList.findIndex((c) => c.playerId === playerId);
+      if (existingIdx >= 0) {
+        // Toggle off
+        newList = currentList.filter((c) => c.playerId !== playerId);
+      } else {
+        // Add with max priority (human explicitly listed it)
+        newList = [...currentList, { playerId, priority: 1.0 }];
+      }
+
+      const updatedMarket = { ...baseMarket, playerSellList: newList };
+      await saveService.saveMarket(saveId, updatedMarket);
+      return Response.json({ playerSellList: newList });
+    }
+
+    return Response.json({ error: "method not allowed" }, { status: 405 });
+  },
+
+  "/api/saves/:saveId/sell-listed-players": async (
+    req: Request & { params: Record<string, string> },
+  ) => {
+    if (req.method !== "GET") {
+      return Response.json({ error: "method not allowed" }, { status: 405 });
+    }
+
+    const saveId = req.params.saveId!;
+    const rawMarket = await saveService.getMarket(saveId);
+    const market = rawMarket ? { ...rawMarket, playerSellList: (rawMarket.playerSellList ?? []) as SellCandidate[] } : null;
+
+    const ids: string[] = [];
+
+    // Collect from all AI profiles
+    if (market) {
+      for (const profile of Object.values(market.profiles)) {
+        for (const c of profile.sellList ?? []) {
+          ids.push(c.playerId);
+        }
+      }
+      // Collect human sell list
+      for (const c of market.playerSellList) {
+        ids.push(c.playerId);
+      }
+    }
+
+    return Response.json(ids);
   },
 };

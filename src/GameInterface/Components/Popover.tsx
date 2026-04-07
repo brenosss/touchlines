@@ -14,11 +14,11 @@ interface PopoverProps {
   gap?: number;
 }
 
-const SIDE_CLASSES: Record<PopoverSide, string> = {
-  top:    "bottom-full left-1/2 -translate-x-1/2 mb-[--gap]",
-  bottom: "top-full left-1/2 -translate-x-1/2 mt-[--gap]",
-  left:   "right-full top-1/2 -translate-y-1/2 mr-[--gap]",
-  right:  "left-full top-1/2 -translate-y-1/2 ml-[--gap]",
+const ANCHOR_TO: Record<PopoverSide, "top" | "bottom" | "left" | "right"> = {
+  top: "top",
+  bottom: "bottom",
+  left: "left",
+  right: "right",
 };
 
 /**
@@ -30,17 +30,15 @@ const SIDE_CLASSES: Record<PopoverSide, string> = {
  */
 export function Popover({ trigger, content, side = "bottom", gap = 8 }: PopoverProps) {
   return (
-    <HPopover
-      className="relative inline-flex"
-      style={{ "--gap": `${gap}px` } as React.CSSProperties}
-    >
+    <HPopover className="relative inline-flex">
       <PopoverButton as="div" className="cursor-pointer outline-none">
         {trigger}
       </PopoverButton>
 
       <PopoverPanel
-        anchor={false}
-        className={`absolute z-50 min-w-max ${SIDE_CLASSES[side]}`}
+        portal
+        anchor={{ to: ANCHOR_TO[side], gap }}
+        className="z-[9999] min-w-max outline-none"
         style={{
           animation: "popover-in 0.15s cubic-bezier(0.16, 1, 0.3, 1) both",
         }}

@@ -1,4 +1,5 @@
-import { Shield, Zap } from "lucide-react";
+import { Shield, Zap, Tag, X } from "lucide-react";
+import { useState, useEffect } from "react";
 import type { Squad } from "@/types/playerTypes";
 import type { Fixture } from "@/types/calendarTypes";
 import type { GameSession } from "@/GameInterface/gameSession";
@@ -7,6 +8,7 @@ import { PlayerCard } from "@/GameInterface/Dashboard/PlayerCard";
 import { ClubIdentity, ClubGradientAccent } from "@/GameInterface/Components/ClubIdentity";
 import { teamDisplayNameFromLeagues } from "@/GameInterface/teamDisplayName";
 import type { LeagueData } from "@/types/playerTypes";
+import { loadSession } from "@/GameInterface/gameSession";
 
 interface Props {
   session: GameSession;
@@ -58,6 +60,40 @@ export function ClubSidebar({
   const opponentName = nextFixture ? teamDisplayNameFromLeagues(opponentId, leagues) : "";
   const venueLabel = nextFixture ? (isHome ? "Home" : "Away") : "";
 
+  const [sellListIds, setSellListIds] = useState<Set<string>>(new Set());
+  const [sellToggling, setSellToggling] = useState(false);
+
+  useEffect(() => {
+    const s = loadSession();
+    if (!s) return;
+    fetch(`/api/saves/${s.saveId}/sell-list`)
+      .then((r) => r.json() as Promise<{ playerId: string }[]>)
+      .then((list) => setSellListIds(new Set(list.map((c) => c.playerId))))
+      .catch(() => {});
+  }, []);
+
+  async function toggleSellList() {
+    if (!selectedPlayer || sellToggling) return;
+    const s = loadSession();
+    if (!s) return;
+    setSellToggling(true);
+    try {
+      const res = await fetch(`/api/saves/${s.saveId}/sell-list`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ playerId: selectedPlayer.id }),
+      });
+      if (res.ok) {
+        const { playerSellList } = await res.json() as { playerSellList: { playerId: string }[] };
+        setSellListIds(new Set(playerSellList.map((c) => c.playerId)));
+      }
+    } finally {
+      setSellToggling(false);
+    }
+  }
+
+  const isListed = selectedPlayer ? sellListIds.has(selectedPlayer.id) : false;
+
   return (
     <aside className="w-72 border-r border-border bg-sidebar/80 backdrop-blur-sm p-4 flex flex-col gap-4 shrink-0 overflow-y-auto">
       <div className="pb-4 border-b border-sidebar-border">
@@ -86,7 +122,33 @@ export function ClubSidebar({
         <ConfidenceBar label="Fans" value={75} />
       </div>
 
-      {selectedPlayer && <PlayerCard player={selectedPlayer} />}
+      {selectedPlayer && (
+        <div className="space-y-2">
+          <PlayerCard player={selectedPlayer} />
+          <button
+            type="button"
+            onClick={() => void toggleSellList()}
+            disabled={sellToggling}
+            className={`w-full py-2.5 rounded-xl font-black uppercase tracking-wider text-xs flex items-center justify-center gap-2 transition-all border cursor-pointer ${
+              isListed
+                ? "bg-destructive/20 text-destructive border-destructive/40 hover:bg-destructive hover:text-destructive-foreground"
+                : "bg-muted/30 text-muted-foreground border-border hover:bg-primary/20 hover:text-primary hover:border-primary/40"
+            }`}
+          >
+            {isListed ? (
+              <>
+                <X className="w-3.5 h-3.5" />
+                Remove from Sale
+              </>
+            ) : (
+              <>
+                <Tag className="w-3.5 h-3.5" />
+                List for Sale
+              </>
+            )}
+          </button>
+        </div>
+      )}
 
       <div className="mt-auto space-y-3">
         <div className="card-arcade rounded-xl p-4">

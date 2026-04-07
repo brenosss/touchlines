@@ -123,6 +123,16 @@ export const SHOOTER_EFFECT_MAX = 1.3;
 export const GK_EFFECT_MIN      = 0.4;
 export const GK_EFFECT_MAX      = 0.9;
 
+// ── GK semicircle positioning ─────────────────────────────────────────────────
+/** Minimum yards off the goal line (always slightly advanced). */
+export const GK_MIN_COME_OUT           = 0.5;
+/** Maximum yards off the goal line (attacker inside the box). */
+export const GK_MAX_COME_OUT           = 6.0;
+/** Attacker distance at which the GK is fully extended; retreats linearly beyond. */
+export const GK_COME_OUT_DIST          = 20;
+/** Positional deviation (yards) at which position quality reaches 0. */
+export const GK_MAX_POSITION_DEVIATION = 8.0;
+
 function clamp(v: number, lo: number, hi: number): number {
   return v < lo ? lo : v > hi ? hi : v;
 }
@@ -150,16 +160,59 @@ export function computeShooterEffect(shooter: GamePlayer): number {
 }
 
 /**
- * GK quality multiplier. Closer shots emphasise reflex; far shots emphasise diving.
- * Positioning is always applied. Returns a value < 1 that reduces goalChance.
+ * How well the GK is positioned on the ideal angle-bisector arc (0=poor, 1=perfect).
+ * The optimal position sits on the line from the goal centre toward the ball,
+ * at a come-out distance that scales with attacker proximity.
  */
-export function computeGKEffect(gk: GamePlayer, distToGoal: number): number {
+export function computeGKPositionQuality(
+  gk: GamePlayer,
+  ballPos: { x: number; y: number },
+): number {
+  const goalX       = gk.attackDir === 1 ? 0 : PITCH_LENGTH;
+  const goalCenterY = (GOAL_Y_MIN + GOAL_Y_MAX) / 2;
+
+  const dx   = ballPos.x - goalX;
+  const dy   = ballPos.y - goalCenterY;
+  const dist = Math.sqrt(dx * dx + dy * dy);
+  if (dist < 0.01) return 1.0;
+
+  const comeOut = GK_MIN_COME_OUT
+    + (GK_MAX_COME_OUT - GK_MIN_COME_OUT) * Math.max(0, 1 - dist / GK_COME_OUT_DIST);
+
+  const optX = goalX + (dx / dist) * comeOut;
+  const optY = goalCenterY + (dy / dist) * comeOut;
+
+  const deviation = Math.hypot(gk.x - optX, gk.y - optY);
+  return Math.max(0, 1 - deviation / GK_MAX_POSITION_DEVIATION);
+}
+
+/**
+ * GK quality multiplier. Closer shots emphasise reflex; far shots emphasise diving.
+ * Positioning is scaled by how close the GK is to the optimal angle-bisector arc.
+ * Returns a value in [GK_EFFECT_MIN, GK_EFFECT_MAX] that reduces goalChance.
+ *
+ * Weights sum to 1.0:
+ *   positioning (× arc quality): 0.50
+ *   reflex/diving (distance-blended): 0.50
+ *
+ * Max-stat GK perfectly on arc → gkSkill=1.0 → gkEffect=0.40 (GK_EFFECT_MIN).
+ */
+export function computeGKEffect(
+  gk: GamePlayer,
+  distToGoal: number,
+  ballPos: { x: number; y: number },
+): number {
   const closeWeight = clamp(1 - distToGoal / GK_DISTANCE_SCALE, 0, 1);
   const farWeight   = 1 - closeWeight;
   const { gkPositioning, gkReflex, gkDiving } = gk.stats.withoutBall;
-  const gkSkill = gkPositioning * 0.5 + gkReflex * closeWeight * 0.3 + gkDiving * farWeight * 0.2;
-  // gkSkill 0..1 → penalty 1.0..0.5
-  return clamp(1 - gkSkill / 2, GK_EFFECT_MIN, GK_EFFECT_MAX);
+
+  const posQuality = computeGKPositionQuality(gk, ballPos);
+
+  const gkSkill = gkPositioning * posQuality * 0.5
+    + (gkReflex * closeWeight + gkDiving * farWeight) * 0.5;
+
+  // gkSkill 0..1 → gkEffect 1.0..0.4
+  return clamp(1 - gkSkill * 0.6, GK_EFFECT_MIN, GK_EFFECT_MAX);
 }
 
 export interface ShotResult {
@@ -182,7 +235,7 @@ export function resolveShot(
 
   const shooterEffect = computeShooterEffect(shooter);
   const gkEffect      = gk
-    ? computeGKEffect(gk, Math.hypot(shooter.x - shot.toX, shooter.y - shot.toY))
+    ? computeGKEffect(gk, Math.hypot(shooter.x - shot.toX, shooter.y - shot.toY), { x: shooter.x, y: shooter.y })
     : 1.0;
   const goalChance = clamp(shot.xg * shooterEffect * gkEffect, 0, 1);
   return { isGoal: Math.random() < goalChance, goalChance, inPosts };

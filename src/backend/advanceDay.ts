@@ -139,13 +139,27 @@ export const advanceDayRoutes = {
 
     const allSquadsMarket = await saveService.getAllSquads(saveId);
     const rawMarket = await saveService.getMarket(saveId);
-    const marketForTick = rawMarket ?? initMarketState(allSquadsMarket);
+    const marketForTick = rawMarket
+      ? { ...rawMarket, playerSellList: rawMarket.playerSellList ?? [] }
+      : initMarketState(allSquadsMarket);
+
+    // Find the player's squad directly: meta.clubSlug is the file stem which matches squad.id
+    const playerSquadForMarket =
+      allSquadsMarket.find(
+        (s) => s.leagueSlug === meta.leagueSlug && s.id === meta.clubSlug,
+      ) ?? null;
+    const resolvedPlayerSquadId = playerSquadForMarket?.id ?? playerSquadId ?? null;
+
     const { updatedMarket, completedTransfers } = dailyMarketTick(
       marketForTick,
       allSquadsMarket,
       currentDate,
       defaultRng,
-      { excludePlayerSquadId: playerSquadId ?? null },
+      {
+        excludePlayerSquadId: resolvedPlayerSquadId,
+        playerSellList: marketForTick.playerSellList,
+        playerSquad: playerSquadForMarket,
+      },
     );
 
     for (const tx of completedTransfers) {

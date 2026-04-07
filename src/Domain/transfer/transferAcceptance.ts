@@ -13,11 +13,13 @@ function teamAvgRating(squad: Squad): number {
 
 /**
  * Selling-club AI: accept or reject a bid based on squad depth, player importance, fee vs expected value, and finances.
+ * `sellPriority` (0–1) — pass from the seller's sell list to boost acceptance for listed players.
  */
 export function evaluateTransferOffer(
   player: RosterPlayer,
   fromSquad: Squad,
   fee: number,
+  sellPriority?: number,
 ): { accepted: boolean; reason: string } {
   if (fromSquad.players.length <= 14) {
     return { accepted: false, reason: "Squad depth is insufficient" };
@@ -41,13 +43,22 @@ export function evaluateTransferOffer(
   const financialPressure =
     aiBalance < 10_000_000 ? 1.0 : aiBalance < 50_000_000 ? 0.5 : 0.1;
 
-  const decisionScore = offerScore * 0.6 + financialPressure * 0.3 - relativeStrength * 0.5;
+  let decisionScore = offerScore * 0.6 + financialPressure * 0.3 - relativeStrength * 0.5;
+
+  // Sell-listed players are actively marketed — boost acceptance willingness
+  if (sellPriority != null && sellPriority > 0) {
+    decisionScore += sellPriority * 0.5;
+  }
 
   if (decisionScore > 0.8) {
     return {
       accepted: true,
       reason:
-        offerScore >= 1.2 ? "Offer was very strong" : "Club accepted due to financial situation",
+        offerScore >= 1.2
+          ? "Offer was very strong"
+          : sellPriority != null && sellPriority > 0
+            ? "Club was willing to sell this player"
+            : "Club accepted due to financial situation",
     };
   }
 

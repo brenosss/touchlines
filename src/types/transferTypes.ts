@@ -13,4 +13,17 @@ export interface TransferRecord {
   direction: "in" | "out"; // from the user-managed club's perspective
   status: "accepted" | "rejected";
   reason: string;
+  /** Set by GET /transfers — use with `/api/logos/:league/:club` */
+  fromLeagueSlug?: string;
+  fromClubSlug?: string;
+  toLeagueSlug?: string;
+  toClubSlug?: string;
+}
+
+/** GET /api/saves/:saveId/transfers — your club vs rest of the world (AI↔AI). */
+export interface TransfersSplitResponse {
+  club: TransferRecord[];
+  world: TransferRecord[];
+  /** Squad id matching `fromSquadId` / `toSquadId` for cash-flow totals and columns. */
+  playerSquadId: string | null;
 }

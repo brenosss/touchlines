@@ -76,6 +76,7 @@ export function ScoutScreen() {
   const [loading, setLoading] = useState(true);
   const [mySquadId, setMySquadId] = useState<string>("");
   const [offerTarget, setOfferTarget] = useState<DisplayPlayer | null>(null);
+  const [sellListedIds, setSellListedIds] = useState<Set<string>>(new Set());
 
   const leagueFilterOptions = useMemo(
     () => [
@@ -104,8 +105,9 @@ export function ScoutScreen() {
       fetch(`/api/saves/${session.saveId}/all-squads`).then((r) => r.json() as Promise<Squad[]>),
       fetch("/api/leagues").then((r) => r.json() as Promise<LeagueData[]>),
       fetch(`/api/saves/${session.saveId}/squad/${session.leagueSlug}/${session.clubSlug}`),
+      fetch(`/api/saves/${session.saveId}/sell-listed-players`).then((r) => r.json() as Promise<string[]>),
     ])
-      .then(async ([squads, leagues, mySquadRes]) => {
+      .then(async ([squads, leagues, mySquadRes, sellIds]) => {
         const mySquadJson = mySquadRes.ok ? ((await mySquadRes.json()) as Squad) : null;
         const myId = mySquadJson?.id ?? `${session.leagueSlug}_${session.clubSlug}`;
         setMySquadId(myId);
@@ -113,6 +115,7 @@ export function ScoutScreen() {
         setLeagueRows(list.map((l) => ({ slug: l.slug, name: l.name })));
         const leagueSlugs = list.map((l) => l.slug);
         setAllPlayers(mapSquadsToScoutPlayers(squads, leagueSlugs));
+        setSellListedIds(new Set(Array.isArray(sellIds) ? sellIds : []));
         setLoading(false);
       })
       .catch(() => setLoading(false));
@@ -152,6 +155,7 @@ export function ScoutScreen() {
           filtering={isFiltering}
           mySquadId={mySquadId}
           onOffer={setOfferTarget}
+          sellListedIds={sellListedIds}
         />
       </div>
 

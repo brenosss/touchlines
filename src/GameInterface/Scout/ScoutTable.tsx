@@ -1,5 +1,5 @@
 import { useState, useMemo } from "react";
-import { ChevronUp, ChevronDown, UserPlus } from "lucide-react";
+import { ChevronUp, ChevronDown, UserPlus, Tag } from "lucide-react";
 import type { ScoutFilterState } from "@/GameInterface/Scout/scoutFilterState";
 import type { DisplayPlayer, StatusLevel } from "@/GameInterface/playerHelpers";
 import { ATTRIBUTE_LIST } from "@/GameInterface/AttributeLabels";
@@ -27,9 +27,10 @@ interface Props {
   filtering?: boolean;
   mySquadId?: string;
   onOffer?: (player: DisplayPlayer) => void;
+  sellListedIds?: Set<string>;
 }
 
-export function ScoutTable({ filters, players, loading, filtering, mySquadId, onOffer }: Props) {
+export function ScoutTable({ filters, players, loading, filtering, mySquadId, onOffer, sellListedIds = new Set() }: Props) {
   const [sortKey, setSortKey] = useState<string>("avg");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
 
@@ -44,6 +45,7 @@ export function ScoutTable({ filters, players, loading, filtering, mySquadId, on
 
   const filteredPlayers = useMemo(() => {
     return players.filter((player) => {
+      if (filters.onlyForSale && !sellListedIds.has(player.id)) return false;
       if (filters.name && !player.name.toLowerCase().includes(filters.name.toLowerCase())) return false;
       if (filters.position !== "all" && getMainRole(player.pos) !== filters.position) return false;
       if (player.age < filters.minAge || player.age > filters.maxAge) return false;
@@ -61,7 +63,7 @@ export function ScoutTable({ filters, players, loading, filtering, mySquadId, on
       }
       return true;
     });
-  }, [filters, players]);
+  }, [filters, players, sellListedIds]);
 
   const sortedPlayers = useMemo(() => {
     return [...filteredPlayers].sort((a, b) => {
@@ -141,16 +143,19 @@ export function ScoutTable({ filters, players, loading, filtering, mySquadId, on
               <div className={`px-3 py-2.5 font-black ${getPositionColor(player.pos)} w-14`}>
                 {MAIN_ROLE_ABBR[getMainRole(player.pos)]}
               </div>
-              <div className="px-3 py-2.5 flex-1 min-w-[140px] font-semibold truncate">
+              <div className="px-3 py-2.5 flex-1 min-w-[140px] font-semibold truncate flex items-center gap-1.5">
+                {sellListedIds.has(player.id) && (
+                  <Tag className="w-3 h-3 text-primary shrink-0" title="For sale" />
+                )}
                 {player.leagueSlug && player.clubSlug ? (
                   <a
                     href={`/player/${encodeURIComponent(player.leagueSlug)}/${encodeURIComponent(player.clubSlug)}/${encodeURIComponent(player.id)}`}
-                    className="text-foreground hover:text-primary hover:underline no-underline"
+                    className="text-foreground hover:text-primary hover:underline no-underline truncate"
                   >
                     {player.name}
                   </a>
                 ) : (
-                  <span className="text-foreground">{player.name}</span>
+                  <span className="text-foreground truncate">{player.name}</span>
                 )}
               </div>
               <div className="px-3 py-2.5 w-12 text-muted-foreground font-medium">{player.age}</div>

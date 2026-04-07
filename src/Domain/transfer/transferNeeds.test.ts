@@ -202,6 +202,23 @@ describe("scoreCandidate", () => {
     const s2 = scoreCandidate(p, need, fee, budget, () => 0.9);
     expect(s1).not.toBe(s2);
   });
+
+  test("sell-listed player scores higher than non-listed identical player", () => {
+    const need = {
+      position: "Midfielder" as const,
+      targetMin: 5,
+      targetMax: 9,
+      urgency: 0.8,
+      budgetTier: "mid" as const,
+    };
+    const p = basePlayer({ id: "p1", name: "P", positions: ["CM"] });
+    const fee = 5_000_000;
+    const budget = 30_000_000;
+    const rng = () => 0.5;
+    const withoutSell = scoreCandidate(p, need, fee, budget, rng, []);
+    const withSell = scoreCandidate(p, need, fee, budget, rng, [{ playerId: "p1", priority: 0.8 }]);
+    expect(withSell).toBeGreaterThan(withoutSell);
+  });
 });
 
 describe("processTeamTransferAttempt", () => {
