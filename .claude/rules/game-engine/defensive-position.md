@@ -4,9 +4,10 @@
 
 | File | Role |
 |------|------|
-| `Domain/DefensivePositioning.ts` | `computeDefensivePosition()` + `assignMarkTargets()` |
-| `Configs/DefenseConfig.ts` | Per-team weights; `applyTeamTacticsConfig()` |
-| `Domain/DecisionTree.ts` | Press/tackle decisions (rank-based coordinated press) |
+| `Domain/DefensivePositioning.ts` | All positioning: GK arc, shape anchor, intent scoring, mark/carry-lane targets |
+| `Configs/DefenseConfig.ts` | Per-team numeric weights; `applyTeamTacticsConfig()`; tactic key storage |
+| `Configs/DefensiveIntentConfig.ts` | Static intent scoring constants and tactic multiplier tables |
+| `Domain/DecisionTree.ts` | `evaluateDefensiveDecision()` — scores and caches the intent per player |
 | `Domain/gameState.ts` | Calls positioning; executes movement |
 
 ---
@@ -18,149 +19,194 @@
 Called from `computeTargetPosition()` in `Positioning.ts` when the player's team does not have the ball.
 Returns `{ x, y }` — hard-clamped to `player.bounds` before returning.
 
-Mark assignments are pre-computed once per tick via `assignMarkTargets(allPlayers, defendingTeam)` in `gameState.ts` and passed in as a `Map<defenderId, opponentId>`.
+Mark assignments are pre-computed once per tick via `assignMarkTargets(allPlayers, defendingTeam)` in `gameState.ts`.
 
 ---
 
-## Stage 1 — X: Ball-Relative Depth Tracking
+## GK: Angle-Bisector Semicircle Positioning
 
-Instead of a static formation slot, the block tracks the ball on X and sits a configurable depth behind it.
+GKs bypass the entire outfield pipeline. They receive an **early return** at the top of `computeDefensivePosition`:
 
 ```ts
-const depthOffset = (1.0 - cfg.DEFENSIVE_LINE_HEIGHT) * DEPTH_OFFSET_RANGE + DEPTH_OFFSET_BASE;
-const ballLineX   = ballPos.x - player.attackDir * depthOffset;
-rawX += (ballLineX - rawX) * X_TRACK_WEIGHT * player.ballSupportScale;
+if (player.role === 'GK') {
+  return computeGKSemicirclePosition(player, ballPos);
+}
+```
+
+`computeGKSemicirclePosition` positions the GK on the line from the goal centre toward the ball, at a come-out distance that narrows the shooting angle:
+
+```ts
+const goalCenterY = (GOAL_Y_MIN + GOAL_Y_MAX) / 2;
+const comeOut = GK_MIN_COME_OUT
+  + (GK_MAX_COME_OUT - GK_MIN_COME_OUT) * Math.max(0, 1 - dist / GK_COME_OUT_DIST);
+
+rawX = goalX + (dx / dist) * comeOut;
+rawY = goalCenterY + (dy / dist) * comeOut;
 ```
 
 | Constant | Value | Meaning |
 |---|---|---|
-| `DEPTH_OFFSET_BASE` | 10 yds | Minimum depth behind ball (highest line) |
-| `DEPTH_OFFSET_RANGE` | 40 yds | Extra depth range from high to deep |
-| `X_TRACK_WEIGHT` | 0.6 | 60% ball-relative, 40% formation anchor |
+| `GK_MIN_COME_OUT` | 0.5 yds | Always slightly off the line |
+| `GK_MAX_COME_OUT` | 6.0 yds | Fully extended when attacker is at ≤ 20 yds |
+| `GK_COME_OUT_DIST` | 20 yds | Retreat linearly beyond this distance |
 
-`player.ballSupportScale` is set at lineup creation per role — CBs have low scale (hold depth), CMs/STs have higher (compress aggressively toward the ball).
+Position is bounds-clamped. Constants live in `ActionOutcomes.ts` (shared with `computeGKPositionQuality`).
+
+---
+
+## Outfield: Scored Intent System
+
+Outfield defensive decisions go through a **scored intent pipeline** — not a heuristic stage chain. The intent is computed once per tick in `evaluateDefensiveDecision()` (DecisionTree.ts), cached in `_intentCache[player.id]`, and read here for positioning.
+
+### Active Intents
+
+| Intent | Positioning behaviour |
+|---|---|
+| `hold_shape` | Shape anchor only — depth track + compactness + lane block |
+| `track_mark` | Shape anchor + threat-based mark/lane-cut pull |
+| `press_holder` | Shape anchor only — movement executed by gameState (press decision) |
+| `step_into_carry_lane` | Intercept point on the ball carrier's path toward own goal |
+
+`cover_pass_lane` is scored but currently maps to shape anchor (not yet a distinct target).
+
+---
+
+## Shape Anchor (`computeDefensiveShapeAnchor`)
+
+The base position all intents start from. Four sequential adjustments:
+
+### X: Ball-Relative Depth Tracking
+
+```ts
+const depthOffset = (1.0 - cfg.DEFENSIVE_LINE_HEIGHT) * DEPTH_OFFSET_RANGE + DEPTH_OFFSET_BASE;
+const ballLineX   = ballPos.x - player.attackDir * depthOffset;
+rawX += (ballLineX - rawX) * X_TRACK_WEIGHT;
+```
+
+| Constant | Value |
+|---|---|
+| `DEPTH_OFFSET_BASE` | 10 yds |
+| `DEPTH_OFFSET_RANGE` | 40 yds |
+| `X_TRACK_WEIGHT` | 0.6 |
 
 Effective depth behind ball by tactic:
 
-| `defensive_line` | DLH | Depth behind ball |
+| `defensive_line` | DLH | Depth |
 |---|---|---|
-| `deep`   | 0.40 | ≈ 34 yds |
+| `deep` | 0.40 | ≈ 34 yds |
 | `normal` | 0.60 | ≈ 26 yds |
-| `high`   | 0.75 | ≈ 20 yds |
+| `high` | 0.75 | ≈ 20 yds |
 
-GK is excluded from depth tracking.
-
----
-
-## Stage 2 — Y: Lateral Block Shift
-
-The shape slides laterally toward the ball's Y position.
+### Y: Lateral Block Shift
 
 ```ts
-const blockShiftY = (ballPos.y - base.y) * ballSupportScale * cfg.BLOCK_SHIFT_WEIGHT * 0.15;
+const blockShiftY = (ballPos.y - base.y) * cfg.BLOCK_SHIFT_WEIGHT * 0.15;
 rawY = base.y + blockShiftY;
 ```
 
----
-
-## Stage 3 — Y: Horizontal Compactness
-
-Squeezes all defenders toward pitch center Y (37 yards).
+### Y: Horizontal Compactness
 
 ```ts
 rawY += (PITCH_CENTER_Y - rawY) * cfg.HORIZONTAL_COMPACTNESS * 0.12;
 ```
 
-Wide tactic → low compactness (spread out), narrow → high compactness (central).
-
----
-
-## Stage 4 — X: Lane Blocking
-
-Nudges defenders toward the corridor between the ball and their own goal — a basic central passing-lane cover.
+### X: Lane Blocking
 
 ```ts
 const laneTarget = ownGoalX + ballSide * 0.7;
 rawX += (laneTarget - rawX) * cfg.LANE_BLOCK_WEIGHT * 0.15;
 ```
 
-This is the implementation of what was previously described as "lane gravity".
+---
+
+## Track Mark Target (`computeTrackMarkTarget`)
+
+Used when intent is `track_mark`. Blends shape anchor toward the ball→mark passing lane, scaled by threat.
+
+Threat uses a non-linear curve for earlier engagement at medium danger:
+
+```ts
+const threat       = Math.max(0, 1 - distFromOwnGoal / cfg.THREAT_HORIZON);
+const threatCurved = 1 - Math.pow(1 - threat, 1.5);
+```
+
+| Constant | Value |
+|---|---|
+| `MARK_PULL_MAX` | 0.90 |
+| `MARK_PULL_MIN` | 0.30 |
+| `MARK_LANE_T_CLOSE` | 0.75 |
+| `MARK_LANE_T_FAR` | 0.30 |
+| `THREAT_HORIZON` | 100 yds |
 
 ---
 
-## Stage 5 — Threat-Based Marking
+## Carry Lane Intercept (`computeCarryLaneIntercept`)
 
-Activated for all non-pressing, non-tackling defenders that have a mark assignment.
-
-**Assignment** — `assignMarkTargets()`: greedy 1:1 by `distance² + |slotIndex difference| * 5` (CBs naturally pair with STs, FBs with wingers, CMs with CMs). At most one defender per opponent.
-
-**Threat** — scales by how close the marked opponent is to the defender's own goal:
+Used when intent is `step_into_carry_lane`. Projects the ball holder's path toward own goal by `CARRY_LANE_LOOKAHEAD` yards and returns the closest point on that path to the defender.
 
 ```ts
-const threat = Math.max(0, 1 - distFromOwnGoal / cfg.THREAT_HORIZON);
-// THREAT_HORIZON = 100 yds
-// opponent near own goal → threat ≈ 1.0
-// opponent near midfield → threat ≈ 0.5
+// Projects holder CARRY_LANE_LOOKAHEAD yds toward own goal
+// Returns the intercept point the defender should move to
 ```
 
-**Positioning** — blends two behaviours by threat level:
-
-```ts
-const laneT   = MARK_LANE_T_FAR + (MARK_LANE_T_CLOSE - MARK_LANE_T_FAR) * threat;
-const laneX   = ballHolder.x + (markTarget.x - ballHolder.x) * laneT;
-const laneY   = ballHolder.y + (markTarget.y - ballHolder.y) * laneT;
-const targetX = markTarget.x + (laneX - markTarget.x) * threat;
-const targetY = markTarget.y + (laneY - markTarget.y) * threat;
-const pull    = MARK_PULL_MIN + (MARK_PULL_MAX - MARK_PULL_MIN) * threat;
-rawX += (targetX - rawX) * pull;
-rawY += (targetY - rawY) * pull;
-```
-
-Low threat → weak pull toward the mark (stay aware, keep shape).
-High threat → strong pull onto the ball→mark passing lane (cut the pass).
-
-| Constant | Value | Meaning |
-|---|---|---|
-| `MARK_PULL_MAX` | 0.90 | Pull strength when opponent is near goal |
-| `MARK_PULL_MIN` | 0.30 | Pull strength when opponent is far |
-| `MARK_LANE_T_CLOSE` | 0.75 | Position on ball→mark line at high threat |
-| `MARK_LANE_T_FAR` | 0.30 | Position on ball→mark line at low threat |
-| `THREAT_HORIZON` | 100 yds | Distance at which threat reaches 0 |
-
-Marking is suppressed when `playerDecision === 'press'` or `'tackle'`.
+| Constant | Value |
+|---|---|
+| `CARRY_LANE_LOOKAHEAD` | 8 yds |
+| `CORRIDOR_HALF_WIDTH` | 8 yds |
 
 ---
 
-## Pressing Decisions (DecisionTree.ts)
+## Intent Scoring (`evaluateDefensiveDecision` in DecisionTree.ts)
 
-### Decision Priority (defensive player without ball)
+Each intent is scored from role weights × tactic multipliers × context signals. The highest-scoring intent is cached and used in `computeDefensivePosition`.
+
+### Tactic multiplier tables (DefensiveIntentConfig.ts)
+
+**`pressing_style`:**
+
+| Style | hold_shape | track_mark | press_holder | step_into_carry_lane |
+|---|---|---|---|---|
+| `low_block` | 1.4 | 1.2 | 0.3 | 0.6 |
+| `mid_block` | 1.0 | 1.0 | 1.0 | 1.0 |
+| `high_press` | 0.5 | 0.8 | 1.8 | 1.2 |
+
+**`defensive_line`:**
+
+| Line | hold_shape | track_mark | press_holder | step_into_carry_lane |
+|---|---|---|---|---|
+| `deep` | 1.3 | 1.2 | 0.6 | 1.1 |
+| `normal` | 1.0 | 1.0 | 1.0 | 1.0 |
+| `high` | 0.7 | 0.9 | 1.4 | 0.9 |
+
+### Role intent weights (roles.json `engine.defensiveIntentWeights`)
+
+| Role | hold_shape | track_mark | press_holder | step_into_carry_lane |
+|---|---|---|---|---|
+| CB | 0.80 | 0.90 | 0.15 | 0.75 |
+| LB/RB | 0.55 | 0.65 | 0.35 | 0.55 |
+| LWB/RWB | 0.40 | 0.50 | 0.50 | 0.45 |
+| CDM | 0.50 | 0.65 | 0.75 | 0.55 |
+| CM | 0.40 | 0.55 | 0.65 | 0.40 |
+| CAM | 0.20 | 0.30 | 0.45 | 0.25 |
+| LM/RM | 0.25 | 0.35 | 0.45 | 0.30 |
+| LW/RW | 0.20 | 0.25 | 0.40 | 0.20 |
+| ST | 0.10 | 0.15 | 0.30 | 0.15 |
+| GK | 0.00 | 0.00 | 0.00 | 0.00 (never reaches intent scoring) |
+
+---
+
+## Tackle and Press (DecisionTree.ts)
+
+These are decisions, not positioning intents:
 
 ```
-dist ≤ TACKLE_RANGE (2.0 yds)           → tackle
-rank === 0 AND dist ≤ pressRange + bonus → press  (primary presser)
-rank === 1 AND dist ≤ 20×INTENSITY + ... → press  (secondary presser)
-else                                     → idle   (Positioning.ts handles movement)
+dist ≤ TACKLE_RANGE (2.0 yds)  → tackle  (always, no cooldown check needed)
+evaluateDefensiveDecision scores press_holder high enough → press
 ```
 
-GK always returns `idle` (never presses).
+GK never receives a press decision (early `idle` return in `decide()`).
 
-### Coordinated Rank Assignment
-
-All teammates sorted by distance to ball holder. `rank 0` = closest.
-
-```ts
-const accelBonus     = wb.acceleration * cfg.PRESS_ACCEL_RANGE_BONUS;  // up to +5 yds
-// Primary
-rank === 0 && dist <= wb.pressRange + accelBonus           → press
-// Secondary
-rank === 1 && dist <= 20 * cfg.PRESS_INTENSITY + accelBonus * 0.5  → press
-```
-
-Rank 2+ maintain defensive structure via `computeDefensivePosition`.
-
-### Commit Ticks
-
-`press: 8` ticks — prevents the presser abandoning pursuit each re-evaluation.
+Press commit: `press: 8` ticks — prevents the presser abandoning pursuit each re-evaluation.
 
 ---
 
@@ -171,29 +217,25 @@ Rank 2+ maintain defensive structure via `computeDefensivePosition`.
 | Key | Default | Meaning |
 |---|---|---|
 | `DEFENSIVE_LINE_HEIGHT` | 0.50 | 0 = deep, 1 = high line |
-| `PRESSING_LINE_HEIGHT` | 0.55 | Configured but not yet used in movement |
 | `HORIZONTAL_COMPACTNESS` | 0.60 | Y squeeze toward center |
 | `PRESS_INTENSITY` | 0.50 | Secondary press range multiplier |
 | `PRESS_ACCEL_RANGE_BONUS` | 5 yds | Max extra press reach from acceleration |
-| `PRESS_ACCEL_SPEED_BOOST` | 1.0 yds/s | Speed added when actively pressing |
-| `TACKLE_AGGRESSION` | 0.40 | Configured but not yet used in decisions |
+| `PRESS_ACCEL_SPEED_BOOST` | 1.0 yds/s | Speed added when pressing |
 | `BLOCK_SHIFT_WEIGHT` | 0.80 | Lateral block-follows-ball strength |
 | `LANE_BLOCK_WEIGHT` | 0.40 | X nudge toward ball-goal corridor |
 | `MARK_PULL_MAX` | 0.90 | |
 | `MARK_PULL_MIN` | 0.30 | |
-| `MARK_LANE_T_CLOSE` | 0.75 | |
-| `MARK_LANE_T_FAR` | 0.30 | |
 | `THREAT_HORIZON` | 100 yds | |
 
 ### Tactic → Config Mappings
 
 **`pressing_style`:**
 
-| Style | PRESSING_LINE_HEIGHT | PRESS_INTENSITY | TACKLE_AGGRESSION |
-|---|---|---|---|
-| `low_block` | 0.28 | 0.20 | 0.25 |
-| `mid_block` | 0.55 | 0.50 | 0.40 |
-| `high_press` | 0.80 | 0.85 | 0.65 |
+| Style | PRESS_INTENSITY | TACKLE_AGGRESSION |
+|---|---|---|
+| `low_block` | 0.20 | 0.25 |
+| `mid_block` | 0.50 | 0.40 |
+| `high_press` | 0.85 | 0.65 |
 
 **`defensive_line`:**
 
@@ -213,13 +255,8 @@ Rank 2+ maintain defensive structure via `computeDefensivePosition`.
 
 ---
 
-## What Is Not Yet Score-Based
+## What Is Not Yet Implemented
 
-The system is **positional/heuristic only** — no decision scores exist for defensive behavior:
-
-- Pressing is triggered purely by rank + range check, not urgency score
-- Mark assignment is greedy distance + slot affinity, not quality score
-- `TACKLE_AGGRESSION` is configured but unused in decision logic
-- `PRESSING_LINE_HEIGHT` is configured but unused in movement
-
-The next iteration should introduce a score-based defensive decision system similar to off-ball attacking (`selectOffBallIntent` / `scoreOffBallTarget`), covering: press urgency, mark priority, and lane-cut aggressiveness.
+- `TACKLE_AGGRESSION` is configured and stored but unused in decision logic
+- `cover_pass_lane` intent is scored but has no distinct target — falls back to shape anchor
+- Full press migration from rank/range gate to pure score-based (Phase 8b of migration plan) is pending

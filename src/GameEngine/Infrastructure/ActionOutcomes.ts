@@ -110,7 +110,7 @@ export function computeOpenAngle(sx: number, sy: number, goalX: number): number 
 
 /** Theoretical maximum spatial xG (used to normalise for shoot decision scoring). */
 export const MAX_XG             = 1.0;
-export const MAX_OPEN_ANGLE     = Math.PI / 3;   // ~60° — wide-open central shot
+export const MAX_OPEN_ANGLE     = Math.PI / 4;   // ~45° — penalty-spot central shot as reference max
 /** Scale (yards) for power-law distance falloff. Controls the "elbow" of the curve. */
 export const XG_DIST_SCALE      = 40;
 /** Exponent for power-law decay: exp(-(dist/scale)^power). Higher = steeper drop at distance. */
@@ -120,7 +120,7 @@ export const XG_PRESSURE_SCALE  = 0.2;           // per defender in pressure rad
 export const GK_DISTANCE_SCALE  = 20;            // yards — far vs close GK threshold
 export const SHOOTER_EFFECT_MIN = 0.7;
 export const SHOOTER_EFFECT_MAX = 1.3;
-export const GK_EFFECT_MIN      = 0.4;
+export const GK_EFFECT_MIN      = 0.55;
 export const GK_EFFECT_MAX      = 0.9;
 
 // ── GK semicircle positioning ─────────────────────────────────────────────────
@@ -211,8 +211,8 @@ export function computeGKEffect(
   const gkSkill = gkPositioning * posQuality * 0.5
     + (gkReflex * closeWeight + gkDiving * farWeight) * 0.5;
 
-  // gkSkill 0..1 → gkEffect 1.0..0.4
-  return clamp(1 - gkSkill * 0.6, GK_EFFECT_MIN, GK_EFFECT_MAX);
+  // gkSkill 0..1 → gkEffect 1.0..0.55  (max GK reduces goalChance by 45%)
+  return clamp(1 - gkSkill * 0.45, GK_EFFECT_MIN, GK_EFFECT_MAX);
 }
 
 export interface ShotResult {
