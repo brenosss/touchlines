@@ -20,6 +20,7 @@ const columns = [
   { key: "salary", label: "Salary", width: "w-20" },
   { key: "value", label: "Value", width: "w-16" },
   { key: "goals", label: "G", width: "w-10" },
+  { key: "assists", label: "A", width: "w-10" },
   { key: "avgRating", label: "Rating", width: "w-20" },
 ];
 
@@ -137,6 +138,7 @@ export function SquadTable({
             </div>
             <div className={`px-3 py-2.5 w-16 font-bold ${ratingTextClass10(player.avg)}`}>{player.value}</div>
             <div className="px-3 py-2.5 w-10 text-foreground font-bold">{player.goals}</div>
+            <div className="px-3 py-2.5 w-10 text-muted-foreground font-bold">{player.assists}</div>
             <div className="px-3 py-2.5 w-20">
               <RatingBadge value={player.avgRating} />
             </div>

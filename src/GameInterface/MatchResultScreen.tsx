@@ -5,6 +5,7 @@ import {
   Clock,
   User,
   ChevronLeft,
+  ChevronRight,
   BarChart3,
   Target,
 } from "lucide-react";
@@ -122,7 +123,8 @@ function ResultPlayerRow({
   const role = roster?.positions[0] ?? "CM";
   const rating = event.playerRatings[playerId];
   const goals = event.playerStats[playerId]?.goals ?? 0;
-  const highlight = goals > 0;
+  const assists = event.playerStats[playerId]?.assists ?? 0;
+  const highlight = goals > 0 || assists > 0;
   const ratingLabel =
     rating != null && Number.isFinite(rating) ? rating.toFixed(1) : "—";
   const ratingClass = rating != null && Number.isFinite(rating) ? ratingTextClass10(rating) : "text-muted-foreground";
@@ -142,6 +144,11 @@ function ResultPlayerRow({
             {goals > 1 && <span className="text-[10px] font-black tabular-nums">{goals}</span>}
           </span>
         )}
+        {assists > 0 && (
+          <span className="flex items-center gap-0.5 text-sky-400 shrink-0" title={`${assists} assist${assists > 1 ? "s" : ""}`}>
+            <span className="text-[10px] font-black tabular-nums">{assists > 1 ? assists : ""}A</span>
+          </span>
+        )}
         <span className={`text-[13px] font-bold tabular-nums shrink-0 ${ratingClass}`}>{ratingLabel}</span>
       </div>
     );
@@ -150,6 +157,11 @@ function ResultPlayerRow({
   return (
     <div className={`flex items-center gap-2 py-[3px] px-1 -mx-1 ${rowClass}`}>
       <span className={`text-[13px] font-bold tabular-nums shrink-0 ${ratingClass}`}>{ratingLabel}</span>
+      {assists > 0 && (
+        <span className="flex items-center gap-0.5 text-sky-400 shrink-0" title={`${assists} assist${assists > 1 ? "s" : ""}`}>
+          <span className="text-[10px] font-black tabular-nums">{assists > 1 ? assists : ""}A</span>
+        </span>
+      )}
       {goals > 0 && (
         <span className="flex items-center gap-0.5 text-amber-400 shrink-0" title={`${goals} goal${goals > 1 ? "s" : ""}`}>
           {goals > 1 && <span className="text-[10px] font-black tabular-nums">{goals}</span>}
@@ -422,16 +434,6 @@ export function MatchResultScreen() {
 
   return (
     <div className="min-h-screen bg-background flex flex-col items-center px-6 py-8 gap-7 overflow-y-auto">
-      <div className="w-full max-w-5xl flex items-center justify-between shrink-0">
-        <a
-          href="/dashboard"
-          className="inline-flex items-center gap-2 text-sm font-bold text-muted-foreground hover:text-primary no-underline transition-colors"
-        >
-          <ChevronLeft className="w-4 h-4" />
-          Dashboard
-        </a>
-      </div>
-
       <div className="text-center space-y-2 shrink-0">
         <p
           className="text-[11px] font-bold uppercase tracking-[0.2em] m-0 bg-clip-text text-transparent"
@@ -470,18 +472,39 @@ export function MatchResultScreen() {
           </span>
         </div>
         {matchEvent.scorers.length > 0 && (
-          <div className="flex flex-wrap justify-center gap-x-4 gap-y-1 pt-2">
-            {matchEvent.scorers.map((s, i) => (
-              <span
-                key={i}
-                className="text-[12px] font-semibold text-amber-400/90 flex items-center gap-1"
-              >
-                <Target className="w-3.5 h-3.5 shrink-0" />
-                {s.playerName}
-                {s.goals > 1 ? ` (${s.goals})` : ""}
-                <span className="text-muted-foreground/60">{s.team === "home" ? homeName : awayName}</span>
-              </span>
-            ))}
+          <div className="flex flex-col items-center gap-1 pt-2">
+            <div className="flex flex-wrap justify-center gap-x-4 gap-y-1">
+              {matchEvent.scorers.map((s, i) => (
+                <span
+                  key={i}
+                  className="text-[12px] font-semibold text-amber-400/90 flex items-center gap-1"
+                >
+                  <Target className="w-3.5 h-3.5 shrink-0" />
+                  {s.playerName}
+                  {s.goals > 1 ? ` (${s.goals})` : ""}
+                  <span className="text-muted-foreground/60">{s.team === "home" ? homeName : awayName}</span>
+                </span>
+              ))}
+            </div>
+            {Object.entries(matchEvent.playerStats).some(([, ps]) => (ps.assists ?? 0) > 0) && (
+              <div className="flex flex-wrap justify-center gap-x-4 gap-y-1">
+                {Object.entries(matchEvent.playerStats)
+                  .filter(([, ps]) => (ps.assists ?? 0) > 0)
+                  .map(([pid, ps]) => (
+                    <span
+                      key={pid}
+                      className="text-[12px] font-semibold text-sky-400/90 flex items-center gap-1"
+                    >
+                      <span className="font-black">A</span>
+                      {matchEvent.playerNames[pid] ?? pid}
+                      {(ps.assists ?? 0) > 1 ? ` (${ps.assists})` : ""}
+                      <span className="text-muted-foreground/60">
+                        {matchEvent.playerTeams[pid] === "home" ? homeName : awayName}
+                      </span>
+                    </span>
+                  ))}
+              </div>
+            )}
           </div>
         )}
         <div
@@ -572,6 +595,19 @@ export function MatchResultScreen() {
           </div>
         </div>
       </div>
+
+      {/* Action — same placement & style as Commence Match on /match-preview */}
+      <div className="flex items-center gap-4 shrink-0 pb-2">
+        <a
+          href="/dashboard"
+          className="flex items-center gap-2 px-8 py-3 rounded-xl bg-primary text-primary-foreground font-bold text-sm uppercase tracking-wider glow-primary hover:scale-[1.02] active:scale-[0.98] transition-all no-underline border-0"
+        >
+          Continue
+          <ChevronRight className="w-4 h-4" />
+        </a>
+      </div>
+
+      <div className="h-[max(0.5rem,env(safe-area-inset-bottom))] shrink-0" aria-hidden />
     </div>
   );
 }

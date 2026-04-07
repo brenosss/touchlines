@@ -191,6 +191,12 @@ export interface GameState {
   kickoffCountdown: number;
   /** Per-player decisions computed by the game loop each tick */
   decisions: Record<number, import('./Domain/DecisionTree').PlayerDecision>;
+  /**
+   * Engine player ID of the player who last completed a pass to the current ball holder.
+   * Used to attribute assists: when the holder scores, this player gets the assist.
+   * Cleared on kickoff (goal or half-time).
+   */
+  lastPasserId: number | null;
 
   // ── Match flow ─────────────────────────────────────────────────────────────
   matchPhase: MatchPhase;

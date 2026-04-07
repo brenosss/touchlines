@@ -25,7 +25,10 @@ function adjust(playerId: number, delta: number): void {
 
 // ── Bus subscriptions ─────────────────────────────────────────────────────────
 
-gameBus.on('goalScored',    e => adjust(e.scorerId, RATING_WEIGHTS.GOAL));
+gameBus.on('goalScored',    e => {
+  adjust(e.scorerId, RATING_WEIGHTS.GOAL);
+  if (e.assistId != null) adjust(e.assistId, RATING_WEIGHTS.ASSIST);
+});
 gameBus.on('shot',          e => adjust(e.player,   RATING_WEIGHTS.SHOT));
 gameBus.on('passCompleted', e => adjust(e.player,   RATING_WEIGHTS.PASS_COMPLETED));
 gameBus.on('passFailed',    e => adjust(e.player,   RATING_WEIGHTS.PASS_FAILED));

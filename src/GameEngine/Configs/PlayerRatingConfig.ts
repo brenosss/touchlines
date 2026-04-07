@@ -9,6 +9,7 @@ export const RATING_WEIGHTS = {
 
   // Offensive
   GOAL:            +1.5,
+  ASSIST:          +1.0,
   SHOT:            +0.2,
 
   // Passing

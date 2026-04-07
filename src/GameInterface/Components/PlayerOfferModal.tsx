@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { CheckCircle2, XCircle } from "lucide-react";
 import { loadSession } from "@/GameInterface/gameSession";
 import { useGameSave } from "@/GameInterface/GameSaveProvider";
@@ -19,6 +19,21 @@ export function formatTransferFee(fee: number): string {
   return `£${(fee / 1000).toFixed(0)}K`;
 }
 
+function offerSliderConfig(transferBudget: number, avg: number, age: number) {
+  const suggested = rawTransferOfferValue(avg, age);
+  const cap = Math.max(suggested * 3, 10_000_000);
+  const max = Math.min(transferBudget, cap);
+  if (transferBudget <= 0 || max <= 0) {
+    return { min: 0, max: 0, step: 500_000, canOffer: false as const };
+  }
+  if (max >= 1_000_000) {
+    return { min: 1_000_000, max, step: 500_000, canOffer: true as const };
+  }
+  const step = 50_000;
+  const min = Math.min(step, max);
+  return { min, max, step, canOffer: true as const };
+}
+
 interface Props {
   player: DisplayPlayer | null;
   onClose: () => void;
@@ -27,26 +42,43 @@ interface Props {
 }
 
 export function PlayerOfferModal({ player, onClose, onTransferComplete }: Props) {
-  const { refresh } = useGameSave();
+  const { refresh, squad } = useGameSave();
+  const transferBudget = squad?.finances?.transferBudget ?? 0;
   const [offerFee, setOfferFee] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<TransferRecord | null>(null);
 
+  const slider = useMemo(
+    () =>
+      player
+        ? offerSliderConfig(transferBudget, player.avg, player.age)
+        : { min: 0, max: 0, step: 500_000, canOffer: false as const },
+    [player, transferBudget],
+  );
+
   useEffect(() => {
     if (player) {
-      setOfferFee(rawTransferOfferValue(player.avg, player.age));
+      const suggested = rawTransferOfferValue(player.avg, player.age);
+      if (!slider.canOffer) {
+        setOfferFee(0);
+      } else {
+        const clamped = Math.min(slider.max, Math.max(slider.min, suggested));
+        setOfferFee(clamped);
+      }
       setResult(null);
     }
-  }, [player]);
+  }, [player, transferBudget, slider.canOffer, slider.min, slider.max]);
 
   if (!player) return null;
+
+  const activePlayer = player;
 
   async function submitOffer() {
     if (submitting) return;
     const session = loadSession();
     if (!session) return;
 
-    if (!player.squadId) {
+    if (!activePlayer.squadId) {
       alert("Cannot make offer: missing club information.");
       return;
     }
@@ -57,8 +89,8 @@ export function PlayerOfferModal({ player, onClose, onTransferComplete }: Props)
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          playerId: player.id,
-          fromSquadId: player.squadId,
+          playerId: activePlayer.id,
+          fromSquadId: activePlayer.squadId,
           fee: offerFee,
         }),
       });
@@ -103,20 +135,30 @@ export function PlayerOfferModal({ player, onClose, onTransferComplete }: Props)
                 <label className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-2">
                   Transfer Fee
                 </label>
-                <div className="flex items-center gap-3">
-                  <input
-                    type="range"
-                    min={1_000_000}
-                    max={Math.max(rawTransferOfferValue(player.avg, player.age) * 3, 10_000_000)}
-                    step={500_000}
-                    value={offerFee}
-                    onChange={(e) => setOfferFee(Number(e.target.value))}
-                    className="flex-1 accent-primary"
-                  />
-                  <span className="text-xl font-black font-display text-primary w-24 text-right">
-                    {formatTransferFee(offerFee)}
-                  </span>
-                </div>
+                <p className="text-[11px] text-muted-foreground mb-2 m-0">
+                  Available transfer budget:{" "}
+                  <span className="text-yellow-400 font-semibold">{formatTransferFee(transferBudget)}</span>
+                </p>
+                {!slider.canOffer ? (
+                  <p className="text-sm text-red-400 m-0">
+                    You have no transfer budget allocated. Adjust allocation on the Finances page.
+                  </p>
+                ) : (
+                  <div className="flex items-center gap-3">
+                    <input
+                      type="range"
+                      min={slider.min}
+                      max={slider.max}
+                      step={slider.step}
+                      value={offerFee}
+                      onChange={(e) => setOfferFee(Number(e.target.value))}
+                      className="flex-1 accent-primary"
+                    />
+                    <span className="text-xl font-black font-display text-primary w-24 text-right">
+                      {formatTransferFee(offerFee)}
+                    </span>
+                  </div>
+                )}
                 <p className="text-[11px] text-muted-foreground mt-1 m-0">
                   Est. value: <span className="text-foreground/80 font-semibold">{player.value}</span>
                 </p>
@@ -133,7 +175,7 @@ export function PlayerOfferModal({ player, onClose, onTransferComplete }: Props)
                 <button
                   type="button"
                   onClick={submitOffer}
-                  disabled={submitting}
+                  disabled={submitting || !slider.canOffer}
                   className="flex-1 py-2.5 rounded-xl bg-primary text-primary-foreground text-sm font-bold uppercase tracking-wider glow-primary hover:scale-[1.02] transition-all cursor-pointer border-0 disabled:opacity-60"
                 >
                   {submitting ? "Sending…" : "Send Offer"}

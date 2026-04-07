@@ -222,11 +222,17 @@ export function FinancesScreen() {
   );
 
   useEffect(() => {
+    setBudgetSplit(null);
+  }, [session?.saveId]);
+
+  useEffect(() => {
     if (data && budgetSplit === null) {
-      // Default: 60% wages, 40% transfers
-      const pct = data.balance > 0 && data.wagesBudget > 0
-        ? Math.round((data.wagesBudget / data.balance) * 100)
-        : 60;
+      const sum = data.wagesBudget + data.transferBudget;
+      // Match saved wages vs transfer split (stable if balance drifts from allocations)
+      const pct =
+        sum > 0
+          ? Math.round((data.wagesBudget / sum) * 100)
+          : 60;
       setBudgetSplit(Math.min(90, Math.max(10, pct)));
     }
   }, [data, budgetSplit]);

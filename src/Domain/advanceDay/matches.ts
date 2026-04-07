@@ -65,6 +65,7 @@ export function buildMatchEvent(
       passesFailed: stats.passesFailed,
       shots: stats.shots,
       goals: stats.goals,
+      assists: stats.assists,
       interceptions: stats.interceptions,
       tackles: stats.tackles,
     };
@@ -112,6 +113,7 @@ export function buildMatchEvent(
         if (ps) {
           log.appearances += 1;
           log.goals += ps.goals;
+          log.assists += ps.assists;
           log.shots += ps.shots;
           log.passesCompleted += ps.passesCompleted;
           log.passesAttempted += ps.passesAttempted;

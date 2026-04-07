@@ -22,6 +22,7 @@ export interface PlayerStats {
   passesFailed:    number;
   shots:           number;
   goals:           number;
+  assists:         number;
   interceptions:   number;
   tackles:         number;
   /** Accumulated expected goals from all shots taken. */
@@ -36,6 +37,7 @@ export interface TeamStats {
   passesFailed:    number;
   shots:           number;
   goals:           number;
+  assists:         number;
   interceptions:   number;
   tackles:         number;
   xg:              number;
@@ -50,6 +52,7 @@ function emptyStats(): PlayerStats {
     passesFailed:    0,
     shots:           0,
     goals:           0,
+    assists:         0,
     interceptions:   0,
     tackles:         0,
     xg:              0,
@@ -81,7 +84,11 @@ gameBus.on('passAttempted', e => { get(e.player).passesAttempted++; notify(); })
 gameBus.on('passCompleted', e => { get(e.player).passesCompleted++; notify(); });
 gameBus.on('passFailed',    e => { get(e.player).passesFailed++;    notify(); });
 gameBus.on('shot',          e => { const s = get(e.player); s.shots++; s.xg += e.xg; notify(); });
-gameBus.on('goalScored',    e => { get(e.scorerId).goals++;         notify(); });
+gameBus.on('goalScored',    e => {
+  get(e.scorerId).goals++;
+  if (e.assistId != null) get(e.assistId).assists++;
+  notify();
+});
 
 gameBus.on('tackle',       e => { if (e.success) { get(e.player).tackles++;       notify(); } });
 gameBus.on('interception', e => { if (e.success) { get(e.player).interceptions++; notify(); } });
@@ -115,7 +122,7 @@ export function getPlayerStats(id: number): PlayerStats {
 export function getTeamStats(team: TeamId): TeamStats {
   const result: TeamStats = {
     passesAttempted: 0, passesCompleted: 0, passesFailed: 0,
-    shots: 0, goals: 0, interceptions: 0, tackles: 0, xg: 0,
+    shots: 0, goals: 0, assists: 0, interceptions: 0, tackles: 0, xg: 0,
     dribblesWon: 0, dribblesLost: 0,
   };
   for (const [id, stats] of store) {
@@ -125,6 +132,7 @@ export function getTeamStats(team: TeamId): TeamStats {
     result.passesFailed    += stats.passesFailed;
     result.shots           += stats.shots;
     result.goals           += stats.goals;
+    result.assists         += stats.assists;
     result.interceptions   += stats.interceptions;
     result.tackles         += stats.tackles;
     result.xg              += stats.xg;

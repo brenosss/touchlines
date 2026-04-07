@@ -5,7 +5,7 @@ export interface GameEvents {
   /** Emitted whenever possession or pass state changes significantly. */
   stateChanged: GameState;
   /** Emitted the moment a goal is scored. */
-  goalScored: { team: TeamId; score: { A: number; B: number }; scorerId: number };
+  goalScored: { team: TeamId; score: { A: number; B: number }; scorerId: number; assistId?: number };
   /** Emitted when a shot resolves (goal or save/miss), with full probability breakdown. */
   shotResolved: { player: number; xg: number; goalChance: number; isGoal: boolean; inPosts: boolean };
 

@@ -196,6 +196,7 @@ export function createMatchState(
     extraTimeSecond:       Math.floor(Math.random() * 6) * 60,
     presentationCountdown: PRESENTATION_DURATION,
     possessionTime:        0,
+    lastPasserId:          null,
   };
 }
 
@@ -248,7 +249,7 @@ function resetToKickoff(state: GameState, kickoffTeam: import('../types').TeamId
     positioned.find(p => p.team === kickoffTeam) ??
     positioned[0]!; // fallback: test scenarios may only have one team
   gameBus.emit('kickOff', { team: kickoffTeam, phase: 'afterGoal' });
-  return { ...state, players: positioned, ballHolderId: kickoffHolder.id, pass: null, shot: null, kickoffCountdown: 2, possessionTime: 0 };
+  return { ...state, players: positioned, ballHolderId: kickoffHolder.id, pass: null, shot: null, kickoffCountdown: 2, possessionTime: 0, lastPasserId: null };
 }
 
 /**
@@ -298,6 +299,7 @@ function switchSides(state: GameState): GameState {
     presentationCountdown: 0,
     kickoffCountdown:      2,
     possessionTime:        0,
+    lastPasserId:          null,
   };
 }
 
@@ -626,7 +628,8 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
 
       if (inPosts && isGoal) {
         const newScore = { ...s.score, [shooter.team]: s.score[shooter.team] + 1 };
-        gameBus.emit('goalScored', { team: shooter.team, score: newScore, scorerId: shooter.id });
+        const assistId = s.lastPasserId !== null && s.lastPasserId !== shooter.id ? s.lastPasserId : undefined;
+        gameBus.emit('goalScored', { team: shooter.team, score: newScore, scorerId: shooter.id, assistId });
         const concedingTeam = shooter.team === 'A' ? 'B' : 'A';
         return {
           state: resetToKickoff({ ...s, score: newScore }, concedingTeam),
@@ -647,7 +650,7 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
         if (goalKickLayout && defendingGK) gkPlayers = applySetPieceToTeam(gkPlayers, defendingGK.team, goalKickLayout);
         const newHolder = defendingGK ?? shooter;
         return {
-          state: { ...s, shot: null, ballHolderId: newHolder.id, possessionTime: 0, players: gkPlayers, kickoffCountdown: 1 },
+          state: { ...s, shot: null, ballHolderId: newHolder.id, possessionTime: 0, lastPasserId: null, players: gkPlayers, kickoffCountdown: 1 },
           passCompleted: false, tackled: false, goalScored: null,
         };
       }
@@ -692,6 +695,7 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
             ...s,
             ballHolderId: tackler.id,
             possessionTime: 0,
+            lastPasserId: null,
             players: s.players.map(p => {
               if (p.id === tackler!.id)      return { ...p, recoveryTime: DUEL_TACKLE_WIN_RECOVERY };
               if (p.id === updatedHolder.id) return { ...p, recoveryTime: DUEL_TACKLE_LOSS_RECOVERY };
@@ -823,7 +827,7 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
       if (success) {
         gameBus.emit('passFailed', { player: activePass.fromId, toId: activePass.toId });
         return {
-          state: { ...s, pass: null, ballHolderId: player.id, possessionTime: 0 },
+          state: { ...s, pass: null, ballHolderId: player.id, possessionTime: 0, lastPasserId: null },
           passCompleted: false, tackled: true, goalScored: null,
         };
       }
@@ -856,7 +860,7 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
 
     gameBus.emit('passCompleted', { player: activePass.fromId, toId: activePass.toId });
     return {
-      state: { ...s, ballHolderId: activePass.toId, pass: null },
+      state: { ...s, ballHolderId: activePass.toId, pass: null, lastPasserId: activePass.fromId },
       passCompleted: true, tackled: false, goalScored: null,
     };
   }

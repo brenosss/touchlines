@@ -17,6 +17,7 @@ export interface DisplayPlayer {
   salary: string;
   value: string;
   goals: number;
+  assists: number;
   avgRating: number;
   phase: StatusLevel;
   training: StatusLevel;
@@ -75,6 +76,7 @@ export function toDisplayPlayer(
     valueMillions: domain.valueMillions,
     nationality: nat,
     goals: log?.goals ?? 0,
+    assists: log?.assists ?? 0,
     avgRating: log ? Math.round((log.avgRating ?? 0) * 10) / 10 : 0,
     phase: Player.formToStatus(log?.recentRatings ?? []),
     training: log ? Player.trainingToStatus(log.trainingSessions) : (3 as StatusLevel),

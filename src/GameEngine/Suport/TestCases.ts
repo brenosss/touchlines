@@ -104,6 +104,8 @@ function buildState(players: GamePlayer[], ballHolderId: number): GameState {
     extraTimeFirst:        0,
     extraTimeSecond:       0,
     presentationCountdown: 0,
+    possessionTime:        0,
+    lastPasserId:          null,
   };
 }
 

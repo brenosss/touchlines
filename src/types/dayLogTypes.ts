@@ -14,6 +14,7 @@ export interface MatchPlayerStats {
   passesFailed:    number;
   shots:           number;
   goals:           number;
+  assists:         number;
   interceptions:   number;
   tackles:         number;
 }
