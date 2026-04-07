@@ -103,6 +103,25 @@ function getDistancePenalty(holder: GamePlayer, receiver: GamePlayer): number {
   return Math.min(1, dist / PASS_CONFIG.MAX_PASS_DISTANCE);
 }
 
+/**
+ * Vision range penalty — penalises passes beyond the holder's vision horizon.
+ *
+ * A player with vision=10 has no extra penalty (horizon = MAX_PASS_DISTANCE).
+ * A player with vision=1  starts getting penalised beyond 25 yards.
+ *
+ * horizon = 25 + (vision / 10) * (MAX_PASS_DISTANCE - 25)
+ * penalty = clamp((dist - horizon) / horizon, 0, 1)
+ */
+const VISION_RANGE_MIN_HORIZON = 25; // yards — low-vision players see this far clearly
+
+function getVisionRangePenalty(holder: GamePlayer, receiver: GamePlayer): number {
+  const vision   = holder.stats.withBall.vision; // 0..1
+  const horizon  = VISION_RANGE_MIN_HORIZON + vision * (PASS_CONFIG.MAX_PASS_DISTANCE - VISION_RANGE_MIN_HORIZON);
+  const dist     = Math.sqrt((receiver.x - holder.x) ** 2 + (receiver.y - holder.y) ** 2);
+  const overrun  = dist - horizon;
+  return overrun <= 0 ? 0 : Math.min(1, overrun / horizon);
+}
+
 const ATTACKING_THIRD = PITCH_LENGTH / 3; // ~38 yards from goal
 
 /**
@@ -168,13 +187,15 @@ export function scorePassToReceiver(
   const receiverSpaceScore = getReceiverSpaceScore(receiver, opponents);
   const distancePenalty    = getDistancePenalty(holder, receiver);
   const goalProximityBonus = getGoalProximityBonus(holder, receiver);
+  const visionRangePenalty = getVisionRangePenalty(holder, receiver);
 
   const baseScore =
     progressScore      * cfg.PROGRESS_WEIGHT         +
     laneScore          * cfg.LANE_WEIGHT              +
     receiverSpaceScore * cfg.RECEIVER_SPACE_WEIGHT    +
     goalProximityBonus * cfg.GOAL_PROXIMITY_WEIGHT    -
-    distancePenalty    * cfg.DISTANCE_PENALTY_WEIGHT;
+    distancePenalty    * cfg.DISTANCE_PENALTY_WEIGHT  -
+    visionRangePenalty * cfg.DISTANCE_PENALTY_WEIGHT;
 
   // Gate playerModifier by laneScore — mirrors how carry gates its playerModifier
   // by clearanceScore. A blocked pass gets little player-skill bonus; a clear pass

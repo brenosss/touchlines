@@ -31,6 +31,8 @@ export interface PlayerSeasonLog {
   tackles:     number;
   interceptions: number;
   avgRating:   number;
+  /** Last 5 match ratings (0–10), newest last. */
+  recentRatings: number[];
   trainingSessions: number;
   fitness:     number;
   morale:      number;
@@ -40,7 +42,7 @@ export function emptySeasonLog(): PlayerSeasonLog {
   return {
     appearances: 0, goals: 0, assists: 0, shots: 0,
     passesCompleted: 0, passesAttempted: 0, tackles: 0, interceptions: 0,
-    avgRating: 0, trainingSessions: 0, fitness: 75, morale: 70,
+    avgRating: 0, recentRatings: [], trainingSessions: 0, fitness: 75, morale: 70,
   };
 }
 

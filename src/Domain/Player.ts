@@ -37,11 +37,16 @@ export class Player {
     return wTotal > 0 ? wSum / wTotal : 5.0;
   }
 
-  static fitnessToStatus(fitness: number): StatusLevel {
-    if (fitness >= 85) return 5;
-    if (fitness >= 70) return 4;
-    if (fitness >= 50) return 3;
-    if (fitness >= 30) return 2;
+  /** Form band from last 5 ratings average; empty list uses 6.0 baseline. */
+  static formToStatus(recentRatings: number[]): StatusLevel {
+    const avg =
+      recentRatings.length > 0
+        ? recentRatings.reduce((a, b) => a + b, 0) / recentRatings.length
+        : 6.0;
+    if (avg >= 7.5) return 5;
+    if (avg >= 7.0) return 4;
+    if (avg >= 6.5) return 3;
+    if (avg >= 6.0) return 2;
     return 1;
   }
 

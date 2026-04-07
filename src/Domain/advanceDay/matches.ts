@@ -123,6 +123,7 @@ export function buildMatchEvent(
               prev === 0
                 ? rating
                 : +((prev * (log.appearances - 1) + rating) / log.appearances).toFixed(2);
+            log.recentRatings = [...(log.recentRatings ?? []), rating].slice(-5);
           }
           log.fitness = Math.max(0, log.fitness - +(Math.random() * 5 + 3).toFixed(1));
           log.morale = Math.min(100, log.morale + +(Math.random() * 2).toFixed(1));

@@ -24,6 +24,7 @@ function makeSeasonLog(overrides: Partial<RosterPlayer["seasonLog"]> = {}): NonN
     tackles: 0,
     interceptions: 0,
     avgRating: 0,
+    recentRatings: [],
     trainingSessions: 0,
     fitness: 70,
     morale: 70,

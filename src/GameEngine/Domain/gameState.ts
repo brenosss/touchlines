@@ -10,6 +10,8 @@ import { teamLineup } from '@/GameEngine/Domain/TeamLineup';
 import { evaluatePassLanes } from '@/GameEngine/Domain/PassLanes';
 import { PASS_CONFIG } from '@/GameEngine/Configs/PassConfig';
 import type { RosterPlayer } from '@/types/playerTypes';
+import { Player } from '@/Domain/Player';
+import { computeBuffedStats } from '@/Domain/PlayerBuffs';
 import { PITCH_LENGTH, PITCH_WIDTH, GOAL_Y_MIN, GOAL_Y_MAX } from '@/GameEngine/Domain/pitch';
 import {
   SHOT_SPEED, TACKLE_COOLDOWN, TACKLE_RANGE,
@@ -103,6 +105,12 @@ function buildTeam(
       ? byId.get(lineupId)!
       : pickForRole(players, slotDef.role, used);
     used.add(rp.id);
+    const buffed = computeBuffedStats(
+      rp.stats,
+      Player.trainingToStatus(rp.seasonLog?.trainingSessions ?? 0),
+      Player.moraleToStatus(rp.seasonLog?.morale ?? 70),
+      Player.formToStatus(rp.seasonLog?.recentRatings ?? []),
+    );
     const roleEng  = roleEngine(slotDef.role);
     // Starting position = attacking slot (used for kickoff reset via basePosition)
     const startPos = resolveBasePosition(i, attackDir, formation, 'attacking');
@@ -126,7 +134,7 @@ function buildTeam(
       attackDir,
       x:                startPos.x,
       y:                startPos.y,
-      stats:            teamLineup(rp.stats, slotDef.role),
+      stats:            teamLineup(buffed, slotDef.role),
       ballSupportScale: roleEng.ballSupportScale,
       slotIndex:        i,
       basePosition:     startPos,

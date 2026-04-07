@@ -76,7 +76,7 @@ export function toDisplayPlayer(
     nationality: nat,
     goals: log?.goals ?? 0,
     avgRating: log ? Math.round((log.avgRating ?? 0) * 10) / 10 : 0,
-    phase: log ? Player.fitnessToStatus(log.fitness) : (3 as StatusLevel),
+    phase: Player.formToStatus(log?.recentRatings ?? []),
     training: log ? Player.trainingToStatus(log.trainingSessions) : (3 as StatusLevel),
     moral: log ? Player.moraleToStatus(log.morale) : (3 as StatusLevel),
     status: "fit",

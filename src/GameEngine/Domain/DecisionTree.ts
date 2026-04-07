@@ -278,7 +278,7 @@ function decideBallHolder(player: GamePlayer, allPlayers: GamePlayer[]): PlayerD
   const ps = evalPass(player, opponents, allPlayers);
   const ca = evalCarry(player, opponents);
   const dr = evalDribble(player, opponents);
-  const actions: ActionScore[] = [sh, ps, ca, dr];
+  const actions: ActionScore[] = [sh, ca, ps, dr];
 
   const best = actions.reduce((a, b) => b.score > a.score ? b : a);
 
