@@ -28,6 +28,7 @@ import {
   INTENT_DEFENSIVE_LINE,
   DEFENSIVE_INTENT_CONFIG,
   PRESS_HOLDER_SCORING,
+  POSSESSION_PATIENCE,
 } from '@/GameEngine/Configs/DefensiveIntentConfig';
 import { PITCH_LENGTH, GOAL_Y_MIN, GOAL_Y_MAX } from '@/GameEngine/Domain/pitch';
 import { GK_MIN_COME_OUT, GK_MAX_COME_OUT, GK_COME_OUT_DIST } from '@/GameEngine/Infrastructure/ActionOutcomes';
@@ -491,6 +492,7 @@ function scoreHoldShapeIntent(
   w: DefensiveIntentWeights,
   press: IntentTacticMult,
   line: IntentTacticMult,
+  patienceT: number,
 ): number {
   let s = w.hold_shape * press.hold_shape * line.hold_shape;
   if (ctx.holderThreat < 0.25) s *= 1.15;
@@ -500,6 +502,9 @@ function scoreHoldShapeIntent(
     s *= nearGoalFactor;
   }
   if (ctx.holderInMyCorridor && ctx.distToHolder < 20) s *= 0.75;
+  // Patience exhaustion erodes shape discipline — quadratic so the effect is slow
+  // to start and accelerates the longer the opponent holds the ball.
+  s *= (1 - patienceT * patienceT * POSSESSION_PATIENCE.SHAPE_PENALTY_MAX);
   return s;
 }
 
@@ -533,11 +538,14 @@ function scorePressHolderIntent(
   line: IntentTacticMult,
   pressRangeYds: number,
   holderIsMyMark: boolean,
+  patienceT: number,
 ): number {
   let s = w.press_holder * press.press_holder * line.press_holder;
   // Within OPPORTUNISTIC_PRESS_RANGE yards, press regardless of mark assignment —
   // abandoning a chase at close range due to greedy mark-reassignment is never correct.
-  const opportunisticPress = ctx.distToHolder < DEFENSIVE_INTENT_CONFIG.OPPORTUNISTIC_PRESS_RANGE;
+  const effectiveOpportunisticRange = DEFENSIVE_INTENT_CONFIG.OPPORTUNISTIC_PRESS_RANGE
+    + patienceT * patienceT * DEFENSIVE_INTENT_CONFIG.PATIENCE_OPPORTUNISTIC_BONUS;
+  const opportunisticPress = ctx.distToHolder < effectiveOpportunisticRange;
   if (!ctx.ballHolder || (!holderIsMyMark && !ctx.isBlockingCarryLane && !opportunisticPress)) return 0;
   if (ctx.distToHolder > pressRangeYds) return 0;
 
@@ -549,6 +557,9 @@ function scorePressHolderIntent(
   s *= distanceFactor;
   s *= (0.25 + ctx.holderThreat * 0.75);
   s *= INTENT_SCALE;
+  // Patience exhaustion pushes the team to break shape and press — quadratic so
+  // the boost is negligible for the first few seconds and grows sharply after.
+  s *= (1 + patienceT * patienceT * POSSESSION_PATIENCE.PRESS_BOOST_MAX);
   return s;
 }
 
@@ -591,7 +602,7 @@ function scoreStepIntoCarryLaneIntent(
   return { score: s, carryLaneBonus };
 }
 
-function selectDefensiveIntent(ctx: DefensiveIntentContext): {
+function selectDefensiveIntent(ctx: DefensiveIntentContext, possessionTime: number): {
   intent: DefensiveIntent;
   scores: Record<DefensiveIntent, number>;
   carryLaneBonus: number;
@@ -608,9 +619,20 @@ function selectDefensiveIntent(ctx: DefensiveIntentContext): {
 
   const w = roleEngine(ctx.player.role).defensiveIntentWeights;
 
-  const holdShapeScore = scoreHoldShapeIntent(ctx, w, pressMult, lineMult);
+  // Quadratic patience ramp: slow at first, accelerates the longer the opponent
+  // holds the ball. The existing intent scores already encode situational danger —
+  // a dominant hold_shape score will resist the boost longer than a weak one.
+  // Proximity gate: defenders far from the ball are unaffected — patience should
+  // never break the shape of players on the opposite side of the pitch.
+  const rawPatienceT = Math.min(1, possessionTime / POSSESSION_PATIENCE.BASE_SECONDS);
+  const proximityFactor = Number.isFinite(ctx.distToHolder)
+    ? Math.max(0, 1 - ctx.distToHolder / DEFENSIVE_INTENT_CONFIG.PATIENCE_INFLUENCE_RADIUS)
+    : 0;
+  const patienceT = rawPatienceT * proximityFactor;
+
+  const holdShapeScore = scoreHoldShapeIntent(ctx, w, pressMult, lineMult, patienceT);
   const trackMarkScore = scoreTrackMarkIntent(ctx, w, pressMult, lineMult);
-  const pressHolderScore = scorePressHolderIntent(ctx, w, pressMult, lineMult, pressRangeYds, holderIsMyMark);
+  const pressHolderScore = scorePressHolderIntent(ctx, w, pressMult, lineMult, pressRangeYds, holderIsMyMark, patienceT);
   const { score: stepIntoCarryLaneScore, carryLaneBonus } = scoreStepIntoCarryLaneIntent(ctx, w, pressMult, lineMult);
 
   const scores: Record<DefensiveIntent, number> = {
@@ -648,6 +670,7 @@ export function evaluateDefensiveDecision(
   player: GamePlayer,
   ballHolder: GamePlayer,
   allPlayers: GamePlayer[],
+  possessionTime: number,
 ): import('@/GameEngine/Domain/DecisionTree').PlayerDecision {
   const cfg = getDefenseConfig(player.team);
 
@@ -668,7 +691,7 @@ export function evaluateDefensiveDecision(
     cfg,
   );
 
-  const { intent, scores, carryLaneBonus } = selectDefensiveIntent(ctx);
+  const { intent, scores, carryLaneBonus } = selectDefensiveIntent(ctx, possessionTime);
 
   // Cache intent — computeDefensivePosition reads this to position the player.
   _intentCache[player.id] = intent;

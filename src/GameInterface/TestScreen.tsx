@@ -204,6 +204,7 @@ export function TestScreen() {
   const [playerList, setPlayerList]             = useState<GamePlayer[]>([]);
   const [liveDecisions, setLiveDecisions]       = useState<Record<number, PlayerDecision>>({});
   const [liveBallHolder, setLiveBallHolder]     = useState<number>(-1);
+  const [liveGameState, setLiveGameState]       = useState<GameState | null>(null);
   const liveStateRef = useRef<GameState | null>(null);
   const [livePlayer, setLivePlayer] = useState<GamePlayer | null>(null);
   const lastDefensiveScoresRef = useRef<Record<number, unknown>>({});
@@ -304,6 +305,7 @@ export function TestScreen() {
       liveStateRef.current = s;
       setLiveDecisions(s.decisions);
       setLiveBallHolder(s.ballHolderId);
+      setLiveGameState(s);
       if (selectedPlayerId !== null) {
         const p = s.players.find(pl => pl.id === selectedPlayerId) ?? null;
         setLivePlayer(p);
@@ -862,7 +864,7 @@ export function TestScreen() {
         </div>
       )}
 
-      {debug && <DebugPanel gameState={activeState ?? undefined} selectedPlayerId={selectedPlayerId} ballHolderId={liveBallHolder} />}
+      {debug && <DebugPanel gameState={liveGameState ?? activeState ?? undefined} selectedPlayerId={selectedPlayerId} ballHolderId={liveBallHolder} />}
     </div>
   );
 }

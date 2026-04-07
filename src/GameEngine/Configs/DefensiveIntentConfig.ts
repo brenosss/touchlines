@@ -41,6 +41,38 @@ export const DEFENSIVE_INTENT_CONFIG = {
    * condition mid-pursuit.
    */
   OPPORTUNISTIC_PRESS_RANGE:   6,    // yds
+  /**
+   * At full patience (patienceT=1), the opportunistic press range grows by this
+   * many yards, letting more defenders become eligible to press even when the
+   * holder isn't their assigned mark.
+   * effectiveRange = OPPORTUNISTIC_PRESS_RANGE + patienceT² × this
+   */
+  PATIENCE_OPPORTUNISTIC_BONUS: 20,  // yds
+  /**
+   * Patience effects (press boost, shape penalty, opportunistic range expansion)
+   * fade linearly to zero at this distance from the ball holder.
+   * Defenders beyond this radius keep their shape regardless of how long the
+   * opponent has held the ball.
+   */
+  PATIENCE_INFLUENCE_RADIUS:   25,  // yds
+} as const;
+
+/**
+ * Possession patience — how long the defending team tolerates the opponent holding
+ * the ball before time-pressure boosts pressing and erodes hold_shape.
+ *
+ * The influence ramps as t² (quadratic), so the effect is slow to start and
+ * accelerates the longer possession goes on. The existing intent scores already
+ * encode how dangerous the situation is — a high hold_shape score will naturally
+ * resist the time boost longer than a weak one.
+ */
+export const POSSESSION_PATIENCE = {
+  /** Seconds until the quadratic ramp reaches t=1 (full effect). */
+  BASE_SECONDS:          15,
+  /** Maximum boost applied to press_holder score at t=1. */
+  PRESS_BOOST_MAX:       0.8,
+  /** Maximum reduction applied to hold_shape score at t=1. */
+  SHAPE_PENALTY_MAX:     0.4,
 } as const;
 
 /**

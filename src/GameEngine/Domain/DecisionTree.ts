@@ -326,6 +326,7 @@ export function decide(
   ballInFlight: boolean,
   allPlayers: GamePlayer[],
   offsideLine: number | null,
+  possessionTime: number,
 ): PlayerDecision {
 
   // ── With ball — unified scoring ─────────────────────────────────────────
@@ -354,5 +355,5 @@ export function decide(
   }
 
   // ── Defending decision (score-based, mirrors evaluateOffBall pattern) ────
-  return evaluateDefensiveDecision(player, ballHolder, allPlayers);
+  return evaluateDefensiveDecision(player, ballHolder, allPlayers, possessionTime);
 }

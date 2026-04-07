@@ -202,4 +202,6 @@ export interface GameState {
   extraTimeSecond: number;
   /** Real-seconds remaining in a presentation freeze (preMatch / halfTime). */
   presentationCountdown: number;
+  /** Seconds the current possessing team has held the ball continuously. Resets on possession change. */
+  possessionTime: number;
 }

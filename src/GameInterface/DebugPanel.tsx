@@ -271,6 +271,17 @@ export function DebugPanel({ gameState, selectedPlayerId, ballHolderId }: Props)
                 <span>mark: {defData.markThreat.toFixed(2)}</span>
                 <span>carry+: {defData.carryLaneBonus.toFixed(2)}</span>
               </div>
+              {gameState && (() => {
+                const t = Math.min(1, (gameState.possessionTime ?? 0) / 15);
+                const tSq = t * t;
+                return (
+                  <div className="flex gap-2 text-[9px] text-muted-foreground/50">
+                    <span>t: {t.toFixed(2)}</span>
+                    <span className="text-orange-400/70">press×{(1 + tSq * 0.8).toFixed(2)}</span>
+                    <span className="text-blue-400/70">shape×{(1 - tSq * 0.4).toFixed(2)}</span>
+                  </div>
+                );
+              })()}
             </>
           ) : null)}
 
@@ -279,6 +290,39 @@ export function DebugPanel({ gameState, selectedPlayerId, ballHolderId }: Props)
           )}
 
         </div>
+
+        {/* ── Possession timer / patience — always visible ── */}
+        {gameState && (() => {
+          const possTime  = gameState.possessionTime ?? 0;
+          const patienceT = Math.min(1, possTime / 15);
+          const patienceSq = patienceT * patienceT;
+          const holder    = gameState.players.find(p => p.id === gameState.ballHolderId);
+          const teamColor = holder?.team === 'A' ? 'text-blue-400' : 'text-red-400';
+          return (
+            <div className="border-t border-border px-3 py-2 flex flex-col gap-1">
+              <div className="flex items-center justify-between">
+                <span className="text-[9px] font-bold tracking-widest uppercase text-muted-foreground/50">Possession</span>
+                <span className={`text-[10px] font-bold tabular-nums ${teamColor}`}>
+                  Team {holder?.team ?? '?'} — {possTime.toFixed(1)}s
+                </span>
+              </div>
+              {/* Patience ramp bar */}
+              <div className="flex items-center gap-2">
+                <span className="text-[9px] text-muted-foreground/50 shrink-0 w-12">patience</span>
+                <div className="flex-1 h-1.5 bg-white/5 rounded-full overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all duration-75 ${patienceSq > 0.6 ? 'bg-orange-500' : patienceSq > 0.25 ? 'bg-yellow-500' : 'bg-emerald-500'}`}
+                    style={{ width: `${(patienceSq * 100).toFixed(1)}%` }}
+                  />
+                </div>
+                <span className="text-[9px] tabular-nums text-muted-foreground/60 w-8 text-right shrink-0">
+                  {(patienceSq * 100).toFixed(0)}%
+                </span>
+              </div>
+            </div>
+          );
+        })()}
+
       </div>
 
     </div>

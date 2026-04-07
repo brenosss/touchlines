@@ -31,7 +31,7 @@ export function teamLineup(raw: PlayerStatsRecord, role: PlayerRole): PlayerStat
 
       // ── Carrying ─────────────────────────────────────────────────────
       // GK: carryVision/Chance = 0 → bestCarryLane always returns null → always passes
-      carrySpeed:   2   + (raw.speed / 10) * 0.70,  // ~2.1–9 yds/s; acceleration burst added separately in gameState
+      carrySpeed:   5   + (raw.speed / 10) * 4.0,   // ~5–9 yds/s; acceleration burst added separately in gameState
       carryVision:  role === 'GK' ? 0 : 6 + raw.vision * 1.2,    // ~7–18 yds
       speed:        raw.speed        / 10,  // 0..1 normalised
       acceleration: raw.acceleration / 10,  // 0..1 normalised
@@ -44,7 +44,7 @@ export function teamLineup(raw: PlayerStatsRecord, role: PlayerRole): PlayerStat
     },
     withoutBall: {
       // ── Pressing ────────────────────────────────────────────────────
-      pressSpeed:   2 + (raw.speed / 10) * 0.70,  // ~2.1–9 yds/s; acceleration burst added separately in gameState
+      pressSpeed:   5 + (raw.speed / 10) * 4.0,   // ~5–9 yds/s; acceleration burst added separately in gameState
       pressRange:   PRESS_RANGE_BASE_YARDS,
       speed:        raw.speed        / 10,    // 0..1 normalised
       acceleration: raw.acceleration / 10,    // 0..1 normalised
