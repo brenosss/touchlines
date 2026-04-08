@@ -289,6 +289,7 @@ export function TestScreen() {
     setPlayerList(state.players);
     setSelectedPlayerId(null);
     setLivePlayer(null);
+    setLiveGameState(null); // clear stale state so sidebar uses the new playerList immediately
   }, [squadA, squadB, formObjA, formObjB]);
 
   useEffect(() => {

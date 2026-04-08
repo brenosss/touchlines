@@ -22,6 +22,43 @@ const DECISION_BADGE: Record<PlayerDecision["type"], { label: string; className:
   idle:                 { label: "IDLE",    className: "text-muted-foreground/20 border-muted-foreground/20" },
 };
 
+function energyBarColor(energy: number): string {
+  if (energy >= 60) return "bg-emerald-500/90";
+  if (energy >= 35) return "bg-amber-500/90";
+  return "bg-red-500/85";
+}
+
+function EnergyReadout({ energy }: { energy: number }) {
+  const v = Math.max(0, Math.min(100, energy));
+  const barClass = energyBarColor(v);
+  return (
+    <div className="flex items-center gap-2 min-w-[5.5rem] shrink-0">
+      <div className="h-1.5 flex-1 rounded-full bg-muted/80 overflow-hidden min-w-[2.5rem]">
+        <div className={`h-full rounded-full transition-[width] ${barClass}`} style={{ width: `${v}%` }} />
+      </div>
+      <span className="text-[10px] font-bold tabular-nums text-muted-foreground w-6 text-right">{Math.round(v)}</span>
+    </div>
+  );
+}
+
+function actionLabel(
+  decision: PlayerDecision | undefined,
+  isHolder: boolean,
+  isPassFrom: boolean,
+  isPassTo: boolean,
+): { label: string; className: string } {
+  if (decision && DECISION_BADGE[decision.type]) {
+    return {
+      label: DECISION_BADGE[decision.type]!.label,
+      className: DECISION_BADGE[decision.type]!.className,
+    };
+  }
+  if (isHolder) return { label: "BALL", className: "text-amber-400 border-amber-400/70" };
+  if (isPassFrom) return { label: "FROM", className: "text-blue-400 border-blue-400/70" };
+  if (isPassTo) return { label: "TO", className: "text-blue-400 border-blue-400/70" };
+  return { label: "IDLE", className: "text-muted-foreground/70 border-border/60" };
+}
+
 function PlayerRow({
   player,
   isHolder,
@@ -46,38 +83,38 @@ function PlayerRow({
   const color = TEAM_COLORS[player.team];
   const highlighted = isHolder || isPassFrom || isPassTo;
   const isLeft = side === "left";
+  const act = actionLabel(decision, isHolder, isPassFrom, isPassTo);
 
   return (
     <div
       onClick={() => onSelect?.(player.id)}
-      className={`flex items-center gap-2 px-3 py-2 border-b border-border/30 transition-colors ${
+      className={`flex flex-col gap-1 px-3 py-2 border-b border-border/30 transition-colors ${
         onSelect ? "cursor-pointer" : ""
-      } ${isLeft ? "" : "flex-row-reverse"} ${
-        isSelected ? "bg-primary/10 border-l-2 border-primary" : highlighted ? "bg-secondary/40" : "hover:bg-secondary/30"
+      } ${isSelected ? "bg-primary/10 border-l-2 border-primary" : highlighted ? "bg-secondary/40" : "hover:bg-secondary/30"} ${
+        isLeft ? "" : "items-end"
       }`}
-      style={{ borderLeft: isSelected ? undefined : (isHolder && isLeft ? `2px solid ${color}` : undefined), borderRight: isHolder && !isLeft ? `2px solid ${color}` : undefined }}
+      style={{
+        borderLeft: isSelected ? undefined : isHolder && isLeft ? `2px solid ${color}` : undefined,
+        borderRight: isHolder && !isLeft ? `2px solid ${color}` : undefined,
+      }}
     >
-      <div className={`w-2 h-2 rounded-full shrink-0`} style={{ background: color }} />
-      <span className="w-8 text-xs font-bold text-muted-foreground uppercase">{player.role}</span>
-      <span className={`flex-1 text-sm font-medium text-foreground ${isLeft ? "" : "text-right"}`}>
-        {player.name}
-      </span>
+      <div className={`flex items-center gap-2 w-full ${isLeft ? "" : "flex-row-reverse"}`}>
+        <div className={`w-2 h-2 rounded-full shrink-0`} style={{ background: color }} />
+        <span className="w-8 text-xs font-bold text-muted-foreground uppercase shrink-0">{player.role}</span>
+        <span className={`flex-1 min-w-0 text-sm font-medium text-foreground truncate ${isLeft ? "" : "text-right"}`}>
+          {player.name}
+        </span>
+        {rating !== undefined && (
+          <span className={`text-sm font-bold tabular-nums shrink-0 ${ratingTextClass10(rating)}`}>{rating.toFixed(1)}</span>
+        )}
+      </div>
 
-      {rating !== undefined && (
-        <span className={`text-sm font-bold tabular-nums ${ratingTextClass10(rating)}`}>
-          {rating.toFixed(1)}
+      <div className={`flex items-center w-full gap-2 ${isLeft ? "justify-between flex-row" : "justify-between flex-row-reverse"}`}>
+        <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase border shrink-0 ${act.className}`}>
+          {act.label}
         </span>
-      )}
-
-      {decision && DECISION_BADGE[decision.type] ? (
-        <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase border ${DECISION_BADGE[decision.type]!.className}`}>
-          {DECISION_BADGE[decision.type]!.label}
-        </span>
-      ) : (
-        <span className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase bg-secondary/50 text-muted-foreground border border-border/50">
-          {isHolder ? "BALL" : isPassFrom ? "FROM" : isPassTo ? "TO" : "IDLE"}
-        </span>
-      )}
+        <EnergyReadout energy={player.energy} />
+      </div>
     </div>
   );
 }
@@ -112,7 +149,7 @@ export function TeamPanel({
   const scoreColor = team === "A" ? "text-blue-400" : "text-red-400";
 
   return (
-    <div className="w-56 card-arcade border-r border-border flex flex-col shrink-0">
+    <div className="w-64 card-arcade border-r border-border flex flex-col shrink-0">
       <div className={`flex items-center justify-between p-4 border-b border-border ${isLeft ? "" : "flex-row-reverse"}`}>
         <div className={`flex items-center gap-2 ${isLeft ? "" : "flex-row-reverse"}`}>
           <div className={`w-2.5 h-2.5 rounded-full ${dotColor}`} />

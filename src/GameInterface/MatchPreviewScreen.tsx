@@ -1,5 +1,18 @@
 import { useState, useEffect } from "react";
-import { Cloud, MapPin, Clock, User, ChevronRight, Settings, Search, Gauge, Shield, ArrowLeftRight, TrendingUp } from "lucide-react";
+import {
+  Cloud,
+  MapPin,
+  Clock,
+  User,
+  ChevronRight,
+  Settings,
+  Search,
+  Gauge,
+  Shield,
+  ArrowLeftRight,
+  TrendingUp,
+  Play,
+} from "lucide-react";
 import { useGameSave } from "@/GameInterface/GameSaveProvider";
 import type { Squad, RosterPlayer, LeagueData } from "@/types/playerTypes";
 import { clubSlugFromSquadId, squadIdToClubSlugMap } from "@/backend/squadIdResolve";
@@ -325,14 +338,7 @@ export function MatchPreviewScreen() {
 
     void (async () => {
       try {
-        const [setupR, mySquadR, leaguesR] = await Promise.all([
-          fetch(`/api/match-setup?saveId=${encodeURIComponent(s.saveId)}`).then(async (r) => {
-            const j = (await r.json()) as Record<string, unknown>;
-            if (!r.ok) {
-              throw new Error(typeof j.error === "string" ? j.error : `match-setup failed (${r.status})`);
-            }
-            return j as unknown as MatchSetupData;
-          }),
+        const [mySquadR, leaguesR] = await Promise.all([
           fetch(`/api/saves/${s.saveId}/squad/${s.leagueSlug}/${s.clubSlug}`),
           fetch(`/api/leagues`).then((r) => r.json() as Promise<LeagueData[]>),
         ]);
@@ -351,12 +357,10 @@ export function MatchPreviewScreen() {
           myInternalId = `${s.leagueSlug}_${s.clubSlug}`;
         }
         setMySquadId(myInternalId);
-        setMatchSetup(setupR);
 
-        const calendar = fixtures;
         const currentDate = simDate ?? s.currentDate ?? "";
         const todayFixture =
-          calendar.find(
+          fixtures.find(
             (f) =>
               f.date === currentDate &&
               (f.home === myInternalId || f.away === myInternalId) &&
@@ -372,6 +376,15 @@ export function MatchPreviewScreen() {
         }
 
         setFixture(todayFixture);
+
+        const setupRes = await fetch(`/api/match-setup?saveId=${encodeURIComponent(s.saveId)}`);
+        const setupJson = (await setupRes.json()) as Record<string, unknown>;
+        if (!setupRes.ok) {
+          throw new Error(typeof setupJson.error === "string" ? setupJson.error : `match-setup failed (${setupRes.status})`);
+        }
+        const setupR = setupJson as unknown as MatchSetupData;
+        if (cancelled) return;
+        setMatchSetup(setupR);
 
         const isHome = todayFixture.home === myInternalId;
         const oppId = isHome ? todayFixture.away : todayFixture.home;
@@ -398,7 +411,7 @@ export function MatchPreviewScreen() {
     };
   }, [saveLoading, session?.saveId, session?.leagueSlug, session?.clubSlug, fixtures, simDate]);
 
-  async function handleCommenceMatch() {
+  async function handleSendAssistant() {
     if (!session || commencing) return;
     setCommencing(true);
     const matchDate = session.currentDate ?? "";
@@ -412,6 +425,10 @@ export function MatchPreviewScreen() {
     } else {
       window.location.href = "/match-result";
     }
+  }
+
+  function handleStartGame() {
+    window.location.href = "/match";
   }
 
   // ── Loading / guard states ────────────────────────────────────────────────
@@ -596,12 +613,22 @@ export function MatchPreviewScreen() {
 
         <button
           type="button"
-          onClick={handleCommenceMatch}
+          onClick={handleSendAssistant}
+          disabled={commencing}
+          className="flex items-center gap-2 px-6 py-3 rounded-xl border border-border bg-card/60 text-foreground font-bold text-sm uppercase tracking-wider hover:bg-card hover:border-border/80 transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+        >
+          {commencing ? "Simulating…" : "Send assistant"}
+          {!commencing && <ChevronRight className="w-4 h-4" />}
+        </button>
+
+        <button
+          type="button"
+          onClick={handleStartGame}
           disabled={commencing}
           className="flex items-center gap-2 px-8 py-3 rounded-xl bg-primary text-primary-foreground font-bold text-sm uppercase tracking-wider glow-primary hover:scale-[1.02] active:scale-[0.98] transition-all cursor-pointer border-0 disabled:opacity-60 disabled:cursor-not-allowed disabled:scale-100"
         >
-          {commencing ? "Simulating…" : "Commence Match"}
-          {!commencing && <ChevronRight className="w-4 h-4" />}
+          Start game
+          <Play className="w-4 h-4" />
         </button>
 
         <a

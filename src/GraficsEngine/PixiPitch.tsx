@@ -3,7 +3,7 @@ import { Application, Container, Graphics, Text, TextStyle } from "pixi.js";
 import { tickState, getBallPos } from "@/GameEngine/Domain/gameState";
 import { normalizeGameState } from "@/GameEngine/Domain/RuntimeLineup";
 import { getPassLanes } from "@/GameEngine/Domain/PassLanes";
-import { playerInterceptionCorridor, computeXG, computeOpenAngle } from "@/GameEngine/Infrastructure/ActionOutcomes";
+import { playerInterceptionCorridor, computeXG, computeOpenAngle, computeWeightedPressure } from "@/GameEngine/Infrastructure/ActionOutcomes";
 import { gameBus } from "@/GameEngine/Infrastructure/EventBus";
 import { PITCH_LENGTH, PITCH_WIDTH, GOAL_Y_MIN, GOAL_Y_MAX } from "@/GameEngine/Domain/pitch";
 import { decide } from "@/GameEngine/Domain/DecisionTree";
@@ -619,9 +619,8 @@ export function PixiPitch({
               const goalX      = attackDir === 1 ? PITCH_SPEC.lengthYds : 0;
               const distToGoal = Math.abs(goalX - ballHolder.x);
               const openAngle  = computeOpenAngle(ballHolder.x, ballHolder.y, goalX);
-              const pressure   = stateRef.current.players
-                .filter(p => p.team !== ballHolder.team)
-                .filter(p => Math.hypot(p.x - ballHolder.x, p.y - ballHolder.y) < 5).length;
+              const defenders  = stateRef.current.players.filter(p => p.team !== ballHolder.team);
+              const pressure   = computeWeightedPressure(ballHolder, defenders);
               const xg = computeXG(distToGoal, openAngle, pressure);
               shotLbl.text    = `xG ${Math.round(xg * 100)}%`;
               shotLbl.x       = hx;

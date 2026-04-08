@@ -25,7 +25,7 @@ import { evaluateCarryLane, rot } from '@/GameEngine/Domain/CarryLaneEval';
 import { evaluateOffBall } from '@/GameEngine/Domain/OffBallMovement';
 import {
   TACKLE_RANGE, DRIBBLE_ATTEMPT_RANGE, DRIBBLE_MIN_BIAS,
-  computeXG, MAX_XG, computeOpenAngle,
+  computeXG, MAX_XG, computeOpenAngle, computeWeightedPressure,
 } from '@/GameEngine/Infrastructure/ActionOutcomes';
 import { PITCH_LENGTH, GOAL_Y_MIN, GOAL_Y_MAX } from '@/GameEngine/Domain/pitch';
 import { evaluatePassLanes } from '@/GameEngine/Domain/PassLanes';
@@ -79,28 +79,44 @@ export const COMMIT_TICKS: Record<PlayerDecision['type'], number> = {
   idle:                 0,
 };
 
+// ── Action score compression ──────────────────────────────────────────────────
+
+/**
+ * Maps a raw action score [0, ∞) to (0, 1) with diminishing returns.
+ * Score can never reach 1.0 — approaching it requires exponentially better
+ * situations, so the decision space stays differentiated near the top.
+ *
+ * `strongRaw` is the raw value that represents "a strong action in this domain" —
+ * at raw=strongRaw the score is always 0.632, regardless of domain.
+ * This normalises action types with different raw ranges so they compete fairly.
+ *
+ * Per-action calibration (what raw=strongRaw means):
+ *   SHOOT (1.5) — ST at xg/threshold=1.5 → xG=0.375 at threshold=0.25 — a clear good chance
+ *   CARRY (0.9) — clear lane with decent player — a solid advancing opportunity
+ *   PASS  (0.8) — open lane to a good receiver — a quality passing option
+ *
+ * Reference points at each STRONG_RAW:
+ *   shoot: xg/thr=0.5→0.28  1.0→0.49  1.5→0.63  2.5→0.81  3.8→0.92
+ *   carry: lane=0.5→0.43    0.9→0.63  1.1→0.71  1.5→0.81
+ *   pass:  score=0.5→0.46   0.8→0.63  1.0→0.71  1.4→0.83
+ */
+function compress(raw: number, strongRaw: number = 1.0): number {
+  return 1 - Math.exp(-raw / strongRaw);
+}
+
+const SHOOT_STRONG_RAW   = 1.8;
+const CARRY_STRONG_RAW   = 0.8;
+const PASS_STRONG_RAW    = 1;
+/**
+ * Dribble raw = roleTendency×0.6 + forwardBlock×0.4, max 1.0.
+ * A winger (carryBias≈0.7) with defender fully ahead → raw≈0.82 → score 0.632.
+ */
+const DRIBBLE_STRONG_RAW = 0.8;
+
 // ── Carry lane scoring (from CarryLaneEval) ───────────────────────────────────
 // evaluateCarryLane and rot are imported from CarryLaneEval.ts and re-exported
 // so that any existing callers of DecisionTree can still use them.
 export { evaluateCarryLane, rot };
-
-/**
- * Detect a clear run on goal: no outfield defender is ahead of the carrier
- * within the lateral corridor toward goal (only the GK may be ahead).
- *
- * When true, the carrier should always carry forward — do not pass backward
- * into safety when a 1v1 with the GK is available.
- */
-function isClearRunOnGoal(player: GamePlayer, opponents: GamePlayer[]): boolean {
-  const fwd = player.attackDir;
-  for (const opp of opponents) {
-    if (opp.role === 'GK') continue; // GK ahead is expected — not a blocker
-    const forwardDist = (opp.x - player.x) * fwd;  // positive = ahead of carrier
-    if (forwardDist <= 2) continue;                  // not meaningfully ahead
-    if (Math.abs(opp.y - player.y) < CARRY_CONFIG.CLEAR_RUN_CORRIDOR) return false;
-  }
-  return true;
-}
 
 /**
  * Evaluate three carry lanes (straight to goal, ±30°) and return the best
@@ -201,13 +217,14 @@ function evalShoot(player: GamePlayer, opponents: GamePlayer[]): ActionScore {
   const dist  = Math.abs(goalX - player.x);
 
   const openAngle = computeOpenAngle(player.x, player.y, goalX);
-  const pressure  = opponents.filter(p => Math.hypot(p.x - player.x, p.y - player.y) < 5).length;
+  const pressure  = computeWeightedPressure(player, opponents);
   const xg        = computeXG(dist, openAngle, pressure);
 
-  // Scale xG by role eagerness: ST treats 0.25 xG as score=1; CB needs ~0.78 xG to reach score=1.
+  // Compress xG relative to role eagerness.
+  // SHOOT_STRONG_RAW=1.5: ST at xG=0.375 (threshold=0.25 → raw=1.5) scores 0.632.
+  // ST at xG=0.80 → raw=3.2 → score≈0.88. ST at xG=0.25 → raw=1.0 → score≈0.49.
   const threshold = SHOOT_THRESHOLD[player.role] ?? 0.50;
-  const scaled    = Math.min(xg / threshold, 1.0);
-  return { type: 'shoot', score: scaled * scaled };
+  return { type: 'shoot', score: compress(xg / threshold, SHOOT_STRONG_RAW) };
 }
 
 function evalPass(player: GamePlayer, opponents: GamePlayer[], allPlayers: GamePlayer[]): ActionScore {
@@ -217,27 +234,17 @@ function evalPass(player: GamePlayer, opponents: GamePlayer[], allPlayers: GameP
   const lanes = evaluatePassLanes(player, teammates, opponents);
   const best  = lanes.reduce((a, b) => b.score > a.score ? b : a);
 
-  // Cap at 1.0 — same ceiling as evalCarry — so pass and carry compete on the same scale.
-  return { type: 'pass', score: Math.min(1, best.score), targetId: best.toId };
+  // PASS_STRONG_RAW=0.8: a clear lane to a good receiver (raw≈0.8) scores 0.632.
+  return { type: 'pass', score: compress(best.score, PASS_STRONG_RAW), targetId: best.toId };
 }
 
-function evalCarry(player: GamePlayer, opponents: GamePlayer[]): ActionScore {
-  // Clear run on goal → always carry, score = 1
-  if (isClearRunOnGoal(player, opponents)) {
-    const goalX       = player.attackDir === 1 ? PITCH_LENGTH : 0;
-    const goalTargetY = Math.max(GOAL_Y_MIN, Math.min(GOAL_Y_MAX, player.y));
-    const tgDx = goalX - player.x;
-    const tgDy = goalTargetY - player.y;
-    const tgDist = Math.sqrt(tgDx * tgDx + tgDy * tgDy);
-    if (tgDist > 0.01) {
-      return { type: 'carry', score: 1.0, dx: tgDx / tgDist, dy: tgDy / tgDist };
-    }
-  }
-
-  const lane = getBestCarryLane(player, opponents);
+function evalCarry(player: GamePlayer, outfieldOpponents: GamePlayer[]): ActionScore {
+  // GK is already excluded by the caller — handled by the shoot decision (xG + GK effect).
+  const lane = getBestCarryLane(player, outfieldOpponents);
   if (!lane) return { type: 'carry', score: 0 };
 
-  return { type: 'carry', score: Math.min(1, lane.score), dx: lane.dx, dy: lane.dy };
+  // CARRY_STRONG_RAW=0.9: a clear lane with a solid player (raw≈0.9) scores 0.632.
+  return { type: 'carry', score: compress(lane.score, CARRY_STRONG_RAW), dx: lane.dx, dy: lane.dy };
 }
 
 function evalDribble(player: GamePlayer, opponents: GamePlayer[]): ActionScore {
@@ -267,17 +274,18 @@ function evalDribble(player: GamePlayer, opponents: GamePlayer[]): ActionScore {
 
   // Score = role says "I like dribbling" AND the defender is actually blocking me.
   // No execution quality here — that belongs in resolveDribble (gameState.ts).
-  const score = roleTendency * 0.6 + forwardBlock * 0.4;
-  return { type: 'dribble', score, targetId: closest.id };
+  const raw = roleTendency * 0.6 + forwardBlock * 0.4;
+  return { type: 'dribble', score: compress(raw, DRIBBLE_STRONG_RAW), targetId: closest.id };
 }
 
 function decideBallHolder(player: GamePlayer, allPlayers: GamePlayer[]): PlayerDecision {
-  const opponents = allPlayers.filter(p => p.team !== player.team);
+  const opponents         = allPlayers.filter(p => p.team !== player.team);
+  const outfieldOpponents = opponents.filter(p => p.role !== 'GK');
 
-  const sh = evalShoot(player, opponents);
+  const sh = evalShoot(player, opponents);          // GK included — affects pressure calc
   const ps = evalPass(player, opponents, allPlayers);
-  const ca = evalCarry(player, opponents);
-  const dr = evalDribble(player, opponents);
+  const ca = evalCarry(player, outfieldOpponents);  // GK excluded — handled by shoot decision
+  const dr = evalDribble(player, outfieldOpponents); // GK excluded — don't dribble the GK
   const actions: ActionScore[] = [sh, ca, ps, dr];
 
   const best = actions.reduce((a, b) => b.score > a.score ? b : a);
@@ -295,7 +303,7 @@ function decideBallHolder(player: GamePlayer, allPlayers: GamePlayer[]): PlayerD
   }
 
   if (best.score < MIN_ACTION_SCORE) {
-    const lane = getBestCarryLane(player, opponents);
+    const lane = getBestCarryLane(player, outfieldOpponents);
     if (lane) return { type: 'carry', dx: lane.dx, dy: lane.dy };
     return { type: 'pass' };
   }

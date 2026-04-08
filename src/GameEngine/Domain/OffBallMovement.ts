@@ -227,6 +227,17 @@ function selectOffBallIntent(ctx: OffBallContext): {
   scores.lateral_unmark *= (0.3 + ctx.localPressure * 0.7);
   scores.lateral_unmark *= (0.3 + ctx.localCrowding * 0.7);
 
+  // forward_penetration — boost when holder just received (give-and-go / burst-run pattern)
+  // Players within 15 yards make sharp forward runs when a teammate receives centrally.
+  if (ctx.ballHolder.justReceivedTicks > 0) {
+    const distToHolder = Math.sqrt(
+      (ctx.player.x - ctx.ballHolder.x) ** 2 + (ctx.player.y - ctx.ballHolder.y) ** 2,
+    );
+    if (distToHolder < 15) {
+      scores.forward_penetration += 0.35;
+    }
+  }
+
   // forward_penetration — reduce if already very far ahead or very far behind
   if (ctx.relativeAdvance > OFF_BALL_CONFIG.MAX_ADVANCE_THRESHOLD) {
     const excess  = ctx.relativeAdvance - OFF_BALL_CONFIG.MAX_ADVANCE_THRESHOLD;
@@ -377,8 +388,18 @@ function scoreOffBallTarget(
     player, dirX, dirY, ctx.goalTargetY, opponents, ctx.carryConfig,
   ));
 
-  // Separation at target
-  const separationScore = getSeparationScore(target.x, target.y, player, allPlayers);
+  // Separation at target (standard anti-clustering)
+  let separationScore = getSeparationScore(target.x, target.y, player, allPlayers);
+
+  // Same-role penalty (2× standard) — forces two STs / two CMs to split zones
+  for (const p of allPlayers) {
+    if (p.id === player.id || p.team !== player.team || p.role !== player.role) continue;
+    const d = Math.sqrt((p.x - target.x) ** 2 + (p.y - target.y) ** 2);
+    if (d < OFF_BALL_CONFIG.IDEAL_SPACING) {
+      separationScore -= (1 - d / OFF_BALL_CONFIG.IDEAL_SPACING) * OFF_BALL_CONFIG.CLUSTER_PENALTY_PER_PLAYER * 2;
+    }
+  }
+  separationScore = Math.max(0, separationScore);
 
   // Role-fit penalty
   const roleFitPenalty = getRoleFitPenalty(player, target);

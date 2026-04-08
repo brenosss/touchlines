@@ -16,7 +16,7 @@
 import type { GamePlayer, GameState } from '@/GameEngine/types';
 import { normalizeGamePlayers } from '@/GameEngine/Domain/RuntimeLineup';
 import { PASS_CONFIG } from '@/GameEngine/Configs/PassConfig';
-import { getTeamPassConfig } from '@/GameEngine/Configs/AttackConfig';
+import { getTeamPassConfig, getTeamWidth } from '@/GameEngine/Configs/AttackConfig';
 import { computeOpenAngle, MAX_OPEN_ANGLE } from '@/GameEngine/Infrastructure/ActionOutcomes';
 import { PITCH_LENGTH } from '@/GameEngine/Domain/pitch';
 
@@ -36,16 +36,33 @@ export interface PassLaneInfo {
 /**
  * Lane quality — 0..1 based on perpendicular clearance from opponents along the pass line.
  * 0 = fully blocked, 1 = fully clear.
+ *
+ * Distance-adaptive clearance: short passes use a smaller BLOCK_RADIUS so central
+ * triangles remain viable. The scale factor is tied to the team's width tactic:
+ *   narrow  → tacticFloor 0.25 — 5-yd pass uses blockR 0.75 yds
+ *   normal  → tacticFloor 0.40 — 5-yd pass uses blockR 1.20 yds
+ *   wide    → tacticFloor 0.55 — minimal change, width still rewarded
+ *
+ * At 30+ yards all tactics converge to shortFactor=1.0 (blockR = 3.0, unchanged).
  */
 function getLaneScore(
-  from: { x: number; y: number },
-  to:   { x: number; y: number },
-  opponents: GamePlayer[],
+  from:        { x: number; y: number },
+  to:          { x: number; y: number },
+  opponents:   GamePlayer[],
+  widthTactic: 'narrow' | 'normal' | 'wide' = 'normal',
 ): number {
   const vx    = to.x - from.x;
   const vy    = to.y - from.y;
   const lenSq = vx * vx + vy * vy;
   if (lenSq < 1) return 1; // same position
+
+  // Shorter passes get more lenient clearance thresholds in central zones.
+  // Tactic floor: narrow teams benefit most, wide teams benefit least.
+  const tacticFloor = widthTactic === 'narrow' ? 0.25 : widthTactic === 'normal' ? 0.40 : 0.55;
+  const passDist    = Math.sqrt(lenSq);
+  const shortFactor = Math.max(tacticFloor, Math.min(1, passDist / 30));
+  const blockR      = PASS_CONFIG.BLOCK_RADIUS * shortFactor;
+  const clearR      = PASS_CONFIG.CLEAR_RADIUS * shortFactor;
 
   let minPerpDist = Infinity;
   for (const opp of opponents) {
@@ -59,11 +76,8 @@ function getLaneScore(
   }
 
   if (minPerpDist === Infinity) return 1;
-  // Ramp from 0 (at BLOCK_RADIUS) to 1 (at CLEAR_RADIUS)
-  return Math.max(0, Math.min(1,
-    (minPerpDist - PASS_CONFIG.BLOCK_RADIUS) /
-    (PASS_CONFIG.CLEAR_RADIUS - PASS_CONFIG.BLOCK_RADIUS),
-  ));
+  // Ramp from 0 (at blockR) to 1 (at clearR)
+  return Math.max(0, Math.min(1, (minPerpDist - blockR) / (clearR - blockR)));
 }
 
 /**
@@ -181,9 +195,10 @@ export function scorePassToReceiver(
   receiver:  GamePlayer,
   opponents: GamePlayer[],
 ): number {
-  const cfg = getTeamPassConfig(holder.team);
+  const cfg         = getTeamPassConfig(holder.team);
+  const widthTactic = getTeamWidth(holder.team);
 
-  const laneScore          = getLaneScore(holder, receiver, opponents);
+  const laneScore          = getLaneScore(holder, receiver, opponents, widthTactic);
   const progressScore      = getProgressScore(holder, receiver);
   const receiverSpaceScore = getReceiverSpaceScore(receiver, opponents);
   const distancePenalty    = getDistancePenalty(holder, receiver);

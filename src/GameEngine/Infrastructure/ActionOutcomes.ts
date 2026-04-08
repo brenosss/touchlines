@@ -116,7 +116,20 @@ export const XG_DIST_SCALE      = 40;
 /** Exponent for power-law decay: exp(-(dist/scale)^power). Higher = steeper drop at distance. */
 export const XG_DIST_POWER      = 10;
 // Reference points: 7 yds → 0.98 | 12 yds → 0.92 | 18 yds → 0.74 | 25 yds → 0.45 | 35 yds → 0.11
-export const XG_PRESSURE_SCALE  = 0.2;           // per defender in pressure radius
+/**
+ * Radius (yards) within which defenders contribute pressure to xG.
+ * Zero contribution at this distance; full contribution at 0 yards.
+ */
+export const XG_PRESS_RADIUS    = 5.0;
+/**
+ * How much one "full-strength-matched" defender at 0 yards reduces xG.
+ * Calibrated so equal-strength, right-on-you → ~30% xG reduction.
+ * High-strength mismatch (10 vs 1) at 0 yards → ~60% reduction.
+ * Low-strength mismatch (1 vs 10) at 0 yards → ~2% reduction.
+ */
+export const XG_PRESSURE_SCALE  = 0.6;           // per unit of weighted pressure (see computeWeightedPressure)
+/** Minimum pressureFactor — prevents xG dropping to absolute zero even under heavy press. */
+export const XG_PRESSURE_FLOOR  = 0.10;
 export const GK_DISTANCE_SCALE  = 20;            // yards — far vs close GK threshold
 export const SHOOTER_EFFECT_MIN = 0.7;
 export const SHOOTER_EFFECT_MAX = 1.3;
@@ -138,15 +151,54 @@ function clamp(v: number, lo: number, hi: number): number {
 }
 
 /**
- * Compute pure spatial xG from position and pressure alone.
+ * Compute pure spatial xG from position and weighted pressure.
  * Does NOT include shooter or GK attributes — this is the true chance quality.
  * Range: 0..1  (naturally bounded by the formula; no artificial cap).
+ *
+ * `pressure` is the weighted pressure from `computeWeightedPressure`, not a raw count.
  */
 export function computeXG(dist: number, openAngle: number, pressure: number): number {
   const distFactor     = Math.exp(-Math.pow(dist / XG_DIST_SCALE, XG_DIST_POWER));
   const angleFactor    = clamp(openAngle / MAX_OPEN_ANGLE, 0.2, 1);
-  const pressureFactor = clamp(1 - pressure * XG_PRESSURE_SCALE, 0.5, 1);
+  const pressureFactor = clamp(1 - pressure * XG_PRESSURE_SCALE, XG_PRESSURE_FLOOR, 1);
   return clamp(distFactor * angleFactor * pressureFactor, 0, 1);
+}
+
+/**
+ * Compute weighted pressure on a shooter from a list of nearby defenders.
+ *
+ * Each defender contributes based on:
+ *   - Distance: quadratic falloff from 0 yards (full) to XG_PRESS_RADIUS yards (zero).
+ *     Squaring the linear falloff makes close defenders much more threatening.
+ *   - Strength mismatch: defender.strength² / (defender.strength² + shooter.strength²).
+ *     Uses raw 0–10 values to exaggerate mismatches — a 10-str defender on a 1-str
+ *     shooter contributes ~99% while the reverse contributes ~1%.
+ *
+ * Reference points (XG_PRESSURE_SCALE = 0.6):
+ *   Equal strength (5v5) at 0 yards  → contribution 0.50 → pressureFactor 0.70 (30% drop)
+ *   Equal strength at 2 yards        → contribution 0.22 → pressureFactor 0.87 (13% drop)
+ *   Strong def (10) vs weak att (1) at 0 yards → contribution 0.99 → pressureFactor 0.41 (59% drop)
+ *   Weak def (1) vs strong att (10) at 0 yards → contribution 0.01 → pressureFactor 0.99 (~1% drop)
+ *   Two strong defs on weak att      → total ≈ 1.98 → clamp to floor 0.10
+ */
+export function computeWeightedPressure(
+  shooter: GamePlayer,
+  defenders: GamePlayer[],
+): number {
+  const attStr = (shooter.runtimeStats.withBall.strength || 0.5) * 10; // fallback 5/10 if missing
+  const attStr2 = attStr * attStr || 0.01; // guard div/0
+  let total = 0;
+  for (const def of defenders) {
+    const d = Math.hypot(def.x - shooter.x, def.y - shooter.y);
+    if (d >= XG_PRESS_RADIUS) continue;
+    const linear      = 1 - d / XG_PRESS_RADIUS;
+    const distFactor  = linear * linear;          // quadratic: close is very threatening
+    const defStr      = (def.runtimeStats.withoutBall.strength || 0.5) * 10; // fallback 5/10 if missing
+    const defStr2     = defStr * defStr;
+    const strengthRatio = defStr2 / (defStr2 + attStr2);
+    total += distFactor * strengthRatio;
+  }
+  return total;
 }
 
 /**
@@ -318,10 +370,14 @@ export function resolveInterception(
   interceptor: GamePlayer,
   perpDist: number,
   corridor: number,
+  /** 0..1 normalised passing skill of the player who made the pass. */
+  passerSkill: number = 0,
 ): InterceptionResult {
-  const baseChance = interceptor.runtimeStats.withoutBall.interceptionChance;
-  const distFactor = Math.sqrt(Math.max(0, 1 - perpDist / corridor));
-  const chance     = baseChance * distFactor;
-  const success    = Math.random() < chance;
+  const baseChance   = interceptor.runtimeStats.withoutBall.interceptionChance;
+  const distFactor   = Math.sqrt(Math.max(0, 1 - perpDist / corridor));
+  // A 10/10 passer (passerSkill=1) reduces the final chance by 40%
+  const passerFactor = 1 - passerSkill * 0.4;
+  const chance       = baseChance * distFactor * passerFactor;
+  const success      = Math.random() < chance;
   return { success, chance };
 }

@@ -51,6 +51,8 @@ export interface WithBallStats {
   firstTouch: number;
   /** 0..1 normalised dribbling — used in 1v1 dribble resolution. */
   dribbling: number;
+  /** 0..1 normalised physical strength — resists pressure when shooting. */
+  strength: number;
 }
 
 /** Carry lane score breakdown — returned by evaluateCarryLane for debugging / tuning. */
@@ -91,6 +93,8 @@ export interface WithoutBallStats {
   gkReflex: number;
   /** 0..1 — reaching shots far from current position. */
   gkDiving: number;
+  /** 0..1 normalised physical strength — how much pressure this defender applies when close. */
+  strength: number;
 }
 
 export interface PlayerStats {
@@ -147,6 +151,12 @@ export interface GamePlayer {
    * Set on both the tackler (winner / failed) and the tackled player (loser).
    */
   recoveryTime: number;
+  /**
+   * Ticks remaining on the post-reception burst window (~0.8 s at 5 ticks/s).
+   * Set to 4 when the player receives a pass. Each tick decrements by 1.
+   * While > 0 and an opponent is within 6 yards, the receiver bursts away to create space.
+   */
+  justReceivedTicks: number;
   /** Short-term decision memory — prevents re-deciding every tick for stable decisions. */
   decisionMemory: import('./Domain/DecisionTree').DecisionMemory;
 }

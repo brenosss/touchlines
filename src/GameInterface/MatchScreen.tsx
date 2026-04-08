@@ -14,6 +14,8 @@ import type { RosterPlayer } from "@/types/playerTypes";
 import type { TacticsSave } from "@/types/tacticsTypes";
 import { DEFAULT_TACTICS } from "@/types/tacticsTypes";
 import { loadSession } from "@/GameInterface/gameSession";
+
+const MATCH_END_TO_RESULT_MS = 3500;
 import { applyTeamTacticsConfig } from "@/GameEngine/Configs/DefenseConfig";
 import { applyTeamAttackConfig } from "@/GameEngine/Configs/AttackConfig";
 import { TeamPanel } from "@/GameInterface/TeamPanel";
@@ -71,6 +73,7 @@ export function MatchScreen() {
   const [selectedPlayerId, setSelectedPlayerId] = useState<number | null>(null);
   const goalTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const overlayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const matchEndFinalizeRef = useRef(false);
 
   // Load match setup — team A requires saved tactics + 11-man lineup (see /api/match-setup?saveId=…)
   useEffect(() => {
@@ -189,10 +192,37 @@ export function MatchScreen() {
   }, []);
 
   useEffect(() => {
-    return gameBus.on("matchEnd", () => {
+    const unsub = gameBus.on("matchEnd", () => {
       if (overlayTimerRef.current) clearTimeout(overlayTimerRef.current);
       setMatchOverlay("matchEnd");
+      if (matchEndFinalizeRef.current) return;
+      matchEndFinalizeRef.current = true;
+
+      const session = loadSession();
+      const saveId = session?.saveId;
+      const matchDate = session?.currentDate ?? "";
+
+      overlayTimerRef.current = setTimeout(() => {
+        void (async () => {
+          if (saveId) {
+            try {
+              await fetch(`/api/advance-day/${encodeURIComponent(saveId)}`, { method: "POST" });
+            } catch {
+              // still navigate — day log may exist
+            }
+          }
+          if (matchDate) {
+            window.location.href = `/match-result?date=${encodeURIComponent(matchDate)}`;
+          } else {
+            window.location.href = "/match-result";
+          }
+        })();
+      }, MATCH_END_TO_RESULT_MS);
     });
+    return () => {
+      unsub();
+      if (overlayTimerRef.current) clearTimeout(overlayTimerRef.current);
+    };
   }, []);
 
   useEffect(() => {
@@ -231,7 +261,12 @@ export function MatchScreen() {
         scoringTeam={goalFlash?.team ?? null}
         score={goalFlash?.score ?? gameState.score}
       />
-      <MatchOverlay kind={matchOverlay} score={score} />
+      <MatchOverlay
+        kind={matchOverlay}
+        score={score}
+        primaryColorA={teamAMeta?.primaryColor}
+        primaryColorB={teamBMeta?.primaryColor}
+      />
 
       {/* Scoreboard Header */}
       <header className="bg-card/80 backdrop-blur-sm border-b border-border px-4 py-3 shrink-0">

@@ -181,9 +181,9 @@ export function assignMarkTargets(
       if (assignedOpps.has(opp.id)) continue;
       const dx = def.x - opp.x;
       const dy = def.y - opp.y;
-      const dist2 = dx * dx + dy * dy;
-      if (dist2 < bestDist2) {
-        bestDist2 = dist2;
+      const d2 = dx * dx + dy * dy;
+      if (d2 < bestDist2) {
+        bestDist2 = d2;
         bestOppId = opp.id;
       }
     }
@@ -191,6 +191,36 @@ export function assignMarkTargets(
     if (bestOppId !== -1) {
       assignments.set(def.id, bestOppId);
       assignedOpps.add(bestOppId);
+    }
+  }
+
+  // Swap-improve: if swapping any two defenders' marks reduces total distance, do it.
+  // Converges in one pass for most real situations (rarely needs more than one).
+  const playerById = new Map(allPlayers.map(p => [p.id, p]));
+  const defIds = [...assignments.keys()];
+  let improved = true;
+  while (improved) {
+    improved = false;
+    for (let i = 0; i < defIds.length; i++) {
+      for (let j = i + 1; j < defIds.length; j++) {
+        const defA = playerById.get(defIds[i])!;
+        const defB = playerById.get(defIds[j])!;
+        const oppAId = assignments.get(defIds[i])!;
+        const oppBId = assignments.get(defIds[j])!;
+        const oppA = playerById.get(oppAId)!;
+        const oppB = playerById.get(oppBId)!;
+
+        const currentCost = (defA.x - oppA.x) ** 2 + (defA.y - oppA.y) ** 2
+                          + (defB.x - oppB.x) ** 2 + (defB.y - oppB.y) ** 2;
+        const swappedCost = (defA.x - oppB.x) ** 2 + (defA.y - oppB.y) ** 2
+                          + (defB.x - oppA.x) ** 2 + (defB.y - oppA.y) ** 2;
+
+        if (swappedCost < currentCost) {
+          assignments.set(defIds[i], oppBId);
+          assignments.set(defIds[j], oppAId);
+          improved = true;
+        }
+      }
     }
   }
 
@@ -583,7 +613,11 @@ function scoreStepIntoCarryLaneIntent(
   s *= (0.10 + ctx.holderThreat * 0.90);
   s *= Math.max(0.10, 1 - ctx.frontBlocker * 0.90);
 
-  if (!ctx.holderInMyCorridor) s *= 0.4;
+  // Corridor gate: defenders far laterally from the carrier should hesitate before
+  // abandoning shape — UNLESS the threat is high, in which case they must respond
+  // regardless of lateral offset. At low threat: ×0.40 (same gate as before).
+  // At max threat: ×1.0 (no penalty — a dangerous carry demands a response).
+  if (!ctx.holderInMyCorridor) s *= Math.min(1.0, 0.40 + ctx.holderThreat * 0.60);
 
   // Goal-side position modifier: being already goal-side is ideal (+30%).
   // Not yet goal-side is NOT a disqualifier — penalise proportionally to how

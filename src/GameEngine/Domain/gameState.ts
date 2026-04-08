@@ -28,7 +28,8 @@ import {
   DRIBBLE_RESOLUTION_RANGE,
   CARRY_ACCEL_SPEED_BOOST,
   MAX_INTERCEPTION_CORRIDOR, playerInterceptionCorridor,
-  computeShotAim, computeXG, computeOpenAngle, resolveShot, resolveTackle, resolveInterception, resolveDribble,
+  computeShotAim, computeXG, computeOpenAngle, computeWeightedPressure,
+  resolveShot, resolveTackle, resolveInterception, resolveDribble,
 } from '@/GameEngine/Infrastructure/ActionOutcomes';
 import { getInterceptionPerpDist } from './PositionalAwareness';
 import { getDefenseConfig } from '@/GameEngine/Configs/DefenseConfig';
@@ -153,6 +154,7 @@ function buildTeam(
       targetPosition:   startPos,
       bounds,
       recoveryTime:     0,
+      justReceivedTicks: 0,
       decisionMemory:   EMPTY_DECISION_MEMORY,
     };
   });
@@ -346,10 +348,8 @@ function startShot(state: GameState): GameState {
   const goalX     = shooter.attackDir === 1 ? PITCH_LENGTH : 0;
   const dist      = Math.abs(goalX - shooter.x);
   const openAngle = computeOpenAngle(shooter.x, shooter.y, goalX);
-  const pressure  = state.players
-    .filter(p => p.team !== shooter.team)
-    .filter(p => Math.hypot(p.x - shooter.x, p.y - shooter.y) < 5)
-    .length;
+  const defenders = state.players.filter(p => p.team !== shooter.team);
+  const pressure  = computeWeightedPressure(shooter, defenders);
   const xg = computeXG(dist, openAngle, pressure);
 
   gameBus.emit('shot', { player: shooter.id, xg });
@@ -491,9 +491,12 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
     matchTime:      newMatchTime,
     tackleCooldown: Math.max(0, state.tackleCooldown - dt),
     // Drain per-player recovery debuffs
-    players: state.players.map(p =>
-      p.recoveryTime > 0 ? { ...p, recoveryTime: Math.max(0, p.recoveryTime - dt) } : p,
-    ),
+    players: state.players.map(p => {
+      const updates: Partial<typeof p> = {};
+      if (p.recoveryTime > 0) updates.recoveryTime = Math.max(0, p.recoveryTime - dt);
+      if (p.justReceivedTicks > 0) updates.justReceivedTicks = p.justReceivedTicks - 1;
+      return Object.keys(updates).length > 0 ? { ...p, ...updates } : p;
+    }),
   };
 
   const holder  = s.players.find(p => p.id === s.ballHolderId)!;
@@ -646,9 +649,16 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
       if (dist < 0.01) return { ...player, targetPosition: target };
 
       const baseSpeed    = player.runtimeStats.withoutBall.pressSpeed;
+      // Off-ball runners within 15 yards of a holder who just received get an
+      // acceleration burst to model supporting players reading the reception.
+      const holderJustReceived = holder.justReceivedTicks > 0
+        && isOffBallRun
+        && (holder.x - player.x) ** 2 + (holder.y - player.y) ** 2 < 225; // 15*15
       const accelBurst   = isPressing
         ? player.runtimeStats.withoutBall.acceleration * getDefenseConfig(player.team).PRESS_ACCEL_SPEED_BOOST
-        : 0;
+        : holderJustReceived
+          ? player.runtimeStats.withoutBall.acceleration * CARRY_ACCEL_SPEED_BOOST
+          : 0;
       const recoveryMult = player.recoveryTime > 0 ? DUEL_RECOVERY_SPEED_FACTOR : 1;
       const step = Math.min((baseSpeed + accelBurst) * recoveryMult * dt, dist);
       return {
@@ -779,6 +789,38 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
       return { state: startShot(s), passCompleted: false, tackled: false, goalScored: null };
     }
 
+    // ── Post-reception burst — "receive and turn" ─────────────────────────────
+    // When a player just received a pass and has an opponent within 6 yards,
+    // burst away from them to create the extra yard of space before deciding.
+    {
+      const carrier0 = s.players.find(p => p.id === s.ballHolderId)!;
+      if (carrier0.justReceivedTicks > 0) {
+        let nearestOpp: GamePlayer | null = null;
+        let nearestDistSq = Infinity;
+        for (const p of s.players) {
+          if (p.team === carrier0.team) continue;
+          const dSq = (p.x - carrier0.x) ** 2 + (p.y - carrier0.y) ** 2;
+          if (dSq < nearestDistSq) { nearestDistSq = dSq; nearestOpp = p; }
+        }
+
+        if (nearestOpp && nearestDistSq < 36) { // 6*6 yards
+          const odx = carrier0.x - nearestOpp.x;
+          const ody = carrier0.y - nearestOpp.y;
+          const olen = Math.sqrt(odx * odx + ody * ody);
+          if (olen >= 0.01) {
+            const burstSpeed = carrier0.runtimeStats.withBall.carrySpeed
+              * (0.4 + carrier0.runtimeStats.withBall.dribbling * 0.6);
+            const step = burstSpeed * dt;
+            const newX = Math.max(0, Math.min(PITCH_LENGTH, carrier0.x + (odx / olen) * step));
+            const newY = Math.max(0, Math.min(PITCH_WIDTH,  carrier0.y + (ody / olen) * step));
+            const updated = { ...carrier0, x: newX, y: newY, targetPosition: { x: newX, y: newY } };
+            s = { ...s, players: s.players.map(p => p.id === updated.id ? updated : p) };
+            return { state: s, passCompleted: false, tackled: false, goalScored: null };
+          }
+        }
+      }
+    }
+
     if (holderDecision?.type === 'carry') {
       const carrier = s.players.find(p => p.id === s.ballHolderId)!;
       const wb      = carrier.runtimeStats.withBall;
@@ -883,7 +925,9 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
         players: applyStaminaCost(s.players, player.id, 'interception'),
       };
       const interceptorNow = s.players.find(p => p.id === player.id)!;
-      const { success, chance } = resolveInterception(interceptorNow, perpDist, corridor);
+      const passer = s.players.find(p => p.id === activePass.fromId);
+      const passerSkill = passer?.runtimeStats.withBall.passingSkill ?? 0;
+      const { success, chance } = resolveInterception(interceptorNow, perpDist, corridor, passerSkill);
       gameBus.emit('interception', { player: player.id, success, chance });
       if (success) {
         gameBus.emit('passFailed', { player: activePass.fromId, toId: activePass.toId });
@@ -921,7 +965,15 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
 
     gameBus.emit('passCompleted', { player: activePass.fromId, toId: activePass.toId });
     return {
-      state: { ...s, ballHolderId: activePass.toId, pass: null, lastPasserId: activePass.fromId },
+      state: {
+        ...s,
+        ballHolderId: activePass.toId,
+        pass: null,
+        lastPasserId: activePass.fromId,
+        players: s.players.map(p =>
+          p.id === activePass.toId ? { ...p, justReceivedTicks: 4 } : p,
+        ),
+      },
       passCompleted: true, tackled: false, goalScored: null,
     };
   }

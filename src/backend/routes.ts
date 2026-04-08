@@ -4,8 +4,9 @@ import { transferRoutes } from "@/backend/transfers";
 import { saveService } from "@/backend/SaveService";
 import type { SaveMeta } from "@/backend/SaveService";
 import { readdir } from "fs/promises";
-import type { Squad } from "@/types/playerTypes";
+import type { Squad, RosterPlayer } from "@/types/playerTypes";
 import { emptySeasonLog } from "@/types/playerTypes";
+import type { Formation } from "@/GameEngine/types";
 import { simulateMatch } from "@/GameEngine/Domain/SimulateMatch";
 import { DEFAULT_TACTICS } from "@/types/tacticsTypes";
 import type { TacticsSave } from "@/types/tacticsTypes";
@@ -152,7 +153,8 @@ export const apiRoutes = {
 
   /**
    * Returns everything the match screen needs to start a live game.
-   * With `?saveId=…`, the user's club must have tactics on disk with a full 11-player lineup
+   * With `?saveId=…`, the opponent is the club from today’s **calendar fixture** (same as match preview),
+   * not an arbitrary standings row. The user's club must have tactics on disk with a full 11-player lineup
    * and a valid formation file — otherwise 400/404. Without `saveId`, falls back to the latest save
    * and may synthesize tactics defaults (legacy).
    */
@@ -180,12 +182,43 @@ export const apiRoutes = {
     const league    = leagues.find((l) => l.slug === save.leagueSlug);
     const myInternalId = mySquad.id;
     const idToClubSlug = league ? squadIdToClubSlugMap(league.standings) : undefined;
-    const oppRow     = league?.standings.find((s) => s.squadId !== myInternalId);
-    const oppSlug    = oppRow ? clubSlugFromSquadId(oppRow.squadId, save.leagueSlug, idToClubSlug) : null;
 
-    let opponentSquad = null;
-    if (oppSlug) {
+    let opponentSquad: Squad | null = null;
+
+    if (saveIdParam) {
+      const currentDate = save.currentDate ?? "";
+      if (!currentDate) {
+        return Response.json({ error: "save has no currentDate" }, { status: 400 });
+      }
+      const season = await saveService.getSeason(save.id);
+      const calendar = season?.calendar ?? [];
+      const todayFixture = calendar.find(
+        (f) =>
+          f.date === currentDate &&
+          (f.home === myInternalId || f.away === myInternalId) &&
+          !f.played,
+      );
+      if (!todayFixture) {
+        return Response.json(
+          { error: "no unplayed match for your club on the current date" },
+          { status: 400 },
+        );
+      }
+      const oppId = todayFixture.home === myInternalId ? todayFixture.away : todayFixture.home;
+      const oppSlug = clubSlugFromSquadId(oppId, save.leagueSlug, idToClubSlug);
+      if (!oppSlug) {
+        return Response.json({ error: "could not resolve opponent club" }, { status: 400 });
+      }
       opponentSquad = await saveService.getSquad(save.id, save.leagueSlug, oppSlug);
+      if (!opponentSquad) {
+        return Response.json({ error: "opponent squad not found" }, { status: 404 });
+      }
+    } else {
+      const oppRow = league?.standings.find((s) => s.squadId !== myInternalId);
+      const oppSlug = oppRow ? clubSlugFromSquadId(oppRow.squadId, save.leagueSlug, idToClubSlug) : null;
+      if (oppSlug) {
+        opponentSquad = await saveService.getSquad(save.id, save.leagueSlug, oppSlug);
+      }
     }
 
     const tacticsRaw = await saveService.getTactics(save.id);
@@ -327,6 +360,145 @@ export const apiRoutes = {
       players: playerStats,
     });
   },
+  /**
+   * Formation balance test — simulates every formation pair with identical 10/10 squads.
+   * Returns averaged stats so you can compare how balanced the formations are.
+   *
+   * Query params:
+   *   matches  Number of games per matchup (default 10, max 50)
+   *
+   * Example: GET /api/debug/formation-balance?matches=20
+   */
+  "/api/debug/formation-balance": async (req: Request) => {
+    const url = new URL(req.url);
+    const matchesPerPair = parseInt(url.searchParams.get("matches") ?? "10");
+
+    // Only the three formations currently in use
+    const ACTIVE_FORMATIONS: Record<string, string> = {
+      '4-3-3': 'Three forwards up top with midfield control and defensive stability.',
+      '4-4-2': 'Paired strikers backed by a balanced flat four across midfield.',
+      '3-5-2': 'Five midfielders dominate possession with wing-backs providing width.',
+    };
+    const formations: Formation[] = await Promise.all(
+      Object.keys(ACTIVE_FORMATIONS).map(
+        id => Bun.file(`${FORMATIONS_DIR}/${id}.json`).json() as Promise<Formation>,
+      ),
+    );
+
+    // Build a 10/10 squad with a player for every detailed role
+    const maxStats = {
+      passing: 10, vision: 10, finishing: 10, dribbling: 10,
+      speed: 10, acceleration: 10, tackling: 10, pressing: 10,
+      stamina: 10, heading: 10, strength: 10, reflex: 10, jump: 10,
+    };
+    const roleSlots: Array<[string, string[]]> = [
+      ['GK1',  ['GK']],
+      ['LB1',  ['LB']],
+      ['RB1',  ['RB']],
+      ['LWB1', ['LWB']],
+      ['RWB1', ['RWB']],
+      ['CB1',  ['CB']],
+      ['CB2',  ['CB']],
+      ['CB3',  ['CB']],
+      ['CDM1', ['CDM']],
+      ['CDM2', ['CDM']],
+      ['CM1',  ['CM']],
+      ['CM2',  ['CM']],
+      ['CM3',  ['CM']],
+      ['LM1',  ['LM']],
+      ['RM1',  ['RM']],
+      ['CAM1', ['CAM']],
+      ['LW1',  ['LW']],
+      ['RW1',  ['RW']],
+      ['ST1',  ['ST']],
+      ['ST2',  ['ST']],
+    ];
+    const perfectSquad: Squad = {
+      id: 'perfect',
+      name: 'Perfect XI',
+      colors: ['#3b82f6', '#ffffff'],
+      money: 0,
+      players: roleSlots.map(([name, positions], i): RosterPlayer => ({
+        id: `p${i}`,
+        name,
+        age: 25,
+        squadId: 'perfect',
+        preferredFoot: 'right',
+        positions,
+        stats: { ...maxStats },
+        profile: { summary: '', archetype: '' },
+        seasonLog: emptySeasonLog(),
+      })),
+    };
+
+    // Build all unique formation pairs
+    const pairs: [Formation, Formation][] = [];
+    for (let i = 0; i < formations.length; i++) {
+      for (let j = i + 1; j < formations.length; j++) {
+        pairs.push([formations[i], formations[j]]);
+      }
+    }
+
+    // Run every pair in its own Bun worker so all pairs execute in parallel.
+    // Each worker has an isolated module registry — Statistics/PlayerRating
+    // singletons never collide across workers.
+    const totalStart = performance.now();
+    const WORKER_URL  = new URL('./formationBalanceWorker.ts', import.meta.url);
+
+    const matchups = await Promise.all(
+      pairs.map(([fA, fB]) => new Promise<unknown>((resolve, reject) => {
+        const worker = new Worker(WORKER_URL);
+        worker.onmessage = (e) => { resolve(e.data); worker.terminate(); };
+        worker.onerror   = (e) => { reject(e);       worker.terminate(); };
+        worker.postMessage({ squad: perfectSquad, formationA: fA, formationB: fB, matchCount: matchesPerPair });
+      })),
+    );
+
+    // Aggregate per-formation summary across all matchups it appeared in
+    const formationSummary: Record<string, {
+      totalWins: number; totalLosses: number; totalDraws: number; totalGames: number;
+      totalGoals: number; totalShots: number; totalXg: number;
+    }> = {};
+    for (const f of formations) {
+      formationSummary[f.id] = { totalWins: 0, totalLosses: 0, totalDraws: 0, totalGames: 0, totalGoals: 0, totalShots: 0, totalXg: 0 };
+    }
+    type MatchupResult = Awaited<(typeof matchups)[number]> & {
+      formationA: string; formationB: string; matches: number; draws: number;
+      teamA: { wins: number; avgGoals: number; avgShots: number; avgXg: number };
+      teamB: { wins: number; avgGoals: number; avgShots: number; avgXg: number };
+    };
+    for (const mu of matchups as MatchupResult[]) {
+      const sa = formationSummary[mu.formationA];
+      const sb = formationSummary[mu.formationB];
+      const n  = mu.matches;
+      sa.totalWins   += mu.teamA.wins;  sa.totalLosses += mu.teamB.wins; sa.totalDraws += mu.draws;
+      sb.totalWins   += mu.teamB.wins;  sb.totalLosses += mu.teamA.wins; sb.totalDraws += mu.draws;
+      sa.totalGames  += n;              sb.totalGames  += n;
+      sa.totalGoals  += mu.teamA.avgGoals * n; sb.totalGoals  += mu.teamB.avgGoals * n;
+      sa.totalShots  += mu.teamA.avgShots * n; sb.totalShots  += mu.teamB.avgShots * n;
+      sa.totalXg     += mu.teamA.avgXg    * n; sb.totalXg     += mu.teamB.avgXg    * n;
+    }
+    const r2 = (v: number) => Math.round(v * 100) / 100;
+    const summary = Object.entries(formationSummary).map(([id, s]) => ({
+      formation:   id,
+      description: ACTIVE_FORMATIONS[id] ?? '',
+      winRate:     r2(s.totalWins   / s.totalGames * 100),
+      drawRate:    r2(s.totalDraws  / s.totalGames * 100),
+      lossRate:    r2(s.totalLosses / s.totalGames * 100),
+      avgGoals:    r2(s.totalGoals  / s.totalGames),
+      avgShots:    r2(s.totalShots  / s.totalGames),
+      avgXg:       r2(s.totalXg     / s.totalGames),
+    })).sort((a, b) => b.winRate - a.winRate);
+
+    return Response.json({
+      totalDurationMs: Math.round(performance.now() - totalStart),
+      matchesPerPair,
+      formations: formations.map(f => f.id),
+      summary,
+      matchups,
+    });
+  },
+
   "/api/debug/snapshot": async (req: Request) => {
     if (req.method !== 'POST') return new Response('Method Not Allowed', { status: 405 });
     try {

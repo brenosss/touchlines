@@ -41,6 +41,7 @@ export function teamLineup(raw: PlayerStatsRecord, role: PlayerRole): PlayerStat
       vision:       raw.vision    / 10,  // 0..1 — spot best options
       firstTouch:   raw.dribbling / 10, // 0..1 — receiver control (from dribbling on roster)
       dribbling:    raw.dribbling  / 10, // 0..1 — 1v1 dribble resolution
+      strength:     (raw.strength ?? 5) / 10, // 0..1 — resists press pressure when shooting
     },
     withoutBall: {
       // ── Pressing ────────────────────────────────────────────────────
@@ -59,6 +60,7 @@ export function teamLineup(raw: PlayerStatsRecord, role: PlayerRole): PlayerStat
       gkPositioning: role === 'GK' ? raw.pressing / 10 : 0,
       gkReflex:      role === 'GK' ? raw.reflex   / 10 : 0,
       gkDiving:      role === 'GK' ? raw.jump     / 10 : 0,
+      strength:      (raw.strength ?? 5) / 10, // 0..1 — physical presence when pressing
     },
   };
 }

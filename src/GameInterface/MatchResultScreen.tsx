@@ -596,7 +596,7 @@ export function MatchResultScreen() {
         </div>
       </div>
 
-      {/* Action — same placement & style as Commence Match on /match-preview */}
+      {/* Action — same placement & style as primary actions on /match-preview */}
       <div className="flex items-center gap-4 shrink-0 pb-2">
         <a
           href="/dashboard"
