@@ -39,6 +39,7 @@ import { OFF_BALL_CONFIG } from '@/GameEngine/Configs/OffBallConfig';
 import { ATTACK_CONFIG } from '@/GameEngine/Configs/AttackConfig';
 import { getFormationSetPieces, generateKickoffLayout } from '@/GameEngine/Domain/SetPieceLayouts';
 import { applySetPieceToTeam, enforceKickoffCircleRule } from '@/GameEngine/Domain/SetPiecePositioning';
+import { evaluateAiSubstitutions, shouldCheckAiSubs } from '@/GameEngine/Domain/AiSubstitution';
 
 export { PITCH_LENGTH, PITCH_WIDTH, GOAL_Y_MIN, GOAL_Y_MAX } from '@/GameEngine/Domain/pitch';
 
@@ -96,68 +97,144 @@ function pickForRole(players: RosterPlayer[], role: PlayerRole, used: Set<string
   return players.find(p => !used.has(p.id)) ?? players[0]!;
 }
 
+/**
+ * Maps any position string (including abstract codes like "CF", "DM", "AM",
+ * "Defender", "Midfielder", "Forward") to a valid engine PlayerRole.
+ */
+const POSITION_TO_ROLE: Record<string, PlayerRole> = {
+  GK: 'GK',
+  CB: 'CB', LB: 'LB', RB: 'RB', LWB: 'LWB', RWB: 'RWB',
+  CDM: 'CDM', DM: 'CDM',
+  CM: 'CM',
+  CAM: 'CAM', AM: 'CAM',
+  LM: 'LM', RM: 'RM',
+  LW: 'LW', RW: 'RW',
+  ST: 'ST', CF: 'ST',
+  // Abstract labels from API Football pipeline
+  Defender: 'CB', Midfielder: 'CM', Forward: 'ST', Attacker: 'ST',
+};
+
+function toValidPlayerRole(pos: string): PlayerRole {
+  return POSITION_TO_ROLE[pos] ?? 'CM';
+}
+
+function buildGamePlayerForSlot(
+  rp: RosterPlayer,
+  slotDef: { role: PlayerRole; yRange?: number },
+  slotIndex: number,
+  formation: Formation,
+  team: TeamId,
+  engineId: number,
+): GamePlayer {
+  const attackDir = (team === 'A' ? 1 : -1) as 1 | -1;
+  const buffed = computeBuffedStats(
+    rp.stats,
+    Player.trainingToStatus(rp.seasonLog?.trainingSessions ?? 0),
+    Player.moraleToStatus(rp.seasonLog?.morale ?? 70),
+    Player.formToStatus(rp.seasonLog?.recentRatings ?? []),
+  );
+  const roleEng  = roleEngine(slotDef.role);
+  const startPos = resolveBasePosition(slotIndex, attackDir, formation, 'attacking');
+  const yRange   = slotDef.yRange ?? roleEng.yRange;
+  const slotY    = startPos.y;
+  const xBoundsA = roleEng.bounds;
+  const xBounds  = team === 'A' ? xBoundsA : mirrorBounds({ ...xBoundsA, minY: 0, maxY: 74 });
+  const bounds   = {
+    minX: xBounds.minX,
+    maxX: xBounds.maxX,
+    minY: Math.max(0,           slotY - yRange),
+    maxY: Math.min(PITCH_WIDTH, slotY + yRange),
+  };
+  const baseStats = teamLineup(buffed, slotDef.role);
+  // Use persisted fitness as starting energy (falls back to full if no history).
+  const energy = Math.max(0, Math.min(100, rp.seasonLog?.fitness ?? 100));
+  return {
+    id:               engineId,
+    rosterId:         rp.id,
+    name:             rp.name,
+    team,
+    role:             slotDef.role,
+    attackDir,
+    x:                startPos.x,
+    y:                startPos.y,
+    baseStats,
+    runtimeStats:     getRuntimeLineup(baseStats, { energy }),
+    energy,
+    stamina:          buffed.stamina,
+    ballSupportScale: roleEng.ballSupportScale,
+    slotIndex,
+    basePosition:     startPos,
+    targetPosition:   startPos,
+    bounds,
+    recoveryTime:     0,
+    justReceivedTicks: 0,
+    decisionMemory:   EMPTY_DECISION_MEMORY,
+  };
+}
+
 function buildTeam(
   players: RosterPlayer[],
   formation: Formation,
   team: TeamId,
   idOffset: number,
   lineup?: string[],
-): GamePlayer[] {
-  const attackDir = (team === 'A' ? 1 : -1) as 1 | -1;
+): { starters: GamePlayer[]; bench: GamePlayer[]; usedIds: Set<string> } {
   const used  = new Set<string>();
   const byId  = new Map(players.map(p => [p.id, p]));
-  return formation.attacking.map((slotDef, i) => {
+  const starters = formation.attacking.map((slotDef, i) => {
     // Use explicit lineup slot if valid, otherwise fall back to role-based pick
     const lineupId = lineup?.[i];
     const rp = (lineupId && byId.has(lineupId) && !used.has(lineupId))
       ? byId.get(lineupId)!
       : pickForRole(players, slotDef.role, used);
     used.add(rp.id);
+    return buildGamePlayerForSlot(rp, slotDef, i, formation, team, idOffset + i + 1);
+  });
+
+  // Build bench from remaining squad members in squad order
+  const bench: GamePlayer[] = [];
+  let benchIdOffset = idOffset + 100; // bench IDs start well above the 11 starters
+  for (const rp of players) {
+    if (used.has(rp.id)) continue;
+    const naturalRole = toValidPlayerRole(rp.positions?.[0] ?? 'CM');
+    const roleEng = roleEngine(naturalRole);
+    const attackDir = (team === 'A' ? 1 : -1) as 1 | -1;
     const buffed = computeBuffedStats(
       rp.stats,
       Player.trainingToStatus(rp.seasonLog?.trainingSessions ?? 0),
       Player.moraleToStatus(rp.seasonLog?.morale ?? 70),
       Player.formToStatus(rp.seasonLog?.recentRatings ?? []),
     );
-    const roleEng  = roleEngine(slotDef.role);
-    // Starting position = attacking slot (used for kickoff reset via basePosition)
-    const startPos = resolveBasePosition(i, attackDir, formation, 'attacking');
-    // Y bounds: slot-level yRange takes precedence over role default.
-    // This is a purely tactical value — nothing to do with player speed.
-    const yRange   = slotDef.yRange ?? roleEng.yRange;
-    const slotY    = startPos.y;
-    const xBoundsA = roleEng.bounds;
-    const xBounds  = team === 'A' ? xBoundsA : mirrorBounds({ ...xBoundsA, minY: 0, maxY: 74 });
-    const bounds   = {
-      minX: xBounds.minX,
-      maxX: xBounds.maxX,
-      minY: Math.max(0,           slotY - yRange),
-      maxY: Math.min(PITCH_WIDTH, slotY + yRange),
-    };
-    const baseStats = teamLineup(buffed, slotDef.role);
-    const energy = 100;
-    return {
-      id:               idOffset + i + 1,
+    const baseStats = teamLineup(buffed, naturalRole);
+    const energy = Math.max(0, Math.min(100, rp.seasonLog?.fitness ?? 100));
+    // Bench players have placeholder positions — overwritten when they sub in
+    const dummyPos = { x: 0, y: 0 };
+    const dummyBounds = { minX: 0, maxX: PITCH_LENGTH, minY: 0, maxY: PITCH_WIDTH };
+    bench.push({
+      id:               benchIdOffset++,
+      rosterId:         rp.id,
       name:             rp.name,
       team,
-      role:             slotDef.role,
+      role:             naturalRole,
       attackDir,
-      x:                startPos.x,
-      y:                startPos.y,
+      x:                dummyPos.x,
+      y:                dummyPos.y,
       baseStats,
       runtimeStats:     getRuntimeLineup(baseStats, { energy }),
       energy,
       stamina:          buffed.stamina,
       ballSupportScale: roleEng.ballSupportScale,
-      slotIndex:        i,
-      basePosition:     startPos,
-      targetPosition:   startPos,
-      bounds,
+      slotIndex:        -1,
+      basePosition:     dummyPos,
+      targetPosition:   dummyPos,
+      bounds:           dummyBounds,
       recoveryTime:     0,
       justReceivedTicks: 0,
       decisionMemory:   EMPTY_DECISION_MEMORY,
-    };
-  });
+    });
+  }
+
+  return { starters, bench, usedIds: used };
 }
 
 /**
@@ -178,8 +255,10 @@ export function createMatchState(
   lineupA?:   string[],
   lineupB?:   string[],
 ): GameState {
-  const teamA   = buildTeam(playersA, formationA, 'A', 0, lineupA);
-  const teamB   = buildTeam(playersB, formationB, 'B', 11, lineupB);
+  const teamAResult = buildTeam(playersA, formationA, 'A', 0, lineupA);
+  const teamBResult = buildTeam(playersB, formationB, 'B', 11, lineupB);
+  const teamA = teamAResult.starters;
+  const teamB = teamBResult.starters;
 
   // Team A kicks off — apply kickOff to A, kickOffDefend to B
   const spA = getFormationSetPieces(formationA.id);
@@ -195,6 +274,13 @@ export function createMatchState(
 
   return {
     players,
+    benchA:                teamAResult.bench,
+    benchB:                teamBResult.bench,
+    substitutions:         [],
+    subsRemainingA:        5,
+    subsRemainingB:        5,
+    pendingSubsA:          [],
+    pendingSubsB:          [],
     formationA,
     formationB,
     ballHolderId:          kickoffHolder.id,
@@ -211,6 +297,182 @@ export function createMatchState(
     presentationCountdown: PRESENTATION_DURATION,
     possessionTime:        0,
     lastPasserId:          null,
+  };
+}
+
+// ── Dead-ball detection ───────────────────────────────────────────────────────
+
+/**
+ * Returns true when play is suspended and substitutions can be executed.
+ * Add new dead-ball conditions here as the game gains fouls, corners, etc.
+ */
+export function isDeadBall(state: GameState): boolean {
+  // Post-goal freeze, GK save / goal-kick, offside, second-half kickoff
+  if (state.kickoffCountdown > 0) return true;
+  // Half-time presentation window
+  if (state.matchPhase === 'halfTime') return true;
+  // GK in possession — treat as a valid sub window
+  const holder = state.players.find(p => p.id === state.ballHolderId);
+  if (holder?.role === 'GK') return true;
+  return false;
+}
+
+// ── Substitution execution ────────────────────────────────────────────────────
+
+/**
+ * Immediately swap `outPlayerId` (on-pitch) for `inPlayerId` (bench).
+ * The incoming player inherits the outgoing player's slot, role, position, and bounds.
+ * Does NOT check `subsRemaining` — callers must validate that themselves.
+ */
+export function performSubstitution(
+  state: GameState,
+  team: TeamId,
+  outPlayerId: number,
+  inPlayerId: number,
+): GameState {
+  const bench = team === 'A' ? state.benchA : state.benchB;
+  const outPlayer = state.players.find(p => p.id === outPlayerId && p.team === team);
+  const inPlayer  = bench.find(p => p.id === inPlayerId);
+  if (!outPlayer || !inPlayer) return state;
+
+  const formation = team === 'A' ? state.formationA : state.formationB;
+  const slotDef   = formation.attacking[outPlayer.slotIndex];
+  const role      = slotDef?.role ?? outPlayer.role;
+
+  // Use the incoming player's existing baseStats (built at lineup time for their natural role).
+  // We don't have their raw PlayerStatsRecord anymore so we keep the existing stats as-is.
+  const newBaseStats = inPlayer.baseStats;
+
+  const incoming: GamePlayer = {
+    ...inPlayer,
+    id:             outPlayer.id, // keep same engine ID for stats tracking
+    role,
+    slotIndex:      outPlayer.slotIndex,
+    attackDir:      outPlayer.attackDir,
+    x:              outPlayer.x,
+    y:              outPlayer.y,
+    basePosition:   outPlayer.basePosition,
+    targetPosition: outPlayer.targetPosition,
+    bounds:         outPlayer.bounds,
+    ballSupportScale: roleEngine(role).ballSupportScale,
+    baseStats:      newBaseStats,
+    runtimeStats:   getRuntimeLineup(newBaseStats, { energy: inPlayer.energy }),
+    decisionMemory: EMPTY_DECISION_MEMORY,
+    recoveryTime:   0,
+    justReceivedTicks: 0,
+  };
+
+  const matchMinute = Math.floor(
+    (state.matchTime / 2700) * 45 + (state.matchPhase === 'secondHalf' ? 45 : 0),
+  );
+
+  const record: import('../types').SubstitutionRecord = {
+    team,
+    playerOutId:       outPlayerId,
+    playerOutName:     outPlayer.name,
+    playerOutRosterId: outPlayer.rosterId,
+    playerInId:        inPlayerId,
+    playerInName:      inPlayer.name,
+    playerInRosterId:  inPlayer.rosterId,
+    matchMinute,
+  };
+
+  // Transfer ball if outgoing player held it
+  let ballHolderId = state.ballHolderId;
+  if (ballHolderId === outPlayerId) {
+    const nearest = state.players
+      .filter(p => p.team === team && p.id !== outPlayerId)
+      .sort((a, b) => distSq(a, outPlayer) - distSq(b, outPlayer));
+    ballHolderId = nearest[0]?.id ?? ballHolderId;
+  }
+
+  const newPlayers = state.players.map(p => p.id === outPlayerId ? incoming : p);
+  const newBench   = bench.filter(p => p.id !== inPlayerId);
+
+  return {
+    ...state,
+    players:         newPlayers,
+    benchA:          team === 'A' ? newBench : state.benchA,
+    benchB:          team === 'B' ? newBench : state.benchB,
+    subsRemainingA:  team === 'A' ? state.subsRemainingA - 1 : state.subsRemainingA,
+    subsRemainingB:  team === 'B' ? state.subsRemainingB - 1 : state.subsRemainingB,
+    substitutions:   [...state.substitutions, record],
+    ballHolderId,
+  };
+}
+
+/**
+ * Process all pending substitutions for a team, capped by remaining subs.
+ */
+function flushPendingSubs(state: GameState, team: TeamId): GameState {
+  const pending = team === 'A' ? state.pendingSubsA : state.pendingSubsB;
+  if (pending.length === 0) return state;
+
+  let s = {
+    ...state,
+    pendingSubsA: team === 'A' ? [] : state.pendingSubsA,
+    pendingSubsB: team === 'B' ? [] : state.pendingSubsB,
+  };
+
+  for (const req of pending) {
+    const subsLeft = team === 'A' ? s.subsRemainingA : s.subsRemainingB;
+    if (subsLeft <= 0) break;
+    s = performSubstitution(s, team, req.outId, req.inId);
+  }
+
+  return s;
+}
+
+// ── Formation change mid-match ────────────────────────────────────────────────
+
+/**
+ * Swap one team's formation without substituting any players.
+ * Each on-pitch player retains their current energy but gets a new role,
+ * base position, bounds, and recomputed stats.
+ */
+export function changeFormation(
+  state: GameState,
+  team: TeamId,
+  newFormation: Formation,
+): GameState {
+  const teamPlayers = state.players.filter(p => p.team === team);
+  const attackDir   = (team === 'A' ? 1 : -1) as 1 | -1;
+
+  const updated = teamPlayers.map((p, arrIndex) => {
+    const slotIndex = p.slotIndex >= 0 ? p.slotIndex : arrIndex;
+    const slotDef   = newFormation.attacking[slotIndex];
+    if (!slotDef) return p;
+    const role     = slotDef.role;
+    const roleEng  = roleEngine(role);
+    const startPos = resolveBasePosition(slotIndex, attackDir, newFormation, 'attacking');
+    const yRange   = slotDef.yRange ?? roleEng.yRange;
+    const xBoundsA = roleEng.bounds;
+    const xBounds  = team === 'A' ? xBoundsA : mirrorBounds({ ...xBoundsA, minY: 0, maxY: 74 });
+    const bounds   = {
+      minX: xBounds.minX,
+      maxX: xBounds.maxX,
+      minY: Math.max(0,           startPos.y - yRange),
+      maxY: Math.min(PITCH_WIDTH, startPos.y + yRange),
+    };
+    // Keep existing baseStats — we no longer have the raw PlayerStatsRecord post-lineup.
+    // The formation change adjusts movement bounds and base positions; stats stay as-is.
+    return {
+      ...p,
+      role,
+      slotIndex,
+      basePosition:    startPos,
+      bounds,
+      ballSupportScale: roleEng.ballSupportScale,
+      runtimeStats:    getRuntimeLineup(p.baseStats, { energy: p.energy }),
+    };
+  });
+
+  const otherPlayers = state.players.filter(p => p.team !== team);
+  return {
+    ...state,
+    players:    [...otherPlayers, ...updated].sort((a, b) => a.id - b.id),
+    formationA: team === 'A' ? newFormation : state.formationA,
+    formationB: team === 'B' ? newFormation : state.formationB,
   };
 }
 
@@ -451,7 +713,13 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
     if (countdown <= 0) {
       return noop(switchSides(state));
     }
-    return noop({ ...state, presentationCountdown: countdown });
+    // Flush pending subs during the half-time window before the second half starts
+    let htState = { ...state, presentationCountdown: countdown };
+    if (htState.pendingSubsA.length > 0 || htState.pendingSubsB.length > 0) {
+      htState = flushPendingSubs(htState, 'A');
+      htState = flushPendingSubs(htState, 'B');
+    }
+    return noop(htState);
   }
 
   if (state.matchPhase === 'matchEnd') {
@@ -481,9 +749,14 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
     }
   }
 
-  // Post-goal freeze — drain countdown, hold all state
+  // Post-goal freeze — drain countdown, hold all state; flush pending subs during the freeze
   if (state.kickoffCountdown > 0) {
-    return noop({ ...state, matchTime: newMatchTime, kickoffCountdown: Math.max(0, state.kickoffCountdown - dt) });
+    let frozenState = { ...state, matchTime: newMatchTime, kickoffCountdown: Math.max(0, state.kickoffCountdown - dt) };
+    if (frozenState.pendingSubsA.length > 0 || frozenState.pendingSubsB.length > 0) {
+      frozenState = flushPendingSubs(frozenState, 'A');
+      frozenState = flushPendingSubs(frozenState, 'B');
+    }
+    return noop(frozenState);
   }
 
   let s: GameState = {
@@ -498,6 +771,26 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
       return Object.keys(updates).length > 0 ? { ...p, ...updates } : p;
     }),
   };
+
+  // GK fake-stop: flush pending subs when GK holds the ball
+  if (s.pendingSubsA.length > 0 || s.pendingSubsB.length > 0) {
+    const currentHolder = s.players.find(p => p.id === s.ballHolderId);
+    if (currentHolder?.role === 'GK') {
+      s = flushPendingSubs(s, 'A');
+      s = flushPendingSubs(s, 'B');
+    }
+  }
+
+  // ── AI substitution evaluation (second half only, periodic) ───────────────
+  // In live matches, only Team B (opponent) is AI-controlled; in headless mode,
+  // SimulateMatch passes aiTeams = ['A', 'B'] via the optional parameter below.
+  if (s.matchPhase === 'secondHalf' && shouldCheckAiSubs(s.matchTime, dt * TIME_SCALE)) {
+    // Team B is always AI in live matches; `aiTeams` can override for headless sim
+    const subsB = evaluateAiSubstitutions(s, 'B');
+    if (subsB.length > 0) {
+      s = { ...s, pendingSubsB: [...s.pendingSubsB, ...subsB] };
+    }
+  }
 
   const holder  = s.players.find(p => p.id === s.ballHolderId)!;
   const inFlight = s.pass !== null || s.shot !== null;

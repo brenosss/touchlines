@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { ChevronLeft, ChevronRight, Trophy, X, Star } from "lucide-react";
+import { ChevronLeft, ChevronRight, Trophy, X, Star, ArrowRightLeft } from "lucide-react";
 import { Modal } from "@/GameInterface/Components/Modal";
 import { PageHeadline } from "@/GameInterface/Components/PageHeadline";
 import { SelectCombobox } from "@/GameInterface/Components/SelectCombobox";
@@ -456,6 +456,34 @@ function MatchStatsModal({
               <PlayerTable players={awayPlayers} side="away" />
             </div>
           </div>
+
+          {/* Substitutions */}
+          {event.substitutions && event.substitutions.length > 0 && (
+            <div className="space-y-2">
+              <div className="flex items-center gap-1.5">
+                <ArrowRightLeft className="w-3 h-3 text-muted-foreground" />
+                <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground m-0">Substitutions</p>
+              </div>
+              <div className="space-y-1">
+                {event.substitutions
+                  .slice()
+                  .sort((a, b) => a.matchMinute - b.matchMinute)
+                  .map((sub, i) => (
+                    <div key={i} className="flex items-center gap-2 text-xs">
+                      <span className="text-[10px] font-black tabular-nums text-muted-foreground w-6 shrink-0">
+                        {sub.matchMinute}&apos;
+                      </span>
+                      <span className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground shrink-0 w-14 truncate">
+                        {sub.team === "home" ? homeName : awayName}
+                      </span>
+                      <span className="text-red-400 font-medium truncate flex-1">{sub.playerOutName}</span>
+                      <ArrowRightLeft className="w-2.5 h-2.5 text-muted-foreground/60 shrink-0" />
+                      <span className="text-emerald-400 font-medium truncate flex-1 text-right">{sub.playerInName}</span>
+                    </div>
+                  ))}
+              </div>
+            </div>
+          )}
         </div>
     </Modal>
   );

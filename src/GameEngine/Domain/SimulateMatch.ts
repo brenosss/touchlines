@@ -14,6 +14,7 @@ import type { GameState, GamePlayer, Formation } from '@/GameEngine/types';
 import { tickState, createMatchState } from '@/GameEngine/Domain/gameState';
 import { initStats, getAllPlayerStats, getTeamStats } from '@/GameEngine/Domain/Statistics';
 import { initRatings, getAllRatings } from '@/GameEngine/Domain/PlayerRating';
+import { evaluateAiSubstitutions, shouldCheckAiSubs } from '@/GameEngine/Domain/AiSubstitution';
 import type { PlayerStats as MatchPlayerStats, TeamStats } from '@/GameEngine/Domain/Statistics';
 import type { Squad } from '@/types/playerTypes';
 
@@ -33,6 +34,8 @@ export interface MatchResult {
   playerRatings: Record<number, number>;
   /** Full player list — useful for mapping IDs to names */
   players:       GamePlayer[];
+  /** All substitutions made by either team during the match. */
+  substitutions: import('@/GameEngine/types').SubstitutionRecord[];
   durationMs:    number;
 }
 
@@ -116,6 +119,11 @@ export function simulateMatch(
     if (s.presentationCountdown > 0) {
       s = { ...s, presentationCountdown: 0 };
     }
+    // In headless simulation both teams are AI-controlled — evaluate subs for Team A too
+    if (s.matchPhase === 'secondHalf' && shouldCheckAiSubs(s.matchTime, SIM_DT * (2700 / 150))) {
+      const subsA = evaluateAiSubstitutions(s, 'A');
+      if (subsA.length > 0) s = { ...s, pendingSubsA: [...s.pendingSubsA, ...subsA] };
+    }
     s = tickState(s, SIM_DT).state;
     ticks++;
   }
@@ -126,6 +134,7 @@ export function simulateMatch(
     playerStats:   getAllPlayerStats(),
     playerRatings: getAllRatings(),
     players:       s.players,
+    substitutions: s.substitutions,
     durationMs:    performance.now() - startMs,
   };
 }

@@ -52,6 +52,57 @@ export function autoFillLineup(slots: FormationSlot[], players: RosterPlayer[]):
 }
 
 /**
+ * Like `autoFillLineup` but factors in `seasonLog.fitness` so fatigued players
+ * are deprioritised for starting positions. Used by AI clubs for initial lineup selection.
+ *
+ * Score blend: 70 % weighted stat score + 30 % fitness (0–100 normalised to 0–1 scale).
+ */
+export function autoFillLineupWithEnergy(slots: FormationSlot[], players: RosterPlayer[]): string[] {
+  const used = new Set<string>();
+  const result: string[] = new Array(slots.length).fill('');
+
+  function blendedScore(p: RosterPlayer, role: string): number {
+    const stat    = Player.weightedScore(p.stats, role);
+    const fitness = (p.seasonLog?.fitness ?? 100) / 100;
+    return stat * 0.7 + fitness * 10 * 0.3; // fitness scaled to same ~0–10 range
+  }
+
+  // First pass: best role-matched player per slot
+  for (let i = 0; i < slots.length; i++) {
+    const role = slots[i]!.role;
+    const roleMain = getMainRole(role);
+    const candidates = players
+      .filter(
+        (p) =>
+          !used.has(p.id) &&
+          (p.positions.includes(role) || getMainRole(p.positions[0] ?? 'CM') === roleMain),
+      )
+      .sort((a, b) => blendedScore(b, role) - blendedScore(a, role));
+
+    if (candidates[0]) {
+      result[i] = candidates[0].id;
+      used.add(candidates[0].id);
+    }
+  }
+
+  // Second pass: fill remaining slots
+  for (let i = 0; i < slots.length; i++) {
+    if (result[i]) continue;
+    const role = slots[i]!.role;
+    const remaining = players
+      .filter((p) => !used.has(p.id))
+      .sort((a, b) => blendedScore(b, role) - blendedScore(a, role));
+
+    if (remaining[0]) {
+      result[i] = remaining[0].id;
+      used.add(remaining[0].id);
+    }
+  }
+
+  return result;
+}
+
+/**
  * Returns true when the player's primary role does not match the slot's role at the main-role level
  * (GK / Defender / Midfielder / Forward). Detailed codes (CB vs LB) no longer matter — only whether
  * the slot and the player's main position are in the same band.

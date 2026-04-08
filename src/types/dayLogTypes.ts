@@ -38,6 +38,15 @@ export interface PlayerDevelopmentChange {
   changes:    StatLevelChange[];
 }
 
+export interface MatchSubstitution {
+  team:           "home" | "away";
+  playerOutId:    string;
+  playerOutName:  string;
+  playerInId:     string;
+  playerInName:   string;
+  matchMinute:    number;
+}
+
 export interface MatchEvent {
   kind:          "match";
   fixtureId:     string;
@@ -54,6 +63,8 @@ export interface MatchEvent {
   /** Maps rosterPlayerId → "home" | "away". */
   playerTeams:   Record<string, "home" | "away">;
   scorers:       Scorer[];
+  /** Substitutions made during the match, in chronological order. */
+  substitutions: MatchSubstitution[];
   /** Attribute level-ups/downs that occurred this match. */
   developmentChanges: PlayerDevelopmentChange[];
   durationMs:    number;

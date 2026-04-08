@@ -143,7 +143,9 @@ def api_fetch(path: str) -> dict:
         try:
             response = requests.get(url, headers=headers, timeout=30)
             response.raise_for_status()
-            body = response.json()
+            # JSON is UTF-8 (RFC 8259). Decode bytes explicitly so we never rely on
+            # charset sniffing / wrong Content-Type, which produced mojibake (e.g. Dodô → DodÃ´).
+            body = json.loads(response.content.decode("utf-8"))
 
             errors = body.get("errors")
             if errors:

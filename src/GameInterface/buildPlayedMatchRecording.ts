@@ -47,10 +47,12 @@ export function buildPlayedMatchRecording(
 
   const playerStats: PlayedMatchRecording["playerStats"] = {};
   const playerRatings: Record<string, number> = {};
+  const playerEnergy: Record<string, number> = {};
 
   for (const gp of gameState.players) {
     const rid = nameToRoster.get(gp.name);
     if (!rid) continue;
+    playerEnergy[rid] = Math.max(0, Math.min(100, gp.energy));
     const ps = getPlayerStats(gp.id);
     playerStats[rid] = {
       passesAttempted: ps.passesAttempted,
@@ -67,6 +69,18 @@ export function buildPlayedMatchRecording(
 
   const durationMs = Math.max(0, Math.round((gameState.matchTime ?? 0) * 1000));
 
+  // Map engine SubstitutionRecord to roster IDs for persistence
+  const substitutions: import("@/types/dayLogTypes").MatchSubstitution[] = (gameState.substitutions ?? []).map((sub) => ({
+    team: sub.team === "A"
+      ? (myIsHome ? "home" : "away")
+      : (myIsHome ? "away" : "home"),
+    playerOutId:   sub.playerOutRosterId,
+    playerOutName: sub.playerOutName,
+    playerInId:    sub.playerInRosterId,
+    playerInName:  sub.playerInName,
+    matchMinute:   sub.matchMinute,
+  }));
+
   return {
     fixtureId: fixture.id,
     score,
@@ -76,6 +90,8 @@ export function buildPlayedMatchRecording(
     },
     playerStats,
     playerRatings,
+    playerEnergy,
+    substitutions,
     durationMs,
   };
 }

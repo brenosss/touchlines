@@ -34,6 +34,10 @@ export interface PlayedMatchRecording {
   teamStats: { home: MatchTeamStats; away: MatchTeamStats };
   playerStats: Record<string, MatchPlayerStats>;
   playerRatings: Record<string, number>;
+  /** Roster id → engine energy 0–100 at full-time (persisted as `seasonLog.fitness`). */
+  playerEnergy: Record<string, number>;
+  /** Substitutions made during the match, in chronological order. */
+  substitutions: import("@/types/dayLogTypes").MatchSubstitution[];
   durationMs: number;
 }
 
@@ -42,6 +46,7 @@ function finalizeSquadsAfterMatch(
   awaySquad: Squad,
   playerStats: Record<string, MatchPlayerStats>,
   playerRatings: Record<string, number>,
+  playerEnergy: Record<string, number> | undefined,
 ): {
   updatedHome: Squad;
   updatedAway: Squad;
@@ -73,7 +78,12 @@ function finalizeSquadsAfterMatch(
                 : +((prev * (log.appearances - 1) + rating) / log.appearances).toFixed(2);
             log.recentRatings = [...(log.recentRatings ?? []), rating].slice(-5);
           }
-          log.fitness = Math.max(0, log.fitness - +(Math.random() * 5 + 3).toFixed(1));
+          const endEnergy = playerEnergy?.[p.id];
+          if (typeof endEnergy === "number" && Number.isFinite(endEnergy)) {
+            log.fitness = Math.max(0, Math.min(100, endEnergy));
+          } else {
+            log.fitness = Math.max(0, log.fitness - +(Math.random() * 5 + 3).toFixed(1));
+          }
           log.morale = Math.min(100, log.morale + +(Math.random() * 2).toFixed(1));
         }
         return { ...pl, seasonLog: log };
@@ -166,6 +176,7 @@ export function buildMatchEventFromRecording(
     awaySquad,
     recording.playerStats,
     recording.playerRatings,
+    recording.playerEnergy,
   );
 
   const event: MatchEvent = {
@@ -182,6 +193,7 @@ export function buildMatchEventFromRecording(
     playerNames,
     playerTeams,
     scorers,
+    substitutions: recording.substitutions ?? [],
     developmentChanges: [...homeDevChanges, ...awayDevChanges],
     durationMs: recording.durationMs,
   };
@@ -240,6 +252,12 @@ export function buildMatchEvent(
     playerRatings[key] = rating;
   }
 
+  const playerEnergy: Record<string, number> = {};
+  for (const gp of result.players) {
+    const rosterId = engineIdToRosterId.get(gp.id);
+    if (rosterId) playerEnergy[rosterId] = Math.max(0, Math.min(100, gp.energy));
+  }
+
   const playerNames: Record<string, string> = {};
   const playerTeams: Record<string, "home" | "away"> = {};
   for (const [engId, rosterId] of engineIdToRosterId.entries()) {
@@ -266,7 +284,16 @@ export function buildMatchEvent(
   scorers.sort((a, b) => b.goals - a.goals);
 
   const { updatedHome: devHome, updatedAway: devAway, homeDevChanges, awayDevChanges } =
-    finalizeSquadsAfterMatch(homeSquad, awaySquad, playerStats, playerRatings);
+    finalizeSquadsAfterMatch(homeSquad, awaySquad, playerStats, playerRatings, playerEnergy);
+
+  const substitutions: import("@/types/dayLogTypes").MatchSubstitution[] = result.substitutions.map((sub) => ({
+    team: sub.team === "A" ? "home" : "away",
+    playerOutId:   sub.playerOutRosterId,
+    playerOutName: sub.playerOutName,
+    playerInId:    sub.playerInRosterId,
+    playerInName:  sub.playerInName,
+    matchMinute:   sub.matchMinute,
+  }));
 
   const event: MatchEvent = {
     kind: "match",
@@ -297,6 +324,7 @@ export function buildMatchEvent(
     playerNames,
     playerTeams,
     scorers,
+    substitutions,
     developmentChanges: [...homeDevChanges, ...awayDevChanges],
     durationMs: result.durationMs,
   };

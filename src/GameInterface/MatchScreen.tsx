@@ -1,9 +1,9 @@
 import { useState, useEffect, useRef, useMemo } from "react";
 import type { Fixture } from "@/types/calendarTypes";
 import type { Squad } from "@/types/playerTypes";
-import { Pause, Play, BarChart3, Settings } from "lucide-react";
+import { Pause, Play, BarChart3, Settings, ArrowRightLeft } from "lucide-react";
 import { PixiPitch } from "@/GraficsEngine/PixiPitch";
-import { createMatchState } from "@/GameEngine/Domain/gameState";
+import { createMatchState, changeFormation } from "@/GameEngine/Domain/gameState";
 import { gameBus } from "@/GameEngine/Infrastructure/EventBus";
 import { setDebugMode } from "@/GameEngine/Suport/DebugLog";
 import { initRatings, getAllRatings } from "@/GameEngine/Domain/PlayerRating";
@@ -11,10 +11,12 @@ import { initStats } from "@/GameEngine/Domain/Statistics";
 import "@/GameEngine/Suport/DebugSubscriber";
 import "@/GameInterface/Broadcast/BroadcastSubscriber";
 import "@/GameEngine/Domain/Statistics";
-import type { GameState, TeamId, Formation } from "@/GameEngine/types";
+import type { GameState, TeamId, Formation, PendingSub } from "@/GameEngine/types";
 import type { TacticsSave } from "@/types/tacticsTypes";
 import { DEFAULT_TACTICS } from "@/types/tacticsTypes";
 import { loadSession } from "@/GameInterface/gameSession";
+import { formationForSimId } from "@/Domain/matchFormations";
+import { SubstitutionPanel } from "@/GameInterface/SubstitutionPanel";
 
 const MATCH_END_TO_RESULT_MS = 3500;
 import { applyTeamTacticsConfig } from "@/GameEngine/Configs/DefenseConfig";
@@ -67,6 +69,7 @@ export function MatchScreen() {
   const [showStats, setShowStats] = useState(false);
   const [paused, setPaused] = useState(false);
   const [gameSpeed, setGameSpeed] = useState(1);
+  const [showSubPanel, setShowSubPanel] = useState(false);
   const [goalFlash, setGoalFlash] = useState<{
     team: TeamId;
     score: { A: number; B: number };
@@ -197,6 +200,12 @@ export function MatchScreen() {
     gameStateRef.current = gameState;
   }, [gameState]);
 
+  /** Keep PixiPitch internal stateRef aligned with React (pending subs, formation, etc.). */
+  useEffect(() => {
+    if (!gameState) return;
+    gameBus.emit("matchStateSync", gameState);
+  }, [gameState]);
+
   useEffect(() => {
     return gameBus.on("ratingsUpdated", (r) => setRatings({ ...r }));
   }, []);
@@ -274,6 +283,34 @@ export function MatchScreen() {
     setDebugMode(debug);
   }, [debug]);
 
+  function handleOpenSubPanel() {
+    setPaused(true);
+    setShowSubPanel(true);
+  }
+
+  function handleCloseSubPanel() {
+    setShowSubPanel(false);
+    setPaused(false);
+  }
+
+  function handleQueueSub(sub: PendingSub) {
+    setGameState((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        pendingSubsA: [...prev.pendingSubsA, sub],
+      };
+    });
+  }
+
+  function handleChangeFormation(formationId: string) {
+    setGameState((prev) => {
+      if (!prev) return prev;
+      const newFormation = formationForSimId(formationId);
+      return changeFormation(prev, "A", newFormation);
+    });
+  }
+
   const matchKitColors = useMemo(
     () =>
       resolveMatchTeamKitColors(
@@ -312,6 +349,14 @@ export function MatchScreen() {
   const passToId = gameState.pass?.toId;
   const score = gameState.score ?? { A: 0, B: 0 };
   const decisions = gameState.decisions;
+
+  // Build set of engine IDs that were subbed in (their current engine ID is the outgoing player's ID)
+  const subbedInA = new Set(
+    gameState.substitutions.filter((s) => s.team === "A").map((s) => s.playerOutId),
+  );
+  const subbedInB = new Set(
+    gameState.substitutions.filter((s) => s.team === "B").map((s) => s.playerOutId),
+  );
 
   return (
     <div className="min-h-screen bg-background flex flex-col">
@@ -361,6 +406,19 @@ export function MatchScreen() {
               2×
             </button>
             <button
+              onClick={handleOpenSubPanel}
+              className={`flex items-center gap-2 px-4 py-2 rounded-lg border transition-all font-semibold text-sm cursor-pointer ${
+                gameState.pendingSubsA.length > 0
+                  ? "bg-amber-500/20 text-amber-400 border-amber-500/50"
+                  : gameState.subsRemainingA > 0
+                  ? "bg-secondary/50 border-border hover:border-primary/50 text-foreground"
+                  : "bg-secondary/30 border-border/50 text-muted-foreground cursor-not-allowed"
+              }`}
+            >
+              <ArrowRightLeft className="w-4 h-4" />
+              Subs {gameState.subsRemainingA}/5
+            </button>
+            <button
               onClick={() => setShowStats((s) => !s)}
               className={`flex items-center gap-2 px-4 py-2 rounded-lg border transition-all font-semibold text-sm cursor-pointer ${
                 showStats
@@ -397,10 +455,12 @@ export function MatchScreen() {
           passFromId={passFromId}
           passToId={passToId}
           decisions={decisions}
-
           ratings={ratings}
           selectedPlayerId={selectedPlayerId}
           onSelectPlayer={setSelectedPlayerId}
+          subsRemaining={gameState.subsRemainingA}
+          pendingSubsCount={gameState.pendingSubsA.length}
+          subbedInPlayerIds={subbedInA}
         />
 
         <div className="flex-1 flex flex-col min-w-0">
@@ -435,12 +495,25 @@ export function MatchScreen() {
           passFromId={passFromId}
           passToId={passToId}
           decisions={decisions}
-
           ratings={ratings}
           selectedPlayerId={selectedPlayerId}
           onSelectPlayer={setSelectedPlayerId}
+          subsRemaining={gameState.subsRemainingB}
+          pendingSubsCount={gameState.pendingSubsB.length}
+          subbedInPlayerIds={subbedInB}
         />
       </main>
+
+      {showSubPanel && (
+        <SubstitutionPanel
+          gameState={gameState}
+          playerTeam="A"
+          ratings={ratings}
+          onQueueSub={handleQueueSub}
+          onChangeFormation={handleChangeFormation}
+          onClose={handleCloseSubPanel}
+        />
+      )}
     </div>
   );
 }

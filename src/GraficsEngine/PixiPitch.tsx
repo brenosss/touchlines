@@ -351,6 +351,12 @@ export function PixiPitch({
       // ── Game state ──
       const stateRef = { current: normalizeGameState(initialState!) };
 
+      // React (MatchScreen) is the source of truth for UI-driven fields (pending subs,
+      // benches, etc.). Keep the Pixi simulation ref aligned on every snapshot.
+      const unsubMatchStateSync = gameBus.on("matchStateSync", (s) => {
+        stateRef.current = normalizeGameState(s);
+      });
+
       // ── Player graphics ──
       const playerGraphics = new Map<number, Graphics>();
       const playerLabels   = new Map<number, Text>();
@@ -426,7 +432,8 @@ export function PixiPitch({
           gameBus.emit('stateChanged', stateRef.current);
         }
 
-        // Players: game pos → pixels (exact position)
+        // Players: game pos → pixels (exact position). Name must refresh every frame so
+        // substitutions (same engine id, new roster player) update the label on the pitch.
         for (const player of stateRef.current.players) {
           const g     = playerGraphics.get(player.id);
           const label = playerLabels.get(player.id);
@@ -434,7 +441,11 @@ export function PixiPitch({
           const { px, py } = toPixel(player.x, player.y);
           g.x = px;
           g.y = py;
-          if (label) { label.x = px; label.y = py - 12; }
+          if (label) {
+            if (label.text !== player.name) label.text = player.name;
+            label.x = px;
+            label.y = py - 12;
+          }
         }
 
         // Debug overlays
@@ -676,7 +687,11 @@ export function PixiPitch({
         gameBus.emit('stateChanged', stateRef.current);
       });
 
-      return () => { unsubTestCmd(); unsubTactics(); };
+      return () => {
+        unsubMatchStateSync();
+        unsubTestCmd();
+        unsubTactics();
+      };
     };
 
     let cleanup: (() => void) | null = null;

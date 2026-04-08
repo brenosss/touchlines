@@ -113,8 +113,35 @@ export interface MovementBounds {
 
 // ── Core entities ────────────────────────────────────────────────────────────
 
+/** One entry in the match substitution log. */
+export interface SubstitutionRecord {
+  team: TeamId;
+  /** Engine player ID of the player leaving the pitch. */
+  playerOutId: number;
+  playerOutName: string;
+  /** Roster player ID of the player leaving the pitch. */
+  playerOutRosterId: string;
+  /** Engine player ID of the player entering the pitch. */
+  playerInId: number;
+  playerInName: string;
+  /** Roster player ID of the player entering the pitch. */
+  playerInRosterId: string;
+  /** Game-minute when the substitution was made. */
+  matchMinute: number;
+}
+
+/** A queued substitution that will execute at the next dead-ball moment. */
+export interface PendingSub {
+  /** Engine player ID to remove from the pitch. */
+  outId: number;
+  /** Engine player ID to bring on from the bench. */
+  inId: number;
+}
+
 export interface GamePlayer {
   id: number;
+  /** Roster player ID — links back to the squad JSON. */
+  rosterId: string;
   name: string;
   team: TeamId;
   role: PlayerRole;
@@ -191,6 +218,20 @@ export interface ShotState {
 
 export interface GameState {
   players: GamePlayer[];
+  /** Bench players for Team A — waiting to come on. */
+  benchA: GamePlayer[];
+  /** Bench players for Team B — waiting to come on. */
+  benchB: GamePlayer[];
+  /** Completed substitutions this match, in chronological order. */
+  substitutions: SubstitutionRecord[];
+  /** Substitutions remaining for Team A (starts at 5). */
+  subsRemainingA: number;
+  /** Substitutions remaining for Team B (starts at 5). */
+  subsRemainingB: number;
+  /** Subs queued by Team A, executed at next dead-ball moment. */
+  pendingSubsA: PendingSub[];
+  /** Subs queued by Team B, executed at next dead-ball moment. */
+  pendingSubsB: PendingSub[];
   /** Formation used by Team A — kept on state so Positioning can access slot data each tick. */
   formationA: Formation;
   /** Formation used by Team B. */

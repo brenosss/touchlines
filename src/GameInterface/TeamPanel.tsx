@@ -1,6 +1,7 @@
 import type { GamePlayer } from "@/GameEngine/types";
 import type { PlayerDecision } from "@/GameEngine/Domain/DecisionTree";
 import { ratingTextClass10 } from "@/GameInterface/scoreColors";
+import { ArrowRightLeft } from "lucide-react";
 
 const DECISION_BADGE: Record<PlayerDecision["type"], { label: string; className: string }> = {
   carry:                { label: "CARRY",   className: "text-emerald-400 border-emerald-400" },
@@ -65,6 +66,7 @@ function PlayerRow({
   side,
   isSelected,
   onSelect,
+  isSubbedIn,
 }: {
   player:      GamePlayer;
   accentColor: string;
@@ -76,6 +78,7 @@ function PlayerRow({
   side:        "left" | "right";
   isSelected?: boolean;
   onSelect?:   (id: number) => void;
+  isSubbedIn?: boolean;
 }) {
   const color = accentColor;
   const highlighted = isHolder || isPassFrom || isPassTo;
@@ -101,6 +104,9 @@ function PlayerRow({
         <span className={`flex-1 min-w-0 text-sm font-medium text-foreground truncate ${isLeft ? "" : "text-right"}`}>
           {player.name}
         </span>
+        {isSubbedIn && (
+          <ArrowRightLeft className="w-3 h-3 text-emerald-400 shrink-0" aria-label="Substituted in" />
+        )}
         {rating !== undefined && (
           <span className={`text-sm font-bold tabular-nums shrink-0 ${ratingTextClass10(rating)}`}>{rating.toFixed(1)}</span>
         )}
@@ -128,6 +134,9 @@ export function TeamPanel({
   ratings,
   selectedPlayerId,
   onSelectPlayer,
+  subsRemaining,
+  pendingSubsCount,
+  subbedInPlayerIds,
 }: {
   team:             "A" | "B";
   accentColor:      string;
@@ -140,6 +149,9 @@ export function TeamPanel({
   ratings?:         Record<number, number>;
   selectedPlayerId?: number | null;
   onSelectPlayer?:  (id: number) => void;
+  subsRemaining?:   number;
+  pendingSubsCount?: number;
+  subbedInPlayerIds?: Set<number>;
 }) {
   const color = accentColor;
   const side = team === "A" ? "left" : "right";
@@ -152,9 +164,22 @@ export function TeamPanel({
           <div className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: color }} />
           <span className="font-bold text-foreground">Team {team}</span>
         </div>
-        <span className="text-2xl font-black font-display tabular-nums" style={{ color }}>
-          {score}
-        </span>
+        <div className={`flex items-center gap-2 ${isLeft ? "flex-row-reverse" : ""}`}>
+          {subsRemaining !== undefined && (
+            <span className={`text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded border ${
+              pendingSubsCount && pendingSubsCount > 0
+                ? "text-amber-400 border-amber-400/40 bg-amber-400/10"
+                : subsRemaining > 0
+                ? "text-muted-foreground border-border"
+                : "text-muted-foreground/40 border-border/30"
+            }`}>
+              {subsRemaining}/5
+            </span>
+          )}
+          <span className="text-2xl font-black font-display tabular-nums" style={{ color }}>
+            {score}
+          </span>
+        </div>
       </div>
 
       <div className="flex-1 overflow-y-auto">
@@ -171,6 +196,7 @@ export function TeamPanel({
             side={side}
             isSelected={selectedPlayerId === p.id}
             onSelect={onSelectPlayer}
+            isSubbedIn={subbedInPlayerIds?.has(p.id)}
           />
         ))}
       </div>

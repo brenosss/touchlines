@@ -8,6 +8,7 @@ import {
   ChevronRight,
   BarChart3,
   Target,
+  ArrowRightLeft,
 } from "lucide-react";
 import { useGameSave } from "@/GameInterface/GameSaveProvider";
 import type { Squad, RosterPlayer, LeagueData } from "@/types/playerTypes";
@@ -26,6 +27,7 @@ import {
   squadPrimaryColor,
   squadSecondaryColor,
 } from "@/GameInterface/matchTeamColors";
+import { addOneDay } from "@/Domain/advanceDay/date";
 
 // ── Helpers (aligned with MatchPreviewScreen) ───────────────────────────────
 
@@ -244,7 +246,7 @@ function ResultTeamCard({
   return (
     <div
       className="flex-1 rounded-xl bg-card/60 backdrop-blur-sm p-5 flex flex-col gap-3 border border-border"
-      style={accentBorder}
+      style={{ ...accentBorder, height: "40vh", overflow: "scroll" }}
     >
       <div className={`flex items-center gap-3 ${isHome ? "" : "flex-row-reverse"}`}>
         <ClubLogo
@@ -292,12 +294,13 @@ function ResultTeamCard({
 // ── Main ────────────────────────────────────────────────────────────────────
 
 export function MatchResultScreen() {
-  const { session, loading: saveLoading, fixtures, squad } = useGameSave();
+  const { session, loading: saveLoading, fixtures, squad, currentDate: simCurrentDate } = useGameSave();
   const [leagues, setLeagues] = useState<LeagueData[]>([]);
   const [matchEvent, setMatchEvent] = useState<MatchEvent | null>(null);
   const [homeSquad, setHomeSquad] = useState<Squad | null>(null);
   const [awaySquad, setAwaySquad] = useState<Squad | null>(null);
   const [loading, setLoading] = useState(true);
+  const [redirectingToDashboard, setRedirectingToDashboard] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [resolvedDate, setResolvedDate] = useState<string>("");
 
@@ -316,6 +319,7 @@ export function MatchResultScreen() {
     let cancelled = false;
     setLoading(true);
     setError(null);
+    setRedirectingToDashboard(false);
 
     void (async () => {
       try {
@@ -329,7 +333,27 @@ export function MatchResultScreen() {
           null;
 
         if (!date) {
-          if (!cancelled) setError("No match result found. Play a match first.");
+          if (!cancelled) {
+            setRedirectingToDashboard(true);
+            setTimeout(() => {
+              window.location.href = "/dashboard";
+            }, 1500);
+          }
+          return;
+        }
+
+        const lastDayForResult = addOneDay(date);
+        if (
+          !simCurrentDate ||
+          simCurrentDate < date ||
+          simCurrentDate > lastDayForResult
+        ) {
+          if (!cancelled) {
+            setRedirectingToDashboard(true);
+            setTimeout(() => {
+              window.location.href = "/dashboard";
+            }, 1500);
+          }
           return;
         }
 
@@ -378,7 +402,7 @@ export function MatchResultScreen() {
     return () => {
       cancelled = true;
     };
-  }, [saveLoading, session, fixtures, mySquadId, leagues]);
+  }, [saveLoading, session, fixtures, mySquadId, leagues, simCurrentDate]);
 
   const leagueData = useMemo(() => leagues.find((l) => l.slug === session?.leagueSlug), [leagues, session?.leagueSlug]);
 
@@ -386,6 +410,17 @@ export function MatchResultScreen() {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center">
         <div className="w-8 h-8 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+      </div>
+    );
+  }
+
+  if (redirectingToDashboard) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center">
+        <div className="text-center space-y-3">
+          <p className="text-foreground font-bold text-lg">No match result</p>
+          <p className="text-muted-foreground text-sm">Redirecting to dashboard…</p>
+        </div>
       </div>
     );
   }
@@ -590,6 +625,41 @@ export function MatchResultScreen() {
           </div>
         </div>
       </div>
+
+      {matchEvent.substitutions && matchEvent.substitutions.length > 0 && (
+        <div className="w-full max-w-5xl shrink-0">
+          <div className="card-arcade rounded-xl px-6 py-4">
+            <div className="flex items-center gap-2 mb-3">
+              <ArrowRightLeft className="w-3.5 h-3.5 text-muted-foreground" />
+              <p className="text-[10px] font-black text-muted-foreground uppercase tracking-widest m-0">
+                Substitutions
+              </p>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-1.5">
+              {matchEvent.substitutions
+                .slice()
+                .sort((a, b) => a.matchMinute - b.matchMinute)
+                .map((sub, i) => (
+                  <div key={i} className="flex items-center gap-2 text-sm">
+                    <span className="text-[10px] font-black tabular-nums text-muted-foreground w-7 shrink-0">
+                      {sub.matchMinute}&apos;
+                    </span>
+                    <span className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground shrink-0">
+                      {sub.team === "home" ? homeName : awayName}
+                    </span>
+                    <span className="text-red-400 font-medium truncate flex-1">
+                      {sub.playerOutName}
+                    </span>
+                    <ArrowRightLeft className="w-3 h-3 text-muted-foreground shrink-0" />
+                    <span className="text-emerald-400 font-medium truncate flex-1 text-right">
+                      {sub.playerInName}
+                    </span>
+                  </div>
+                ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="w-full max-w-5xl shrink-0">
         <div className="card-arcade rounded-xl px-6 py-4">

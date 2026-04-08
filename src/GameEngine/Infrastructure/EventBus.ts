@@ -108,6 +108,13 @@ export interface GameEvents {
   halfTime: { score: { A: number; B: number }; extraTime: number };
   /** Emitted when the second half clock expires. Simulation freezes. */
   matchEnd: { score: { A: number; B: number } };
+
+  /**
+   * Full engine snapshot from React (MatchScreen) so PixiPitch can keep its internal
+   * stateRef in sync with UI-driven updates (pending subs, formation changes) that
+   * never go through tickState alone.
+   */
+  matchStateSync: GameState;
 }
 
 type Listener<T> = (payload: T) => void;

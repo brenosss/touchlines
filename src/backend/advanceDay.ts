@@ -49,6 +49,14 @@ export const advanceDayRoutes = {
       try {
         const parsed = JSON.parse(rawBody) as { playedMatch?: PlayedMatchRecording };
         const pm = parsed.playedMatch;
+        const pe = pm?.playerEnergy;
+        const peOk =
+          pe &&
+          typeof pe === "object" &&
+          pm?.playerStats &&
+          Object.keys(pm.playerStats).every(
+            (id) => typeof (pe as Record<string, unknown>)[id] === "number",
+          );
         if (
           pm &&
           typeof pm.fixtureId === "string" &&
@@ -59,6 +67,7 @@ export const advanceDayRoutes = {
           pm.teamStats?.away &&
           pm.playerStats &&
           pm.playerRatings &&
+          peOk &&
           typeof pm.durationMs === "number"
         ) {
           playedMatchOverride = pm;
