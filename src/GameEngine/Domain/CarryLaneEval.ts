@@ -82,16 +82,18 @@ function getPressurePenalty(player: GamePlayer, opponents: GamePlayer[]): number
     const dx   = opp.x - player.x;
     const dy   = opp.y - player.y;
     const dist = Math.sqrt(dx * dx + dy * dy);
-    if (dist < 0.01) continue;
+    if (dist >= CARRY_CONFIG.MEDIUM_PRESSURE_DISTANCE || dist < 0.01) continue;
     const forwardDot = (dx / dist) * fwd;
-    // Only count opponents that are at least partly ahead (not fully behind)
-    if (forwardDot <= -0.5) continue;
 
-    if (dist <= CARRY_CONFIG.HARD_PRESSURE_DISTANCE) {
-      penalty += CARRY_CONFIG.HARD_PRESSURE_PENALTY;
-    } else if (dist <= CARRY_CONFIG.MEDIUM_PRESSURE_DISTANCE) {
-      penalty += CARRY_CONFIG.MEDIUM_PRESSURE_PENALTY;
-    }
+    // Distance decay: linear falloff from 0 to MEDIUM_PRESSURE_DISTANCE.
+    // An opponent at 0 yards = full weight; at MEDIUM_PRESSURE_DISTANCE = 0.
+    const distFactor = 1 - dist / CARRY_CONFIG.MEDIUM_PRESSURE_DISTANCE;
+
+    // Direction weight: opponent directly ahead (forwardDot=1) = full weight.
+    // Beside (forwardDot=0) = half weight. Behind (forwardDot=-1) = 0 weight.
+    const dirWeight = Math.max(0, (forwardDot + 1) / 2);
+
+    penalty += CARRY_CONFIG.HARD_PRESSURE_PENALTY * distFactor * dirWeight;
   }
 
   return Math.min(penalty, CARRY_CONFIG.MAX_PRESSURE_PENALTY);

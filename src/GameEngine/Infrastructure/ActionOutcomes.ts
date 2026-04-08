@@ -59,6 +59,7 @@ export const DUEL_TACKLE_LOSS_RECOVERY   = 1.5;   // dispossessed player stumble
 export const DUEL_TACKLE_FAILED_RECOVERY = 1.0;   // missed lunge — off balance
 
 // Dribble outcomes
+export const DUEL_DRIBBLE_WIN_RECOVERY   = 0.4; // winner moves away before re-evaluating
 export const DUEL_DRIBBLE_LOSS_RECOVERY  = 1;   // loser of 1v1 dribble duel is briefly frozen
 
 // Backwards-compat aliases used in gameState.ts (remove once references are updated)

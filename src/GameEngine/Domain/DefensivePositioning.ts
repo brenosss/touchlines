@@ -569,18 +569,26 @@ function scorePressHolderIntent(
   pressRangeYds: number,
   holderIsMyMark: boolean,
   patienceT: number,
+  rawPatienceT: number,
 ): number {
   let s = w.press_holder * press.press_holder * line.press_holder;
-  // Within OPPORTUNISTIC_PRESS_RANGE yards, press regardless of mark assignment —
-  // abandoning a chase at close range due to greedy mark-reassignment is never correct.
+  // Range expansion uses rawPatienceT (not proximity-dampened) — patience exhaustion
+  // should expand who is eligible to press regardless of their current distance.
+  // The boost multiplier below still uses proximity-dampened patienceT so far-away
+  // defenders don't get their scores artificially inflated by a single distractor.
   const effectiveOpportunisticRange = DEFENSIVE_INTENT_CONFIG.OPPORTUNISTIC_PRESS_RANGE
-    + patienceT * patienceT * DEFENSIVE_INTENT_CONFIG.PATIENCE_OPPORTUNISTIC_BONUS;
+    + rawPatienceT * rawPatienceT * DEFENSIVE_INTENT_CONFIG.PATIENCE_OPPORTUNISTIC_BONUS;
   const opportunisticPress = ctx.distToHolder < effectiveOpportunisticRange;
   if (!ctx.ballHolder || (!holderIsMyMark && !ctx.isBlockingCarryLane && !opportunisticPress)) return 0;
-  if (ctx.distToHolder > pressRangeYds) return 0;
+  // Use the larger of pressRangeYds and effectiveOpportunisticRange as the distance gate —
+  // otherwise the opportunistic patience expansion is immediately nullified by the base range check.
+  const maxPressRange = opportunisticPress
+    ? Math.max(pressRangeYds, effectiveOpportunisticRange)
+    : pressRangeYds;
+  if (ctx.distToHolder > maxPressRange) return 0;
 
   const { DISTANCE_AT_EDGE, DISTANCE_ON_HOLDER, INTENT_SCALE } = PRESS_HOLDER_SCORING;
-  const r = Math.max(pressRangeYds, 1e-6);
+  const r = Math.max(maxPressRange, 1e-6);
   const edgeToHolderT = ctx.distToHolder / r;
   const distanceFactor =
     DISTANCE_AT_EDGE + (DISTANCE_ON_HOLDER - DISTANCE_AT_EDGE) * (1 - edgeToHolderT);
@@ -666,7 +674,7 @@ function selectDefensiveIntent(ctx: DefensiveIntentContext, possessionTime: numb
 
   const holdShapeScore = scoreHoldShapeIntent(ctx, w, pressMult, lineMult, patienceT);
   const trackMarkScore = scoreTrackMarkIntent(ctx, w, pressMult, lineMult);
-  const pressHolderScore = scorePressHolderIntent(ctx, w, pressMult, lineMult, pressRangeYds, holderIsMyMark, patienceT);
+  const pressHolderScore = scorePressHolderIntent(ctx, w, pressMult, lineMult, pressRangeYds, holderIsMyMark, patienceT, rawPatienceT);
   const { score: stepIntoCarryLaneScore, carryLaneBonus } = scoreStepIntoCarryLaneIntent(ctx, w, pressMult, lineMult);
 
   const scores: Record<DefensiveIntent, number> = {

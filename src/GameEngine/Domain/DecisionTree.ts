@@ -255,6 +255,7 @@ function evalDribble(player: GamePlayer, opponents: GamePlayer[]): ActionScore {
   let closestDist = Infinity;
   let closest: GamePlayer | null = null;
   for (const opp of opponents) {
+    if (opp.recoveryTime > 0) continue; // already beaten/stunned — don't target them
     const d = Math.sqrt((opp.x - player.x) ** 2 + (opp.y - player.y) ** 2);
     if (d < closestDist) { closestDist = d; closest = opp; }
   }

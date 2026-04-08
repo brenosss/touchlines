@@ -24,7 +24,7 @@ import {
   SHOT_SPEED, TACKLE_COOLDOWN, TACKLE_RANGE,
   DUEL_RECOVERY_SPEED_FACTOR,
   DUEL_TACKLE_WIN_RECOVERY, DUEL_TACKLE_LOSS_RECOVERY, DUEL_TACKLE_FAILED_RECOVERY,
-  DUEL_DRIBBLE_LOSS_RECOVERY,
+  DUEL_DRIBBLE_WIN_RECOVERY, DUEL_DRIBBLE_LOSS_RECOVERY,
   DRIBBLE_RESOLUTION_RANGE,
   CARRY_ACCEL_SPEED_BOOST,
   MAX_INTERCEPTION_CORRIDOR, playerInterceptionCorridor,
@@ -566,6 +566,17 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
         const dec = newDecisions[pl.id];
         const action = resolveStaminaAction(pl, s.ballHolderId, holder.team, dec);
         const energy = consumeEnergy(pl.energy, pl.stamina, action);
+        if (energy === pl.energy) return p;
+        // getReductionFactor uses floor(energyLost / step) — the multipliers only
+        // change when energy crosses multiples of 10, 20, or 40. Skip the expensive
+        // getRuntimeLineup spread unless a threshold actually flipped.
+        const oldLost = 100 - pl.energy;
+        const newLost = 100 - energy;
+        const factorsChanged =
+          Math.floor(oldLost / 10) !== Math.floor(newLost / 10) ||
+          Math.floor(oldLost / 20) !== Math.floor(newLost / 20) ||
+          Math.floor(oldLost / 40) !== Math.floor(newLost / 40);
+        if (!factorsChanged) return { ...pl, energy };
         return { ...pl, energy, runtimeStats: getRuntimeLineup(pl.baseStats, { energy }) };
       }),
     };
@@ -733,8 +744,15 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
       let tackler: GamePlayer | null = null;
       let closestDist = Infinity;
 
+      // When the carrier is actively dribbling at a specific defender, skip that
+      // defender in the tackle check — resolveDribble() owns that 1v1 (attacker
+      // initiative). Other nearby defenders can still tackle normally.
+      const holderDec = s.decisions[s.ballHolderId];
+      const dribbleTargetId = holderDec?.type === 'dribble' ? holderDec.targetId : null;
+
       for (const player of s.players) {
         if (player.team === updatedHolder.team) continue;
+        if (player.id === dribbleTargetId) continue;
         const d = distSq(player, updatedHolder);
         const dec = s.decisions[player.id]?.type;
         // A pressing defender that has closed to tackle range can tackle even while
@@ -870,9 +888,11 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
           // Attacker beats the defender — defender frozen, attacker keeps the ball
           s = {
             ...s,
-            players: s.players.map(p =>
-              p.id === defender.id ? { ...p, recoveryTime: DUEL_DRIBBLE_LOSS_RECOVERY } : p,
-            ),
+            players: s.players.map(p => {
+              if (p.id === defender.id) return { ...p, recoveryTime: DUEL_DRIBBLE_LOSS_RECOVERY };
+              if (p.id === attacker.id) return { ...p, recoveryTime: DUEL_DRIBBLE_WIN_RECOVERY };
+              return p;
+            }),
           };
           return { state: s, passCompleted: false, tackled: false, goalScored: null };
         } else {
