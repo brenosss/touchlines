@@ -1,15 +1,19 @@
 import type { TeamId } from "@/GameEngine/types";
-import { TEAM_COLORS } from "@/GameInterface/TeamPanel";
+import { DEFAULT_TEAM_KIT_HEX } from "@/GameInterface/matchTeamColors";
 
 interface Props {
   scoringTeam: TeamId | null;
   score: { A: number; B: number };
+  kitColorA?: string;
+  kitColorB?: string;
 }
 
-export function GoalOverlay({ scoringTeam, score }: Props) {
+export function GoalOverlay({ scoringTeam, score, kitColorA, kitColorB }: Props) {
   if (!scoringTeam) return null;
 
-  const color     = TEAM_COLORS[scoringTeam];
+  const a = kitColorA ?? DEFAULT_TEAM_KIT_HEX.A;
+  const b = kitColorB ?? DEFAULT_TEAM_KIT_HEX.B;
+  const color = scoringTeam === "A" ? a : b;
   const teamLabel = scoringTeam === "A" ? "Team A" : "Team B";
 
   return (
@@ -40,11 +44,11 @@ export function GoalOverlay({ scoringTeam, score }: Props) {
         </div>
 
         <div className="flex items-center gap-4 mt-1">
-          <span className="text-4xl font-black tabular-nums" style={{ color: TEAM_COLORS["A"] }}>
+          <span className="text-4xl font-black tabular-nums" style={{ color: a }}>
             {score.A}
           </span>
           <span className="text-2xl font-bold text-muted-foreground/40">–</span>
-          <span className="text-4xl font-black tabular-nums" style={{ color: TEAM_COLORS["B"] }}>
+          <span className="text-4xl font-black tabular-nums" style={{ color: b }}>
             {score.B}
           </span>
         </div>

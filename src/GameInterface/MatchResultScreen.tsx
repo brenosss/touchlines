@@ -22,7 +22,9 @@ import { teamDisplayNameFromLeagues } from "@/GameInterface/teamDisplayName";
 import {
   FALLBACK_AWAY_ACCENT,
   FALLBACK_HOME_ACCENT,
+  resolveMatchTeamKitColors,
   squadPrimaryColor,
+  squadSecondaryColor,
 } from "@/GameInterface/matchTeamColors";
 
 // ── Helpers (aligned with MatchPreviewScreen) ───────────────────────────────
@@ -429,8 +431,12 @@ export function MatchResultScreen() {
   const competition = formatCompetition(matchEvent.competition);
   const th = matchEvent.teamStats.home;
   const ta = matchEvent.teamStats.away;
-  const homeHex = squadPrimaryColor(homeSquad, FALLBACK_HOME_ACCENT);
-  const awayHex = squadPrimaryColor(awaySquad, FALLBACK_AWAY_ACCENT);
+  const homePrimary = squadPrimaryColor(homeSquad, FALLBACK_HOME_ACCENT);
+  const awayPrimary = squadPrimaryColor(awaySquad, FALLBACK_AWAY_ACCENT);
+  const { teamA: homeHex, teamB: awayHex } = resolveMatchTeamKitColors(
+    { primary: homePrimary, secondary: squadSecondaryColor(homeSquad, homePrimary) },
+    { primary: awayPrimary, secondary: squadSecondaryColor(awaySquad, awayPrimary) },
+  );
 
   return (
     <div className="min-h-screen bg-background flex flex-col items-center px-6 py-8 gap-7 overflow-y-auto">

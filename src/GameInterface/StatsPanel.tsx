@@ -3,8 +3,6 @@ import { gameBus } from "@/GameEngine/Infrastructure/EventBus";
 import { getAllPlayerStats, getTeamStats } from "@/GameEngine/Domain/Statistics";
 import type { PlayerStats } from "@/GameEngine/Domain/Statistics";
 import type { GamePlayer } from "@/GameEngine/types";
-import { TEAM_COLORS } from "@/GameInterface/TeamPanel";
-
 interface Col {
   label: string;
   title: string;
@@ -30,22 +28,23 @@ const COLS: Col[] = [
 
 function TeamTable({
   team,
+  accentColor,
   players,
   stats,
   side,
 }: {
   team: "A" | "B";
+  accentColor: string;
   players: GamePlayer[];
   stats: Record<number, PlayerStats>;
   side: "left" | "right";
 }) {
-  const dotColor = team === "A" ? "bg-blue-500" : "bg-red-500";
   const teamStat = getTeamStats(team);
 
   return (
     <div className="flex-1 min-w-0">
       <div className={`flex items-center gap-2 px-3 py-2 border-b border-border ${side === "right" ? "flex-row-reverse" : ""}`}>
-        <div className={`w-2.5 h-2.5 rounded-full ${dotColor}`} />
+        <div className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: accentColor }} />
         <span className="font-bold text-sm text-foreground uppercase tracking-wider">Team {team}</span>
       </div>
 
@@ -76,7 +75,7 @@ function TeamTable({
               className="grid grid-cols-[40px_1fr_repeat(7,36px)] gap-1 px-3 py-1 border-b border-border/20 hover:bg-secondary/20"
             >
               <div className={`flex items-center gap-1.5 ${side === "right" ? "flex-row-reverse" : ""}`}>
-                <div className={`w-1.5 h-1.5 rounded-full ${dotColor}`} />
+                <div className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: accentColor }} />
                 <span className="text-[10px] font-bold text-muted-foreground">{p.role}</span>
               </div>
               <div className={`font-medium text-foreground ${side === "right" ? "text-right" : ""}`}>
@@ -105,7 +104,15 @@ function TeamTable({
   );
 }
 
-export function StatsPanel({ players }: { players: GamePlayer[] }) {
+export function StatsPanel({
+  players,
+  teamColorA,
+  teamColorB,
+}: {
+  players: GamePlayer[];
+  teamColorA: string;
+  teamColorB: string;
+}) {
   const [stats, setStats] = useState<Record<number, PlayerStats>>(() =>
     Object.fromEntries(getAllPlayerStats()),
   );
@@ -125,8 +132,8 @@ export function StatsPanel({ players }: { players: GamePlayer[] }) {
         </h3>
       </div>
       <div className="flex gap-4 p-2">
-        <TeamTable team="A" players={teamA} stats={stats} side="left" />
-        <TeamTable team="B" players={teamB} stats={stats} side="right" />
+        <TeamTable team="A" accentColor={teamColorA} players={teamA} stats={stats} side="left" />
+        <TeamTable team="B" accentColor={teamColorB} players={teamB} stats={stats} side="right" />
       </div>
     </div>
   );

@@ -32,7 +32,9 @@ import { ratingTextClassDisplay100 } from "@/GameInterface/scoreColors";
 import {
   FALLBACK_AWAY_ACCENT,
   FALLBACK_HOME_ACCENT,
+  resolveMatchTeamKitColors,
   squadPrimaryColor,
+  squadSecondaryColor,
   tacticPillStyle,
 } from "@/GameInterface/matchTeamColors";
 
@@ -522,8 +524,12 @@ export function MatchPreviewScreen() {
   const awayTactics      = isHome ? oppTactics             : myTactics;
   const homeLogoUrl      = isHome ? myLogoUrl              : oppLogoUrl;
   const awayLogoUrl      = isHome ? oppLogoUrl             : myLogoUrl;
-  const homeHex = squadPrimaryColor(homeSquad, FALLBACK_HOME_ACCENT);
-  const awayHex = squadPrimaryColor(awaySquad, FALLBACK_AWAY_ACCENT);
+  const homePrimary = squadPrimaryColor(homeSquad, FALLBACK_HOME_ACCENT);
+  const awayPrimary = squadPrimaryColor(awaySquad, FALLBACK_AWAY_ACCENT);
+  const { teamA: homeHex, teamB: awayHex } = resolveMatchTeamKitColors(
+    { primary: homePrimary, secondary: squadSecondaryColor(homeSquad, homePrimary) },
+    { primary: awayPrimary, secondary: squadSecondaryColor(awaySquad, awayPrimary) },
+  );
 
   // ── Render ────────────────────────────────────────────────────────────────
 

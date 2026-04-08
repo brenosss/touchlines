@@ -2,11 +2,6 @@ import type { GamePlayer } from "@/GameEngine/types";
 import type { PlayerDecision } from "@/GameEngine/Domain/DecisionTree";
 import { ratingTextClass10 } from "@/GameInterface/scoreColors";
 
-export const TEAM_COLORS: Record<string, string> = {
-  A: "#2d6cdf",
-  B: "#df3b2d",
-};
-
 const DECISION_BADGE: Record<PlayerDecision["type"], { label: string; className: string }> = {
   carry:                { label: "CARRY",   className: "text-emerald-400 border-emerald-400" },
   shoot:                { label: "SHOOT",   className: "text-red-400 border-red-400" },
@@ -61,6 +56,7 @@ function actionLabel(
 
 function PlayerRow({
   player,
+  accentColor,
   isHolder,
   isPassFrom,
   isPassTo,
@@ -70,17 +66,18 @@ function PlayerRow({
   isSelected,
   onSelect,
 }: {
-  player:     GamePlayer;
-  isHolder:   boolean;
-  isPassFrom: boolean;
-  isPassTo:   boolean;
-  decision?:  PlayerDecision;
-  rating?:    number;
-  side:       "left" | "right";
+  player:      GamePlayer;
+  accentColor: string;
+  isHolder:    boolean;
+  isPassFrom:  boolean;
+  isPassTo:    boolean;
+  decision?:   PlayerDecision;
+  rating?:     number;
+  side:        "left" | "right";
   isSelected?: boolean;
-  onSelect?:  (id: number) => void;
+  onSelect?:   (id: number) => void;
 }) {
-  const color = TEAM_COLORS[player.team];
+  const color = accentColor;
   const highlighted = isHolder || isPassFrom || isPassTo;
   const isLeft = side === "left";
   const act = actionLabel(decision, isHolder, isPassFrom, isPassTo);
@@ -121,6 +118,7 @@ function PlayerRow({
 
 export function TeamPanel({
   team,
+  accentColor,
   players,
   score,
   ballHolderId,
@@ -132,6 +130,7 @@ export function TeamPanel({
   onSelectPlayer,
 }: {
   team:             "A" | "B";
+  accentColor:      string;
   players:          GamePlayer[];
   score:            number;
   ballHolderId:     number;
@@ -142,20 +141,20 @@ export function TeamPanel({
   selectedPlayerId?: number | null;
   onSelectPlayer?:  (id: number) => void;
 }) {
-  const color = TEAM_COLORS[team];
+  const color = accentColor;
   const side = team === "A" ? "left" : "right";
   const isLeft = side === "left";
-  const dotColor = team === "A" ? "bg-blue-500" : "bg-red-500";
-  const scoreColor = team === "A" ? "text-blue-400" : "text-red-400";
 
   return (
     <div className="w-64 card-arcade border-r border-border flex flex-col shrink-0">
       <div className={`flex items-center justify-between p-4 border-b border-border ${isLeft ? "" : "flex-row-reverse"}`}>
         <div className={`flex items-center gap-2 ${isLeft ? "" : "flex-row-reverse"}`}>
-          <div className={`w-2.5 h-2.5 rounded-full ${dotColor}`} />
+          <div className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: color }} />
           <span className="font-bold text-foreground">Team {team}</span>
         </div>
-        <span className={`text-2xl font-black font-display ${scoreColor}`}>{score}</span>
+        <span className="text-2xl font-black font-display tabular-nums" style={{ color }}>
+          {score}
+        </span>
       </div>
 
       <div className="flex-1 overflow-y-auto">
@@ -163,6 +162,7 @@ export function TeamPanel({
           <PlayerRow
             key={p.id}
             player={p}
+            accentColor={color}
             isHolder={p.id === ballHolderId && passFromId === undefined}
             isPassFrom={p.id === passFromId}
             isPassTo={p.id === passToId}

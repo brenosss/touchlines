@@ -1,19 +1,14 @@
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback } from "react";
 import { useGameSave } from "@/GameInterface/GameSaveProvider";
 import { updateSessionCurrentDate } from "@/GameInterface/gameSession";
 import { useKeybinds } from "@/GameInterface/useKeybinds";
 import type { DayLog } from "@/types/dayLogTypes";
 
 export function useAdvanceDay() {
-  const { session, squad, fixtures, currentDate: dateFromSave, refresh } = useGameSave();
+  const { session, squad, fixtures, currentDate: simDate, refresh } = useGameSave();
 
-  const [currentDate, setCurrentDate] = useState("");
   const [advancing, setAdvancing] = useState(false);
   const [dayLog, setDayLog] = useState<(DayLog & { newDate: string }) | null>(null);
-
-  useEffect(() => {
-    if (dateFromSave) setCurrentDate(dateFromSave);
-  }, [dateFromSave]);
 
   const handleAdvanceDay = useCallback(async () => {
     if (!session || advancing) return;
@@ -21,7 +16,7 @@ export function useAdvanceDay() {
     const mySquadId = squad?.id ?? `${session.leagueSlug}_${session.clubSlug}`;
     const todayFixture = fixtures.find(
       (f) =>
-        f.date === currentDate &&
+        f.date === simDate &&
         (f.home === mySquadId || f.away === mySquadId) &&
         !f.played,
     );
@@ -41,11 +36,10 @@ export function useAdvanceDay() {
     } finally {
       setAdvancing(false);
     }
-  }, [session, squad?.id, advancing, fixtures, currentDate]);
+  }, [session, squad?.id, advancing, fixtures, simDate]);
 
   const dismissDayLog = useCallback(() => {
     if (dayLog?.newDate) {
-      setCurrentDate(dayLog.newDate);
       updateSessionCurrentDate(dayLog.newDate);
     }
     setDayLog(null);
@@ -54,5 +48,5 @@ export function useAdvanceDay() {
 
   useKeybinds("dashboard", { advanceDay: handleAdvanceDay });
 
-  return { handleAdvanceDay, advancing, dayLog, dismissDayLog, currentDate };
+  return { handleAdvanceDay, advancing, dayLog, dismissDayLog };
 }

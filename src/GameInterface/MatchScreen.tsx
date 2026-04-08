@@ -1,4 +1,6 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
+import type { Fixture } from "@/types/calendarTypes";
+import type { Squad } from "@/types/playerTypes";
 import { Pause, Play, BarChart3, Settings } from "lucide-react";
 import { PixiPitch } from "@/GraficsEngine/PixiPitch";
 import { createMatchState } from "@/GameEngine/Domain/gameState";
@@ -10,7 +12,6 @@ import "@/GameEngine/Suport/DebugSubscriber";
 import "@/GameInterface/Broadcast/BroadcastSubscriber";
 import "@/GameEngine/Domain/Statistics";
 import type { GameState, TeamId, Formation } from "@/GameEngine/types";
-import type { RosterPlayer } from "@/types/playerTypes";
 import type { TacticsSave } from "@/types/tacticsTypes";
 import { DEFAULT_TACTICS } from "@/types/tacticsTypes";
 import { loadSession } from "@/GameInterface/gameSession";
@@ -20,11 +21,13 @@ import { applyTeamTacticsConfig } from "@/GameEngine/Configs/DefenseConfig";
 import { applyTeamAttackConfig } from "@/GameEngine/Configs/AttackConfig";
 import { TeamPanel } from "@/GameInterface/TeamPanel";
 import { ScoreBar, type TeamMeta } from "@/GameInterface/ScoreBar";
-import { clubLogoUrl, squadLogoUrl } from "@/GameInterface/Components/ClubLogo";
+import { clubLogoUrl } from "@/GameInterface/Components/ClubLogo";
 import { DebugPanel } from "@/GameInterface/DebugPanel";
 import { StatsPanel } from "@/GameInterface/StatsPanel";
 import { GoalOverlay } from "@/GameInterface/GoalOverlay";
 import { MatchOverlay } from "@/GameInterface/MatchOverlay";
+import { buildPlayedMatchRecording } from "@/GameInterface/buildPlayedMatchRecording";
+import { resolveMatchTeamKitColors } from "@/GameInterface/matchTeamColors";
 
 const PITCH_W = 640;
 const PITCH_H = 400;
@@ -74,6 +77,13 @@ export function MatchScreen() {
   const goalTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const overlayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const matchEndFinalizeRef = useRef(false);
+  const gameStateRef = useRef<GameState | null>(null);
+  const matchContextRef = useRef<{
+    fixture: Fixture;
+    mySquadId: string;
+    homeSquad: Squad;
+    awaySquad: Squad;
+  } | null>(null);
 
   // Load match setup — team A requires saved tactics + 11-man lineup (see /api/match-setup?saveId=…)
   useEffect(() => {
@@ -94,8 +104,10 @@ export function MatchScreen() {
         }
         return body as {
           save: { leagueSlug: string; clubSlug: string; clubName: string; clubColors: [string, string] };
-          mySquad: { players: RosterPlayer[] };
-          opponentSquad: { id: string; name: string; colors: [string, string]; players: RosterPlayer[] } | null;
+          mySquad: Squad;
+          mySquadId: string;
+          fixture: Fixture;
+          opponentSquad: Squad | null;
           myFormation: Formation;
           oppFormation: Formation;
           myLineup: string[];
@@ -134,6 +146,17 @@ export function MatchScreen() {
         initStats(state.players.map(p => ({ id: p.id, team: p.team })));
         setRatings(getAllRatings());
         setGameState(state);
+        gameStateRef.current = state;
+
+        const opp = data.opponentSquad!;
+        const homeSquad = data.fixture.home === data.mySquadId ? data.mySquad : opp;
+        const awaySquad = data.fixture.away === data.mySquadId ? data.mySquad : opp;
+        matchContextRef.current = {
+          fixture: data.fixture,
+          mySquadId: data.mySquadId,
+          homeSquad,
+          awaySquad,
+        };
 
         setTeamAMeta({
           name: data.save.clubName,
@@ -142,15 +165,12 @@ export function MatchScreen() {
           logoUrl: clubLogoUrl(data.save.leagueSlug, data.save.clubSlug),
         });
         if (data.opponentSquad) {
+          const oppStem = data.opponentSquad.slug ?? data.opponentSquad.id;
           setTeamBMeta({
             name: data.opponentSquad.name,
             primaryColor: data.opponentSquad.colors[0],
             secondaryColor: data.opponentSquad.colors[1],
-            logoUrl: squadLogoUrl(
-              data.opponentSquad.id,
-              data.save.leagueSlug,
-              data.opponentSquad.slug,
-            ),
+            logoUrl: clubLogoUrl(data.save.leagueSlug, oppStem),
           });
         }
       })
@@ -160,16 +180,22 @@ export function MatchScreen() {
   }, []);
 
   useEffect(() => {
-    return gameBus.on("stateChanged", (s) =>
-      setGameState({
+    return gameBus.on("stateChanged", (s) => {
+      const next = {
         ...s,
         score: s.score ?? { A: 0, B: 0 },
         tackleCooldown: s.tackleCooldown ?? 0,
         kickoffCountdown: s.kickoffCountdown ?? 0,
         decisions: s.decisions ?? {},
-      }),
-    );
+      };
+      gameStateRef.current = next;
+      setGameState(next);
+    });
   }, []);
+
+  useEffect(() => {
+    gameStateRef.current = gameState;
+  }, [gameState]);
 
   useEffect(() => {
     return gameBus.on("ratingsUpdated", (r) => setRatings({ ...r }));
@@ -206,7 +232,26 @@ export function MatchScreen() {
         void (async () => {
           if (saveId) {
             try {
-              await fetch(`/api/advance-day/${encodeURIComponent(saveId)}`, { method: "POST" });
+              const ctx = matchContextRef.current;
+              const gs = gameStateRef.current;
+              const payload =
+                ctx && gs
+                  ? JSON.stringify({
+                      playedMatch: buildPlayedMatchRecording(
+                        gs,
+                        ctx.fixture,
+                        ctx.mySquadId,
+                        ctx.homeSquad,
+                        ctx.awaySquad,
+                      ),
+                    })
+                  : null;
+              await fetch(`/api/advance-day/${encodeURIComponent(saveId)}`, {
+                method: "POST",
+                ...(payload
+                  ? { headers: { "Content-Type": "application/json" }, body: payload }
+                  : {}),
+              });
             } catch {
               // still navigate — day log may exist
             }
@@ -228,6 +273,19 @@ export function MatchScreen() {
   useEffect(() => {
     setDebugMode(debug);
   }, [debug]);
+
+  const matchKitColors = useMemo(
+    () =>
+      resolveMatchTeamKitColors(
+        teamAMeta
+          ? { primary: teamAMeta.primaryColor, secondary: teamAMeta.secondaryColor }
+          : undefined,
+        teamBMeta
+          ? { primary: teamBMeta.primaryColor, secondary: teamBMeta.secondaryColor }
+          : undefined,
+      ),
+    [teamAMeta, teamBMeta],
+  );
 
   if (loadError) {
     return (
@@ -260,12 +318,14 @@ export function MatchScreen() {
       <GoalOverlay
         scoringTeam={goalFlash?.team ?? null}
         score={goalFlash?.score ?? gameState.score}
+        kitColorA={matchKitColors.teamA}
+        kitColorB={matchKitColors.teamB}
       />
       <MatchOverlay
         kind={matchOverlay}
         score={score}
-        primaryColorA={teamAMeta?.primaryColor}
-        primaryColorB={teamBMeta?.primaryColor}
+        kitColorA={matchKitColors.teamA}
+        kitColorB={matchKitColors.teamB}
       />
 
       {/* Scoreboard Header */}
@@ -278,6 +338,8 @@ export function MatchScreen() {
             matchPhase={gameState.matchPhase ?? "preMatch"}
             teamA={teamAMeta}
             teamB={teamBMeta}
+            scoreColorA={matchKitColors.teamA}
+            scoreColorB={matchKitColors.teamB}
           />
 
           <div className="flex items-center gap-2">
@@ -328,6 +390,7 @@ export function MatchScreen() {
       <main className="flex-1 flex overflow-hidden">
         <TeamPanel
           team="A"
+          accentColor={matchKitColors.teamA}
           players={teamA}
           score={score.A}
           ballHolderId={gameState.ballHolderId}
@@ -349,16 +412,23 @@ export function MatchScreen() {
               debugMode={debug}
               initialState={gameState}
               gameSpeed={gameSpeed}
-              teamAColor={teamAMeta?.primaryColor}
-              teamBColor={teamBMeta?.primaryColor}
+              teamAColor={matchKitColors.teamA}
+              teamBColor={matchKitColors.teamB}
             />
           </div>
-          {showStats && <StatsPanel players={gameState.players} />}
+          {showStats && (
+            <StatsPanel
+              players={gameState.players}
+              teamColorA={matchKitColors.teamA}
+              teamColorB={matchKitColors.teamB}
+            />
+          )}
           {debug && <DebugPanel gameState={gameState} selectedPlayerId={selectedPlayerId} ballHolderId={gameState.ballHolderId} />}
         </div>
 
         <TeamPanel
           team="B"
+          accentColor={matchKitColors.teamB}
           players={teamB}
           score={score.B}
           ballHolderId={gameState.ballHolderId}

@@ -1,5 +1,10 @@
 export { addOneDay } from "@/Domain/advanceDay/date";
-export { buildMatchEvent, type MatchSimResult } from "@/Domain/advanceDay/matches";
+export {
+  buildMatchEvent,
+  buildMatchEventFromRecording,
+  type MatchSimResult,
+  type PlayedMatchRecording,
+} from "@/Domain/advanceDay/matches";
 export {
   autoLineupDefaultFormation,
   computeMatchSimulationLineups,

@@ -10,6 +10,7 @@ import type { Formation } from "@/GameEngine/types";
 import { simulateMatch } from "@/GameEngine/Domain/SimulateMatch";
 import { DEFAULT_TACTICS } from "@/types/tacticsTypes";
 import type { TacticsSave } from "@/types/tacticsTypes";
+import type { Fixture } from "@/types/calendarTypes";
 import { clubSlugFromSquadId, squadIdToClubSlugMap } from "@/backend/squadIdResolve";
 
 const DATA_DIR       = new URL("../Data",            import.meta.url).pathname;
@@ -184,6 +185,7 @@ export const apiRoutes = {
     const idToClubSlug = league ? squadIdToClubSlugMap(league.standings) : undefined;
 
     let opponentSquad: Squad | null = null;
+    let matchFixture: Fixture | null = null;
 
     if (saveIdParam) {
       const currentDate = save.currentDate ?? "";
@@ -213,6 +215,7 @@ export const apiRoutes = {
       if (!opponentSquad) {
         return Response.json({ error: "opponent squad not found" }, { status: 404 });
       }
+      matchFixture = todayFixture;
     } else {
       const oppRow = league?.standings.find((s) => s.squadId !== myInternalId);
       const oppSlug = oppRow ? clubSlugFromSquadId(oppRow.squadId, save.leagueSlug, idToClubSlug) : null;
@@ -297,6 +300,8 @@ export const apiRoutes = {
     return Response.json({
       save,
       mySquad,
+      mySquadId: myInternalId,
+      fixture: matchFixture,
       opponentSquad,
       myFormation:  myFormation  ?? defaultFormation,
       oppFormation: oppFormation ?? defaultFormation,

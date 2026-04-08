@@ -35,6 +35,8 @@ export function ScoreBar({
   matchPhase,
   teamA,
   teamB,
+  scoreColorA,
+  scoreColorB,
 }: {
   scoreA: number;
   scoreB: number;
@@ -42,12 +44,15 @@ export function ScoreBar({
   matchPhase: MatchPhase;
   teamA?: TeamMeta;
   teamB?: TeamMeta;
+  /** Resolved kit colors (pitch / placar). Falls back to each team's primary when omitted. */
+  scoreColorA?: string;
+  scoreColorB?: string;
 }) {
   const clockStr = formatMatchClock(matchTime, matchPhase);
   const isSpecial = matchPhase === "halfTime" || matchPhase === "matchEnd";
 
-  const colorA = teamA?.primaryColor ?? "#3b82f6";
-  const colorB = teamB?.primaryColor ?? "#ef4444";
+  const colorA = scoreColorA ?? teamA?.primaryColor ?? "#3b82f6";
+  const colorB = scoreColorB ?? teamB?.primaryColor ?? "#ef4444";
   const nameA = teamA?.name ?? "Team A";
   const nameB = teamB?.name ?? "Team B";
 

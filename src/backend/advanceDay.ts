@@ -8,11 +8,13 @@ import { clubSlugFromSquadId, squadIdToClubSlugMap } from "@/backend/squadIdReso
 import {
   addOneDay,
   buildMatchEvent,
+  buildMatchEventFromRecording,
   buildRestEvent,
   buildTrainingEvent,
   computeAdvanceDayMoneyDelta,
   resolvePlayerSquadId,
   resolveTrainingPolicy,
+  type PlayedMatchRecording,
 } from "@/Domain/advanceDay";
 import { computeMatchSimulationLineups } from "@/Domain/advanceDay/matchSimulationLineups";
 import { defaultRng } from "@/Domain/transfer/transferNeeds";
@@ -39,6 +41,31 @@ export const advanceDayRoutes = {
   "/api/advance-day/:saveId": async (req: Request & { params: Record<string, string> }) => {
     if (req.method !== "POST") {
       return Response.json({ error: "method not allowed" }, { status: 405 });
+    }
+
+    let playedMatchOverride: PlayedMatchRecording | null = null;
+    const rawBody = await req.text();
+    if (rawBody) {
+      try {
+        const parsed = JSON.parse(rawBody) as { playedMatch?: PlayedMatchRecording };
+        const pm = parsed.playedMatch;
+        if (
+          pm &&
+          typeof pm.fixtureId === "string" &&
+          pm.score &&
+          typeof pm.score.home === "number" &&
+          typeof pm.score.away === "number" &&
+          pm.teamStats?.home &&
+          pm.teamStats?.away &&
+          pm.playerStats &&
+          pm.playerRatings &&
+          typeof pm.durationMs === "number"
+        ) {
+          playedMatchOverride = pm;
+        }
+      } catch {
+        // ignore invalid JSON
+      }
     }
 
     const saveId = req.params.saveId!;
@@ -88,6 +115,33 @@ export const advanceDayRoutes = {
       ]);
       if (!homeSquad || !awaySquad) continue;
 
+      const useRecording =
+        playedMatchOverride &&
+        playedMatchOverride.fixtureId === fixture.id &&
+        playedMatchOverride.score.home >= 0 &&
+        playedMatchOverride.score.away >= 0;
+
+      if (useRecording && playedMatchOverride) {
+        const { event, updatedHome, updatedAway } = buildMatchEventFromRecording(
+          fixture,
+          homeSquad,
+          awaySquad,
+          playedMatchOverride,
+        );
+        dayEvents.push(event);
+        squadWrites.push({ league: leagueSlug, club: homeClub, squad: updatedHome });
+        squadWrites.push({ league: leagueSlug, club: awayClub, squad: updatedAway });
+        teamsPlaying.add(fixture.home);
+        teamsPlaying.add(fixture.away);
+
+        const calIdx = calendar.findIndex((f) => f.id === fixture.id);
+        if (calIdx !== -1) {
+          calendar[calIdx] = { ...calendar[calIdx]!, played: true, result: event.score };
+        }
+        playedMatchOverride = null;
+        continue;
+      }
+
       const sim = computeMatchSimulationLineups(fixture, homeSquad, awaySquad, playerSquadId, tactics);
       const { event, updatedHome, updatedAway } = buildMatchEvent(fixture, homeSquad, awaySquad, sim);
       dayEvents.push(event);
@@ -100,6 +154,13 @@ export const advanceDayRoutes = {
       if (calIdx !== -1) {
         calendar[calIdx] = { ...calendar[calIdx]!, played: true, result: event.score };
       }
+    }
+
+    if (playedMatchOverride) {
+      return Response.json(
+        { error: "playedMatch fixture does not match today's calendar or was already consumed" },
+        { status: 400 },
+      );
     }
 
     const isRestDay = (season?.restDays ?? []).includes(currentDate);

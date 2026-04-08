@@ -1,9 +1,10 @@
 import { simulateMatch } from "@/GameEngine/Domain/SimulateMatch";
 import type { Formation } from "@/GameEngine/types";
-import type { Squad, RosterPlayer } from "@/types/playerTypes";
+import type { Squad } from "@/types/playerTypes";
 import type { Fixture } from "@/types/calendarTypes";
 import type {
   MatchEvent,
+  MatchTeamStats,
   Scorer,
   MatchPlayerStats,
   PlayerDevelopmentChange,
@@ -24,6 +25,168 @@ export interface MatchSimResult {
   event: MatchEvent;
   updatedHome: Squad;
   updatedAway: Squad;
+}
+
+/** Payload from a live /match playthrough — advance-day uses this instead of simulating again. */
+export interface PlayedMatchRecording {
+  fixtureId: string;
+  score: { home: number; away: number };
+  teamStats: { home: MatchTeamStats; away: MatchTeamStats };
+  playerStats: Record<string, MatchPlayerStats>;
+  playerRatings: Record<string, number>;
+  durationMs: number;
+}
+
+function finalizeSquadsAfterMatch(
+  homeSquad: Squad,
+  awaySquad: Squad,
+  playerStats: Record<string, MatchPlayerStats>,
+  playerRatings: Record<string, number>,
+): {
+  updatedHome: Squad;
+  updatedAway: Squad;
+  homeDevChanges: PlayerDevelopmentChange[];
+  awayDevChanges: PlayerDevelopmentChange[];
+} {
+  function applyMatchToSquad(squad: Squad): Squad {
+    return {
+      ...squad,
+      players: squad.players.map((p) => {
+        const pl = ensureSeasonLog(p);
+        const log = { ...pl.seasonLog! };
+        const ps = playerStats[p.id];
+        const rating = playerRatings[p.id];
+        if (ps) {
+          log.appearances += 1;
+          log.goals += ps.goals;
+          log.assists += ps.assists;
+          log.shots += ps.shots;
+          log.passesCompleted += ps.passesCompleted;
+          log.passesAttempted += ps.passesAttempted;
+          log.tackles += ps.tackles;
+          log.interceptions += ps.interceptions;
+          if (rating != null) {
+            const prev = log.avgRating;
+            log.avgRating =
+              prev === 0
+                ? rating
+                : +((prev * (log.appearances - 1) + rating) / log.appearances).toFixed(2);
+            log.recentRatings = [...(log.recentRatings ?? []), rating].slice(-5);
+          }
+          log.fitness = Math.max(0, log.fitness - +(Math.random() * 5 + 3).toFixed(1));
+          log.morale = Math.min(100, log.morale + +(Math.random() * 2).toFixed(1));
+        }
+        return { ...pl, seasonLog: log };
+      }),
+    };
+  }
+
+  function applyDevelopmentToSquad(
+    squad: Squad,
+  ): { updatedSquad: Squad; changes: PlayerDevelopmentChange[] } {
+    const allChanges: PlayerDevelopmentChange[] = [];
+    const updatedPlayers = squad.players.map((p) => {
+      const roleKey = p.positions[0] ?? "CM";
+      const roleEntry = (rolesData as Record<string, { dpWeights?: RoleDPWeights }>)[roleKey];
+      const weights = roleEntry?.dpWeights ?? DEFAULT_DP_WEIGHTS;
+      const rating = playerRatings[p.id] ?? 0;
+      const { updatedPlayer, levelChanges } = applyDevelopment(p, rating, weights);
+      if (levelChanges) allChanges.push(levelChanges);
+      return updatedPlayer;
+    });
+    return { updatedSquad: { ...squad, players: updatedPlayers }, changes: allChanges };
+  }
+
+  const { updatedSquad: devHome, changes: homeDevChanges } = applyDevelopmentToSquad(
+    applyMatchToSquad(homeSquad),
+  );
+  const { updatedSquad: devAway, changes: awayDevChanges } = applyDevelopmentToSquad(
+    applyMatchToSquad(awaySquad),
+  );
+
+  return {
+    updatedHome: devHome,
+    updatedAway: devAway,
+    homeDevChanges,
+    awayDevChanges,
+  };
+}
+
+function buildScorers(
+  playerStats: Record<string, MatchPlayerStats>,
+  playerNames: Record<string, string>,
+  playerTeams: Record<string, "home" | "away">,
+): Scorer[] {
+  const scorers: Scorer[] = [];
+  for (const [rosterId, ps] of Object.entries(playerStats)) {
+    if (ps.goals > 0) {
+      scorers.push({
+        playerId: rosterId,
+        playerName: playerNames[rosterId] ?? rosterId,
+        team: playerTeams[rosterId] ?? "home",
+        goals: ps.goals,
+      });
+    }
+  }
+  scorers.sort((a, b) => b.goals - a.goals);
+  return scorers;
+}
+
+function rosterNameAndTeamMaps(homeSquad: Squad, awaySquad: Squad): {
+  playerNames: Record<string, string>;
+  playerTeams: Record<string, "home" | "away">;
+} {
+  const playerNames: Record<string, string> = {};
+  const playerTeams: Record<string, "home" | "away"> = {};
+  for (const p of homeSquad.players) {
+    playerNames[p.id] = p.name;
+    playerTeams[p.id] = "home";
+  }
+  for (const p of awaySquad.players) {
+    playerNames[p.id] = p.name;
+    playerTeams[p.id] = "away";
+  }
+  return { playerNames, playerTeams };
+}
+
+/**
+ * Build a day-log match event from stats recorded during a live Pixi match (no headless sim).
+ */
+export function buildMatchEventFromRecording(
+  fixture: Fixture,
+  homeSquad: Squad,
+  awaySquad: Squad,
+  recording: PlayedMatchRecording,
+): MatchSimResult {
+  const { playerNames, playerTeams } = rosterNameAndTeamMaps(homeSquad, awaySquad);
+  const scorers = buildScorers(recording.playerStats, playerNames, playerTeams);
+
+  const { updatedHome, updatedAway, homeDevChanges, awayDevChanges } = finalizeSquadsAfterMatch(
+    homeSquad,
+    awaySquad,
+    recording.playerStats,
+    recording.playerRatings,
+  );
+
+  const event: MatchEvent = {
+    kind: "match",
+    fixtureId: fixture.id,
+    competition: fixture.competition,
+    round: fixture.round,
+    home: fixture.home,
+    away: fixture.away,
+    score: recording.score,
+    teamStats: recording.teamStats,
+    playerStats: recording.playerStats,
+    playerRatings: recording.playerRatings,
+    playerNames,
+    playerTeams,
+    scorers,
+    developmentChanges: [...homeDevChanges, ...awayDevChanges],
+    durationMs: recording.durationMs,
+  };
+
+  return { event, updatedHome, updatedAway };
 }
 
 export function buildMatchEvent(
@@ -102,61 +265,8 @@ export function buildMatchEvent(
   }
   scorers.sort((a, b) => b.goals - a.goals);
 
-  function applyMatchToSquad(squad: Squad): Squad {
-    return {
-      ...squad,
-      players: squad.players.map((p) => {
-        const pl = ensureSeasonLog(p);
-        const log = { ...pl.seasonLog! };
-        const ps = playerStats[p.id];
-        const rating = playerRatings[p.id];
-        if (ps) {
-          log.appearances += 1;
-          log.goals += ps.goals;
-          log.assists += ps.assists;
-          log.shots += ps.shots;
-          log.passesCompleted += ps.passesCompleted;
-          log.passesAttempted += ps.passesAttempted;
-          log.tackles += ps.tackles;
-          log.interceptions += ps.interceptions;
-          if (rating != null) {
-            const prev = log.avgRating;
-            log.avgRating =
-              prev === 0
-                ? rating
-                : +((prev * (log.appearances - 1) + rating) / log.appearances).toFixed(2);
-            log.recentRatings = [...(log.recentRatings ?? []), rating].slice(-5);
-          }
-          log.fitness = Math.max(0, log.fitness - +(Math.random() * 5 + 3).toFixed(1));
-          log.morale = Math.min(100, log.morale + +(Math.random() * 2).toFixed(1));
-        }
-        return { ...pl, seasonLog: log };
-      }),
-    };
-  }
-
-  function applyDevelopmentToSquad(
-    squad: Squad,
-  ): { updatedSquad: Squad; changes: PlayerDevelopmentChange[] } {
-    const allChanges: PlayerDevelopmentChange[] = [];
-    const updatedPlayers = squad.players.map((p) => {
-      const roleKey = p.positions[0] ?? "CM";
-      const roleEntry = (rolesData as Record<string, { dpWeights?: RoleDPWeights }>)[roleKey];
-      const weights = roleEntry?.dpWeights ?? DEFAULT_DP_WEIGHTS;
-      const rating = playerRatings[p.id] ?? 0;
-      const { updatedPlayer, levelChanges } = applyDevelopment(p, rating, weights);
-      if (levelChanges) allChanges.push(levelChanges);
-      return updatedPlayer;
-    });
-    return { updatedSquad: { ...squad, players: updatedPlayers }, changes: allChanges };
-  }
-
-  const { updatedSquad: devHome, changes: homeDevChanges } = applyDevelopmentToSquad(
-    applyMatchToSquad(homeSquad),
-  );
-  const { updatedSquad: devAway, changes: awayDevChanges } = applyDevelopmentToSquad(
-    applyMatchToSquad(awaySquad),
-  );
+  const { updatedHome: devHome, updatedAway: devAway, homeDevChanges, awayDevChanges } =
+    finalizeSquadsAfterMatch(homeSquad, awaySquad, playerStats, playerRatings);
 
   const event: MatchEvent = {
     kind: "match",

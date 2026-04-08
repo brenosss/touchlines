@@ -1,0 +1,81 @@
+import type { GameState } from "@/GameEngine/types";
+import type { Fixture } from "@/types/calendarTypes";
+import type { Squad } from "@/types/playerTypes";
+import type { PlayedMatchRecording } from "@/Domain/advanceDay/matches";
+import { getTeamStats, getPlayerStats } from "@/GameEngine/Domain/Statistics";
+import type { TeamStats } from "@/GameEngine/Domain/Statistics";
+import { getPlayerRating } from "@/GameEngine/Domain/PlayerRating";
+import type { MatchTeamStats } from "@/types/dayLogTypes";
+
+function toMatchTeamStats(t: TeamStats): MatchTeamStats {
+  return {
+    shots: t.shots,
+    passesCompleted: t.passesCompleted,
+    passesAttempted: t.passesAttempted,
+    tackles: t.tackles,
+    interceptions: t.interceptions,
+  };
+}
+
+/**
+ * Snapshot live pitch stats into the shape advance-day expects so the league save
+ * matches what the player saw — no second headless simulation.
+ */
+export function buildPlayedMatchRecording(
+  gameState: GameState,
+  fixture: Fixture,
+  mySquadId: string,
+  homeSquad: Squad,
+  awaySquad: Squad,
+): PlayedMatchRecording {
+  const myIsHome = fixture.home === mySquadId;
+  const th = getTeamStats("A");
+  const ta = getTeamStats("B");
+  const homeEngineStats = myIsHome ? th : ta;
+  const awayEngineStats = myIsHome ? ta : th;
+
+  const s = gameState.score ?? { A: 0, B: 0 };
+  const score = {
+    home: myIsHome ? s.A : s.B,
+    away: myIsHome ? s.B : s.A,
+  };
+
+  const nameToRoster = new Map<string, string>();
+  for (const p of [...homeSquad.players, ...awaySquad.players]) {
+    nameToRoster.set(p.name, p.id);
+  }
+
+  const playerStats: PlayedMatchRecording["playerStats"] = {};
+  const playerRatings: Record<string, number> = {};
+
+  for (const gp of gameState.players) {
+    const rid = nameToRoster.get(gp.name);
+    if (!rid) continue;
+    const ps = getPlayerStats(gp.id);
+    playerStats[rid] = {
+      passesAttempted: ps.passesAttempted,
+      passesCompleted: ps.passesCompleted,
+      passesFailed: ps.passesFailed,
+      shots: ps.shots,
+      goals: ps.goals,
+      assists: ps.assists,
+      interceptions: ps.interceptions,
+      tackles: ps.tackles,
+    };
+    playerRatings[rid] = getPlayerRating(gp.id);
+  }
+
+  const durationMs = Math.max(0, Math.round((gameState.matchTime ?? 0) * 1000));
+
+  return {
+    fixtureId: fixture.id,
+    score,
+    teamStats: {
+      home: toMatchTeamStats(homeEngineStats),
+      away: toMatchTeamStats(awayEngineStats),
+    },
+    playerStats,
+    playerRatings,
+    durationMs,
+  };
+}
