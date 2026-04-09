@@ -7,7 +7,7 @@ import type { GamePlayer, GameState, PlayerStats } from '@/GameEngine/types';
 
 /** Per-tick energy drain (0–100 scale). Tuned low so a full match does not empty the bar instantly. */
 export const STAMINA_COST = {
-  move: 0.005,
+  move: 0.004,  // reduced 20% — base locomotion was draining too fast
   pass: 0.01,
   shot: 0.05,
   tackle: 0.05,
@@ -23,6 +23,35 @@ function clampEnergy(n: number): number {
   return Math.max(0, Math.min(100, n));
 }
 
+/**
+ * Fatigue curve config — change these to tune how hard low energy hits stats.
+ *
+ * Formula: factor = 1 - MAX_REDUCTION * (energyLost / 100) ^ CURVE_POWER
+ *
+ * CURVE_POWER < 1 makes the curve concave: the first energy lost hurts more than the last,
+ * so a 90-energy player takes ~10% physical hit but a 10-energy player stays above 45%.
+ *
+ * Reference at 90 energy (10 energy lost):
+ *   physical → 90% stats  (−10%)
+ *   semi     → 94% stats  (−6%)
+ *   tech     → 96% stats  (−4%)
+ *
+ * Reference at 10 energy (90 energy lost):
+ *   physical → 45% stats
+ *   semi     → 68% stats
+ *   tech     → 82% stats
+ */
+export const FATIGUE_MAX_REDUCTION_PHYSICAL = 0.55;
+export const FATIGUE_MAX_REDUCTION_SEMI     = 0.35;
+export const FATIGUE_MAX_REDUCTION_TECH     = 0.20;
+export const FATIGUE_CURVE_POWER            = 0.75;
+
+function getFatigueFactor(energy: number, maxReduction: number): number {
+  const lost = Math.max(0, Math.min(100, 100 - energy)) / 100; // 0..1
+  return Math.max(0, 1 - maxReduction * Math.pow(lost, FATIGUE_CURVE_POWER));
+}
+
+/** @deprecated Use getFatigueFactor — kept only in case external code imports this. */
 export function getReductionFactor(energyLost: number, step: number): number {
   const reduction = Math.floor(energyLost / step);
   return Math.max(0.1, 1 - reduction * 0.1);
@@ -40,11 +69,9 @@ export function consumeEnergy(
 }
 
 export function getRuntimeLineup(base: PlayerStats, player: Pick<GamePlayer, 'energy'>): PlayerStats {
-  const energyLost = 100 - player.energy;
-
-  const physicalRed = getReductionFactor(energyLost, 10);
-  const semiRed = getReductionFactor(energyLost, 20);
-  const techRed = getReductionFactor(energyLost, 40);
+  const physicalRed = getFatigueFactor(player.energy, FATIGUE_MAX_REDUCTION_PHYSICAL);
+  const semiRed     = getFatigueFactor(player.energy, FATIGUE_MAX_REDUCTION_SEMI);
+  const techRed     = getFatigueFactor(player.energy, FATIGUE_MAX_REDUCTION_TECH);
 
   return {
     withBall: {
@@ -107,7 +134,14 @@ export function normalizeGamePlayers(players: GamePlayer[]): GamePlayer[] {
 }
 
 export function normalizeGameState(state: GameState): GameState {
-  return { ...state, players: normalizeGamePlayers(state.players) };
+  return {
+    ...state,
+    players:      normalizeGamePlayers(state.players),
+    benchA:       normalizeGamePlayers(state.benchA ?? []),
+    benchB:       normalizeGamePlayers(state.benchB ?? []),
+    pendingSubsA: state.pendingSubsA ?? [],
+    pendingSubsB: state.pendingSubsB ?? [],
+  };
 }
 
 /** Apply one extra stamina hit (e.g. tackle burst) after the per-tick locomotion drain. */

@@ -26,7 +26,7 @@ const DEFAULTS = {
   /** 0..1 — probability modifier for step-out pressing (applied in DecisionTree). */
   PRESS_INTENSITY:         0.5,
   /** Yds/s — max speed burst from acceleration when actively pressing (scales by 0..1 accel). */
-  PRESS_ACCEL_SPEED_BOOST: 1.0,
+  PRESS_ACCEL_SPEED_BOOST: 0.8,  // reduced 20% — matches CARRY_ACCEL_SPEED_BOOST
   /** 0..1 — aggression level for tackle attempts (applied in DecisionTree). */
   TACKLE_AGGRESSION:       0.4,
 

@@ -80,7 +80,11 @@ function finalizeSquadsAfterMatch(
           }
           const endEnergy = playerEnergy?.[p.id];
           if (typeof endEnergy === "number" && Number.isFinite(endEnergy)) {
-            log.fitness = Math.max(0, Math.min(100, endEnergy));
+            // Give back 50% of energy spent during the match (post-match recovery).
+            // e.g. started at 80, ended at 20 → spent 60 → recover 30 → final fitness 50.
+            const startEnergy = log.fitness;
+            const spent = Math.max(0, startEnergy - endEnergy);
+            log.fitness = Math.max(0, Math.min(100, endEnergy + spent * 0.5));
           } else {
             log.fitness = Math.max(0, log.fitness - +(Math.random() * 5 + 3).toFixed(1));
           }

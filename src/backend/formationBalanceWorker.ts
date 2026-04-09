@@ -1,7 +1,10 @@
 /**
  * Bun worker — runs N headless matches for one formation pair and returns
- * aggregated stats. Isolated module registry means Statistics/PlayerRating
- * singletons don't collide with the main thread or other workers.
+ * raw totals. Isolated module registry means Statistics/PlayerRating
+ * singletons never collide across workers.
+ *
+ * Returns raw sums (not averages) so the main thread can aggregate across
+ * multiple workers per pair before computing final averages.
  */
 
 import { simulateMatch } from '@/GameEngine/Domain/SimulateMatch';
@@ -37,31 +40,12 @@ self.onmessage = (e: MessageEvent<WorkerInput>) => {
     else draws++;
   }
 
-  const n   = matchCount;
-  const r2  = (v: number) => Math.round(v * 100) / 100;
-
   self.postMessage({
     formationA: formationA.id,
     formationB: formationB.id,
-    matches: n,
-    teamA: {
-      wins:             winsA,
-      avgGoals:         r2(goalsA / n),
-      avgShots:         r2(shotsA / n),
-      avgXg:            r2(xgA / n),
-      passAcc:          passAttA > 0 ? r2(passCompA / passAttA * 100) : 0,
-      avgTackles:       r2(tacklesA / n),
-      avgInterceptions: r2(interceptA / n),
-    },
-    teamB: {
-      wins:             winsB,
-      avgGoals:         r2(goalsB / n),
-      avgShots:         r2(shotsB / n),
-      avgXg:            r2(xgB / n),
-      passAcc:          passAttB > 0 ? r2(passCompB / passAttB * 100) : 0,
-      avgTackles:       r2(tacklesB / n),
-      avgInterceptions: r2(interceptB / n),
-    },
+    matches: matchCount,
     draws,
+    teamA: { wins: winsA, goals: goalsA, shots: shotsA, xg: xgA, passComp: passCompA, passAtt: passAttA, tackles: tacklesA, interceptions: interceptA },
+    teamB: { wins: winsB, goals: goalsB, shots: shotsB, xg: xgB, passComp: passCompB, passAtt: passAttB, tackles: tacklesB, interceptions: interceptB },
   });
 };

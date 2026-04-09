@@ -444,19 +444,68 @@ export const apiRoutes = {
       }
     }
 
-    // Run every pair in its own Bun worker so all pairs execute in parallel.
-    // Each worker has an isolated module registry — Statistics/PlayerRating
-    // singletons never collide across workers.
-    const totalStart = performance.now();
-    const WORKER_URL  = new URL('./formationBalanceWorker.ts', import.meta.url);
+    // Split each pair across multiple workers so all cores stay busy.
+    // workersPerPair defaults to cpuCount/pairs so the total worker count
+    // roughly matches available hardware threads.
+    const totalStart    = performance.now();
+    const WORKER_URL    = new URL('./formationBalanceWorker.ts', import.meta.url);
+    const cpuCount      = navigator.hardwareConcurrency ?? 4;
+    const workersPerPair = Math.max(1, Math.floor(cpuCount / pairs.length));
+
+    type WorkerRaw = {
+      formationA: string; formationB: string; matches: number; draws: number;
+      teamA: { wins: number; goals: number; shots: number; xg: number; passComp: number; passAtt: number; tackles: number; interceptions: number };
+      teamB: { wins: number; goals: number; shots: number; xg: number; passComp: number; passAtt: number; tackles: number; interceptions: number };
+    };
+
+    const spawnWorker = (fA: Formation, fB: Formation, matchCount: number) =>
+      new Promise<WorkerRaw>((resolve, reject) => {
+        const worker = new Worker(WORKER_URL);
+        worker.onmessage = (e) => { resolve(e.data as WorkerRaw); worker.terminate(); };
+        worker.onerror   = (e) => { reject(e);                    worker.terminate(); };
+        worker.postMessage({ squad: perfectSquad, formationA: fA, formationB: fB, matchCount });
+      });
 
     const matchups = await Promise.all(
-      pairs.map(([fA, fB]) => new Promise<unknown>((resolve, reject) => {
-        const worker = new Worker(WORKER_URL);
-        worker.onmessage = (e) => { resolve(e.data); worker.terminate(); };
-        worker.onerror   = (e) => { reject(e);       worker.terminate(); };
-        worker.postMessage({ squad: perfectSquad, formationA: fA, formationB: fB, matchCount: matchesPerPair });
-      })),
+      pairs.map(async ([fA, fB]) => {
+        const base      = Math.floor(matchesPerPair / workersPerPair);
+        const remainder = matchesPerPair % workersPerPair;
+        const counts    = Array.from({ length: workersPerPair }, (_, i) => base + (i < remainder ? 1 : 0));
+        const parts     = await Promise.all(counts.map(n => spawnWorker(fA, fB, n)));
+
+        // Merge raw totals from all sub-workers
+        const r2 = (v: number) => Math.round(v * 100) / 100;
+        const n  = matchesPerPair;
+        const mA = { wins: 0, goals: 0, shots: 0, xg: 0, passComp: 0, passAtt: 0, tackles: 0, interceptions: 0 };
+        const mB = { wins: 0, goals: 0, shots: 0, xg: 0, passComp: 0, passAtt: 0, tackles: 0, interceptions: 0 };
+        let draws = 0;
+        for (const p of parts) {
+          draws       += p.draws;
+          mA.wins     += p.teamA.wins;  mA.goals  += p.teamA.goals;  mA.shots  += p.teamA.shots;
+          mA.xg       += p.teamA.xg;   mA.passComp += p.teamA.passComp; mA.passAtt += p.teamA.passAtt;
+          mA.tackles  += p.teamA.tackles; mA.interceptions += p.teamA.interceptions;
+          mB.wins     += p.teamB.wins;  mB.goals  += p.teamB.goals;  mB.shots  += p.teamB.shots;
+          mB.xg       += p.teamB.xg;   mB.passComp += p.teamB.passComp; mB.passAtt += p.teamB.passAtt;
+          mB.tackles  += p.teamB.tackles; mB.interceptions += p.teamB.interceptions;
+        }
+
+        return {
+          formationA: fA.id,
+          formationB: fB.id,
+          matches: n,
+          draws,
+          teamA: {
+            wins: mA.wins, avgGoals: r2(mA.goals / n), avgShots: r2(mA.shots / n),
+            avgXg: r2(mA.xg / n), passAcc: mA.passAtt > 0 ? r2(mA.passComp / mA.passAtt * 100) : 0,
+            avgTackles: r2(mA.tackles / n), avgInterceptions: r2(mA.interceptions / n),
+          },
+          teamB: {
+            wins: mB.wins, avgGoals: r2(mB.goals / n), avgShots: r2(mB.shots / n),
+            avgXg: r2(mB.xg / n), passAcc: mB.passAtt > 0 ? r2(mB.passComp / mB.passAtt * 100) : 0,
+            avgTackles: r2(mB.tackles / n), avgInterceptions: r2(mB.interceptions / n),
+          },
+        };
+      }),
     );
 
     // Aggregate per-formation summary across all matchups it appeared in
@@ -467,12 +516,7 @@ export const apiRoutes = {
     for (const f of formations) {
       formationSummary[f.id] = { totalWins: 0, totalLosses: 0, totalDraws: 0, totalGames: 0, totalGoals: 0, totalShots: 0, totalXg: 0 };
     }
-    type MatchupResult = Awaited<(typeof matchups)[number]> & {
-      formationA: string; formationB: string; matches: number; draws: number;
-      teamA: { wins: number; avgGoals: number; avgShots: number; avgXg: number };
-      teamB: { wins: number; avgGoals: number; avgShots: number; avgXg: number };
-    };
-    for (const mu of matchups as MatchupResult[]) {
+    for (const mu of matchups) {
       const sa = formationSummary[mu.formationA];
       const sb = formationSummary[mu.formationB];
       const n  = mu.matches;
@@ -498,6 +542,8 @@ export const apiRoutes = {
     return Response.json({
       totalDurationMs: Math.round(performance.now() - totalStart),
       matchesPerPair,
+      workersPerPair,
+      totalWorkers: pairs.length * workersPerPair,
       formations: formations.map(f => f.id),
       summary,
       matchups,

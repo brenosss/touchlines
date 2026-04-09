@@ -41,7 +41,7 @@ export interface MatchResult {
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
-/** Fixed simulation step in real-seconds (matches live game tick rate). */
+/** Default simulation step in real-seconds (matches live game tick rate). */
 const SIM_DT = 0.2;
 
 /** Safety cap to prevent infinite loops in degenerate states. */

@@ -4,6 +4,10 @@
  * Simulates every active formation pair with identical 10/10 squads
  * and writes the result JSON to stdout or a file.
  *
+ * Uses the same worker-based approach as /api/debug/formation-balance.
+ * Workers are sized so each handles ≤ MAX_MATCHES_PER_WORKER matches,
+ * matching the behaviour that works in the server endpoint.
+ *
  * Usage:
  *   bun scripts/formation-balance.ts [options]
  *
@@ -14,7 +18,7 @@
  *
  * Examples:
  *   bun scripts/formation-balance.ts --matches 200
- *   bun scripts/formation-balance.ts --matches 50 --out results.json --pretty
+ *   bun scripts/formation-balance.ts --matches 200 --out results.json --pretty
  */
 
 import type { Formation } from "@/GameEngine/types";
@@ -33,6 +37,11 @@ function getArg(flag: string, defaultValue: string): string {
 const matchesPerPair = parseInt(getArg('--matches', '10'), 10);
 const outFile        = getArg('--out', '');
 const pretty         = args.includes('--pretty');
+
+/** Max matches a single worker processes before memory degrades (~50 is safe). */
+const MAX_MATCHES_PER_WORKER = 50;
+/** Max workers running in parallel. Bun 1.3 CLI caps out at 2 before workers starve. */
+const MAX_CONCURRENT_WORKERS = 2;
 
 if (isNaN(matchesPerPair) || matchesPerPair < 1) {
   console.error('Error: --matches must be a positive integer');
@@ -99,8 +108,6 @@ const perfectSquad: Squad = {
 
 // ── Run ────────────────────────────────────────────────────────────────────────
 
-console.error(`Formation balance: ${Object.keys(ACTIVE_FORMATIONS).join(' vs ')} — ${matchesPerPair} matches/pair`);
-
 const formations: Formation[] = await Promise.all(
   Object.keys(ACTIVE_FORMATIONS).map(
     id => Bun.file(`${FORMATIONS_DIR}/${id}.json`).json() as Promise<Formation>,
@@ -114,16 +121,66 @@ for (let i = 0; i < formations.length; i++) {
   }
 }
 
+// Each worker handles at most MAX_MATCHES_PER_WORKER matches.
+// This mirrors the /api/debug/formation-balance endpoint behaviour.
+const workersPerPair = Math.max(1, Math.ceil(matchesPerPair / MAX_MATCHES_PER_WORKER));
+
+console.error(`Formation balance: ${Object.keys(ACTIVE_FORMATIONS).join(' vs ')} — ${matchesPerPair} matches/pair (${workersPerPair} workers/pair)`);
+
+type WorkerRaw = {
+  formationA: string; formationB: string; matches: number; draws: number;
+  teamA: { wins: number; goals: number; shots: number; xg: number; passComp: number; passAtt: number };
+  teamB: { wins: number; goals: number; shots: number; xg: number; passComp: number; passAtt: number };
+};
+
+function spawnWorker(fA: Formation, fB: Formation, count: number): Promise<WorkerRaw> {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(WORKER_URL);
+    worker.onmessage = (e) => { resolve(e.data as WorkerRaw); worker.terminate(); };
+    worker.onerror   = (e) => { reject(e);                    worker.terminate(); };
+    worker.postMessage({ squad: perfectSquad, formationA: fA, formationB: fB, matchCount: count });
+  });
+}
+
 const totalStart = performance.now();
 
-const matchups = await Promise.all(
-  pairs.map(([fA, fB]) => new Promise<unknown>((resolve, reject) => {
-    const worker = new Worker(WORKER_URL);
-    worker.onmessage = (e) => { resolve(e.data); worker.terminate(); };
-    worker.onerror   = (e) => { reject(e);       worker.terminate(); };
-    worker.postMessage({ squad: perfectSquad, formationA: fA, formationB: fB, matchCount: matchesPerPair });
-  })),
-);
+// Run pairs one at a time so at most workersPerPair workers are active at once.
+const matchups = [];
+for (const [fA, fB] of pairs) {
+    const base      = Math.floor(matchesPerPair / workersPerPair);
+    const remainder = matchesPerPair % workersPerPair;
+    const counts    = Array.from({ length: workersPerPair }, (_, i) => base + (i < remainder ? 1 : 0));
+    // Run workers in serial batches of MAX_CONCURRENT_WORKERS to avoid Bun CLI starvation.
+    const parts: WorkerRaw[] = [];
+    for (let i = 0; i < counts.length; i += MAX_CONCURRENT_WORKERS) {
+      const batch = counts.slice(i, i + MAX_CONCURRENT_WORKERS);
+      const batchResults = await Promise.all(batch.map(n => spawnWorker(fA, fB, n)));
+      parts.push(...batchResults);
+    }
+
+    const r2 = (v: number) => Math.round(v * 100) / 100;
+    const n  = matchesPerPair;
+    const mA = { wins: 0, goals: 0, shots: 0, xg: 0, passComp: 0, passAtt: 0 };
+    const mB = { wins: 0, goals: 0, shots: 0, xg: 0, passComp: 0, passAtt: 0 };
+    let draws = 0;
+    for (const p of parts) {
+      draws += p.draws;
+      mA.wins += p.teamA.wins; mA.goals += p.teamA.goals; mA.shots += p.teamA.shots;
+      mA.xg   += p.teamA.xg;  mA.passComp += p.teamA.passComp; mA.passAtt += p.teamA.passAtt;
+      mB.wins += p.teamB.wins; mB.goals += p.teamB.goals; mB.shots += p.teamB.shots;
+      mB.xg   += p.teamB.xg;  mB.passComp += p.teamB.passComp; mB.passAtt += p.teamB.passAtt;
+    }
+
+    console.error(`  ${fA.id} vs ${fB.id}: ${mA.wins}W / ${draws}D / ${mB.wins}W`);
+    matchups.push({
+      formationA: fA.id,
+      formationB: fB.id,
+      matches: n,
+      draws,
+      teamA: { wins: mA.wins, avgGoals: r2(mA.goals / n), avgShots: r2(mA.shots / n), avgXg: r2(mA.xg / n), passAcc: mA.passAtt > 0 ? r2(mA.passComp / mA.passAtt * 100) : 0 },
+      teamB: { wins: mB.wins, avgGoals: r2(mB.goals / n), avgShots: r2(mB.shots / n), avgXg: r2(mB.xg / n), passAcc: mB.passAtt > 0 ? r2(mB.passComp / mB.passAtt * 100) : 0 },
+    });
+}
 
 // ── Aggregate ──────────────────────────────────────────────────────────────────
 
@@ -136,22 +193,16 @@ for (const f of formations) {
   formationSummary[f.id] = { totalWins: 0, totalLosses: 0, totalDraws: 0, totalGames: 0, totalGoals: 0, totalShots: 0, totalXg: 0 };
 }
 
-type MatchupResult = {
-  formationA: string; formationB: string; matches: number; draws: number;
-  teamA: { wins: number; avgGoals: number; avgShots: number; avgXg: number };
-  teamB: { wins: number; avgGoals: number; avgShots: number; avgXg: number };
-};
-
-for (const mu of matchups as MatchupResult[]) {
+for (const mu of matchups) {
   const sa = formationSummary[mu.formationA];
   const sb = formationSummary[mu.formationB];
   const n  = mu.matches;
-  sa.totalWins   += mu.teamA.wins;  sa.totalLosses += mu.teamB.wins; sa.totalDraws += mu.draws;
-  sb.totalWins   += mu.teamB.wins;  sb.totalLosses += mu.teamA.wins; sb.totalDraws += mu.draws;
-  sa.totalGames  += n;              sb.totalGames  += n;
-  sa.totalGoals  += mu.teamA.avgGoals * n; sb.totalGoals  += mu.teamB.avgGoals * n;
-  sa.totalShots  += mu.teamA.avgShots * n; sb.totalShots  += mu.teamB.avgShots * n;
-  sa.totalXg     += mu.teamA.avgXg    * n; sb.totalXg     += mu.teamB.avgXg    * n;
+  sa.totalWins   += mu.teamA.wins;           sa.totalLosses += mu.teamB.wins;          sa.totalDraws += mu.draws;
+  sb.totalWins   += mu.teamB.wins;           sb.totalLosses += mu.teamA.wins;          sb.totalDraws += mu.draws;
+  sa.totalGames  += n;                       sb.totalGames  += n;
+  sa.totalGoals  += mu.teamA.avgGoals * n;   sb.totalGoals  += mu.teamB.avgGoals * n;
+  sa.totalShots  += mu.teamA.avgShots * n;   sb.totalShots  += mu.teamB.avgShots * n;
+  sa.totalXg     += mu.teamA.avgXg * n;      sb.totalXg     += mu.teamB.avgXg * n;
 }
 
 const r2 = (v: number) => Math.round(v * 100) / 100;

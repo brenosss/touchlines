@@ -25,7 +25,7 @@ export { PITCH_LENGTH, PITCH_WIDTH, GOAL_Y_MIN, GOAL_Y_MAX };
 export const SHOT_SPEED      = 2.0;
 export const TACKLE_COOLDOWN = 1.2;
 /** Acceleration burst multiplier for a carrier being pressed — mirrors PRESS_ACCEL_SPEED_BOOST. */
-export const CARRY_ACCEL_SPEED_BOOST = 1.0;
+export const CARRY_ACCEL_SPEED_BOOST = 0.8;  // reduced 20% to match narrowed speed range
 /** Fixed physical tackle range in yards — all players are roughly the same size. */
 export const TACKLE_RANGE    = 2.0;
 

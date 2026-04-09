@@ -54,6 +54,8 @@ const server = serve({
     ...apiRoutes,
   },
 
+  idleTimeout: 120,
+
   development: process.env.NODE_ENV !== "production" && {
     hmr: true,
     console: true,
