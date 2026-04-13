@@ -27,8 +27,10 @@ How every roster attribute flows through the engine: what it becomes, where it i
 | `pressing` | `withoutBall.gkPositioning` | `pressing / 10` | GK only; 0 for others |
 | `reflex` | `withoutBall.gkReflex` | `reflex / 10` | GK only; 0 for others |
 | `jump` | `withoutBall.gkDiving` | `jump / 10` | GK only; 0 for others |
+| `strength` | `withBall.strength` | `strength / 10` | 0..1; defaults to 0.5 if missing |
+| `strength` | `withoutBall.strength` | `strength / 10` | 0..1; defaults to 0.5 if missing |
 
-**Not yet wired to any engine stat:** `stamina`, `heading`, `strength`, `reflex`, `jump`
+**Not yet wired to any engine stat:** `stamina`, `heading`
 
 ---
 
@@ -310,13 +312,35 @@ gkEffect = clamp(1 - gkSkill * 0.45, 0.55, 0.90)
 
 ---
 
+### `withBall.strength` and `withoutBall.strength`
+
+Both derive from the roster's `strength` attribute (`strength / 10`, default 0.5 if missing).
+
+**`withBall.strength` (holder/carrier):**
+
+1. `ActionOutcomes.ts → computeWeightedPressure()` — xG pressure calculation. Strength mismatch scales each defender's contribution: a 10-str defender on a 1-str shooter contributes ~99%; the reverse ~1%.
+
+2. `ActionOutcomes.ts → resolveTackle()` — **pressing load mitigation**. When multiple defenders press nearby, `holderStrength` determines how much their crowd effect is suppressed.
+   - `suppression = pressingLoad × (1 − holderStrength)`
+   - `strength=1.0` → fully immune to crowd pressure on both dribbling and tackle bonus
+
+**`withoutBall.strength` (tackler/defender):**
+
+1. `ActionOutcomes.ts → resolveTackle()` — **angle modifier scaling**. A stronger tackler closes the gap between their approach angle and the front bonus (+0.30).
+   - `strengthAdv = defStr − attStr` (clamped ±1)
+   - `angleMod = rawAngle + strengthAdv × (0.30 − rawAngle) × 0.5`
+   - At +1.0 advantage: side becomes +0.30, behind becomes −0.05
+
+**Influence level: MEDIUM** — meaningful in contested physical duels. Strength determines how much a carrier can resist crowd pressure and how much a side/behind tackler is penalised by their approach angle.
+
+---
+
 ## Part 3 — Dead Roster Attributes (not wired to any engine behaviour)
 
 | Roster attribute | Status |
 |---|---|
 | `stamina` | Not used |
 | `heading` | Not used |
-| `strength` | Not used |
 
 These attributes exist on the roster but `TeamLineup.ts` never reads them.
 
@@ -354,6 +378,7 @@ Similarly, `speed` and `acceleration` feed into both `carrySpeed` and `pressSpee
 | `withBall.passingSkill` | **LOW-MEDIUM** — small ceiling (0.15), gated by lane clearance |
 | `withBall.vision` | **LOW-MEDIUM** — same as passingSkill |
 | `withBall.firstTouch` | **LOW** — smallest weight (0.10), gated |
+| `withBall.strength` / `withoutBall.strength` | **MEDIUM** — xG press weighting; tackle angle scaling; crowd pressure immunity |
 | `withBall.speed` | **LOW** — no decision use; absorbed into carrySpeed |
 | `withBall.acceleration` | **LOW** — only pressure escape burst |
 | `withoutBall.pressRange` | **LOW** — flat value, tactic-driven not stat-driven |

@@ -61,13 +61,67 @@ The outcome of a tackle attempt is probabilistic.
 
 Each player has a **tackle chance** (0..1) derived from their tackling attribute.
 
-The tackle chance is further modified by the **positional angle** of the tackler relative to the holder:
+### Positional angle modifier
+
+The tackle chance is modified by the tackler's approach angle relative to the holder's direction of travel:
 
 * Tackler in front of the attacker → +0.30 bonus
 * Tackler to the side → +0.10 bonus
 * Tackler chasing from behind → −0.30 penalty
 
-Higher-quality tacklers succeed more often, but positional angle matters significantly.
+### Strength scaling (angle modifier)
+
+A stronger defender closes the gap between their angle modifier and the front bonus (+0.30). Computed from `defender.strength − holder.strength` (both 0–1), clamped to ±1.
+
+At maximum strength advantage (+1.0):
+
+* Side → +0.30 (debuff fully negated)
+* Behind → −0.05 (barely a penalty)
+
+At maximum disadvantage (−1.0):
+
+* Side → −0.10 (backfires against a stronger carrier)
+* Behind → −0.55 (desperate lunge against a powerful carrier)
+
+Front is unaffected — position already gives full advantage.
+
+### Pressing load (crowd pressure)
+
+When additional defenders are pressing the holder nearby (within 6 yards, not the tackler), the holder is under crowd pressure. This has **two independent effects**, both mitigated by the holder's strength:
+
+**Effect 1 — dribbling suppression:**
+Crowd presence reduces the holder's effective dribbling resistance. A distracted carrier can't execute a clean 1v1.
+
+```
+suppression        = pressingLoad × (1 − holderStrength)
+effectiveDribbling = dribbling × (1 − suppression)
+dribbleReduction   = 1 − effectiveDribbling × 0.4
+```
+
+**Effect 2 — tackle bonus:**
+Crowd pressure directly improves the tackling attempt. Maximum bonus: +0.20 at `pressingLoad=1, holderStrength=0`.
+
+```
+pressBonus = suppression × 0.20
+```
+
+**Combined formula:**
+
+```
+chance = clamp((base + angleMod + pressBonus) × dribbleReduction, 0, 1)
+```
+
+**Reference table (max-dribble holder, base tackleChance = 0.5, front tackle):**
+
+| Scenario | pressingLoad | holderStrength | effectiveDribbling | dribbleReduction | pressBonus | chance |
+|---|---|---|---|---|---|---|
+| Solo, weak carrier | 0 | 0.0 | 1.0 | 0.60 | 0 | 0.48 |
+| Solo, strong carrier | 0 | 1.0 | 1.0 | 0.60 | 0 | 0.48 |
+| Crowd (load=1), weak carrier | 1 | 0.0 | 0.0 | 1.00 | +0.20 | 0.70 |
+| Crowd (load=1), strong carrier | 1 | 1.0 | 1.0 | 0.60 | 0 | 0.48 |
+| Crowd (load=0.6), avg carrier | 1 | 0.5 | 0.7 | 0.72 | +0.06 | 0.40 |
+
+A 10-strength carrier is immune to crowd pressure. A 0-strength carrier under two pressers loses all dribbling protection and the tackler gains a direct bonus.
 
 ---
 
@@ -119,7 +173,9 @@ In practice this rarely occurs given the goalkeeper's positioning, but the rule 
 
 **Interception:** Interceptions use the same cooldown as tackles. Both are physical challenge mechanics. An interception attempt during a pass in flight delays the next tackle window.
 
-**Carry / Dribble:** The carrier's `dribbling` stat reduces the effective tackle chance: `chance = (base + angleMod) * (1 - dribbling * 0.4)`. A fully skilled dribbler reduces tackle success by 40%.
+**Carry / Dribble:** The carrier's `dribbling` stat reduces the effective tackle chance. A fully skilled dribbler reduces tackle success by 40% — but this protection is suppressed by crowd pressure (see Pressing load above).
+
+**Strength:** Both tackler and holder strength affect the outcome — tackler strength closes the angle debuff gap; holder strength mitigates crowd pressure suppression.
 
 ---
 
@@ -191,13 +247,29 @@ if (dist <= TACKLE_RANGE) {
 
 ## Outcome (`ActionOutcomes.ts`)
 
+`pressingLoad` is computed in `gameState.ts` before the call: sum of linear distance falloffs from pressing defenders (not the tackler) within 6 yards, capped at 1.
+
 ```ts
-export function resolveTackle(tackler: GamePlayer, holder: GamePlayer): TackleResult {
-  const base             = tackler.stats.withoutBall.tackleChance;
-  const angleMod         = tackleAngleModifier(tackler, holder);  // from PositionalAwareness
-  const dribbleReduction = 1 - holder.stats.withBall.dribbling * 0.4;
-  const chance           = Math.max(0, Math.min(1, (base + angleMod) * dribbleReduction));
-  const success          = Math.random() < chance;
+export function resolveTackle(tackler: GamePlayer, holder: GamePlayer, pressingLoad = 0): TackleResult {
+  const base     = tackler.runtimeStats.withoutBall.tackleChance;
+  const rawAngle = tackleAngleModifier(tackler, holder);
+
+  // Strength-adjusted angle modifier
+  const defStr      = tackler.runtimeStats.withoutBall.strength ?? 0.5;
+  const attStr      = holder.runtimeStats.withBall.strength     ?? 0.5;
+  const strengthAdv = clamp(defStr - attStr, -1, 1);
+  const gap         = 0.30 - rawAngle;                    // gap to front bonus
+  const angleMod    = rawAngle + strengthAdv * gap * 0.5;
+
+  // Crowd pressure — suppresses dribbling and adds a direct tackle bonus
+  const holderStrength     = holder.runtimeStats.withBall.strength ?? 0.5;
+  const suppression        = pressingLoad * (1 - holderStrength);
+  const effectiveDribbling = holder.runtimeStats.withBall.dribbling * (1 - suppression);
+  const dribbleReduction   = 1 - effectiveDribbling * 0.4;
+  const pressBonus         = suppression * 0.20;
+
+  const chance  = clamp((base + angleMod + pressBonus) * dribbleReduction, 0, 1);
+  const success = Math.random() < chance;
   return { success, chance };
 }
 ```

@@ -190,6 +190,7 @@ export function computeWeightedPressure(
   const attStr2 = attStr * attStr || 0.01; // guard div/0
   let total = 0;
   for (const def of defenders) {
+    if (def.recoveryTime > 0) continue; // stumbling — not an active threat
     const d = Math.hypot(def.x - shooter.x, def.y - shooter.y);
     if (d >= XG_PRESS_RADIUS) continue;
     const linear      = 1 - d / XG_PRESS_RADIUS;
@@ -331,22 +332,67 @@ export function resolveDribble(attacker: GamePlayer, defender: GamePlayer): Drib
 
 /**
  * Roll whether a tackle attempt succeeds based on the tackler's tackling stat,
- * modified by their positional angle relative to the holder's direction of travel.
+ * modified by their positional angle and relative physical strength.
  *
- * A defender in front of the attacker (blocking their path) has a positional
- * advantage; one chasing from behind has a significant penalty.
- *
- * Angle modifiers per positional-awareness.md:
+ * Base angle modifiers (equal strength):
  *   front  → +0.30   (facing the attacker, in their path)
  *   side   → +0.10   (shoulder challenge)
  *   behind → −0.30   (desperate lunge from behind)
+ *
+ * Strength scaling (defender.strength vs holder.strength, both 0–1):
+ *   A stronger defender closes the gap between side/behind and the front bonus.
+ *   At maximum advantage (+1.0):
+ *     side   → +0.30  (debuff fully negated — brute-force shoulder challenge)
+ *     behind → −0.05  (barely a penalty — overpowers the carrier from behind)
+ *   At maximum disadvantage (−1.0):
+ *     side   → −0.10  (shoulder challenge vs stronger attacker backfires)
+ *     behind → −0.55  (desperate lunge against a powerful carrier)
+ *   Front is unaffected — position already gives full advantage.
+ *
+ * `pressingLoad` (0–1): additional defenders pressing nearby (not the tackler).
+ *   Has two independent effects on the holder, both mitigated by holder strength:
+ *
+ *   1. Suppresses dribbling resistance — holder can't focus on the 1v1 while bodies close in.
+ *        pressingLoad=1, strength=0 → dribbling fully suppressed (×0)
+ *        pressingLoad=1, strength=1 → no suppression
+ *
+ *   2. Boosts tackler's base+angle — crowd pressure directly improves the tackle attempt.
+ *        Max bonus: +0.20 at pressingLoad=1, strength=0
+ *        At strength=1: no bonus (strong carrier absorbs the crowd physically)
+ *
+ *   Reference (max-dribble holder, solo tackle vs crowd tackle):
+ *     Solo,  strength=0 → dribbleReduction=0.60, pressBonus=0   → chance ≈ base×0.60
+ *     Crowd, strength=0 → dribbleReduction=1.00, pressBonus=0.20 → chance ≈ (base+0.20)×1.00
+ *     Crowd, strength=1 → dribbleReduction=0.60, pressBonus=0   → same as solo (immune)
  */
-export function resolveTackle(tackler: GamePlayer, holder: GamePlayer): TackleResult {
-  const base    = tackler.runtimeStats.withoutBall.tackleChance;
-  const angleMod = tackleAngleModifier(tackler, holder);
-  // Good dribblers are harder to tackle: dribbling 1.0 reduces tackle chance by 40%
-  const dribbleReduction = 1 - holder.runtimeStats.withBall.dribbling * 0.4;
-  const chance  = Math.max(0, Math.min(1, (base + angleMod) * dribbleReduction));
+export function resolveTackle(tackler: GamePlayer, holder: GamePlayer, pressingLoad = 0): TackleResult {
+  const base     = tackler.runtimeStats.withoutBall.tackleChance;
+  const rawAngle = tackleAngleModifier(tackler, holder);
+
+  // Strength advantage: −1 (hugely weaker defender) → 0 (equal) → +1 (hugely stronger)
+  const defStr      = tackler.runtimeStats.withoutBall.strength ?? 0.5;
+  const attStr      = holder.runtimeStats.withBall.strength     ?? 0.5;
+  const strengthAdv = Math.max(-1, Math.min(1, defStr - attStr));
+
+  // Strength adjusts the gap between the raw angle modifier and the front bonus (+0.30).
+  // At full advantage the gap is closed entirely; front is left unchanged.
+  const FRONT_BONUS = 0.30;
+  const gap         = FRONT_BONUS - rawAngle;
+  const angleMod    = rawAngle + strengthAdv * gap * 0.5;
+
+  // Pressing load — two effects, both gated by holder strength.
+  const holderStrength = holder.runtimeStats.withBall.strength ?? 0.5;
+  const suppression    = pressingLoad * (1 - holderStrength); // 0..1
+
+  // Effect 1: suppresses holder's effective dribbling resistance.
+  const effectiveDribbling = holder.runtimeStats.withBall.dribbling * (1 - suppression);
+  const dribbleReduction   = 1 - effectiveDribbling * 0.4;
+
+  // Effect 2: direct boost to the tackler's base+angle score.
+  const MAX_PRESS_TACKLE_BONUS = 0.20;
+  const pressBonus = suppression * MAX_PRESS_TACKLE_BONUS;
+
+  const chance  = Math.max(0, Math.min(1, (base + angleMod + pressBonus) * dribbleReduction));
   const success = Math.random() < chance;
   return { success, chance };
 }

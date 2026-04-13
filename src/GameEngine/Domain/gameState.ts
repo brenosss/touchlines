@@ -1,5 +1,5 @@
 import type { GamePlayer, GameState, Formation, MovementBounds, PlayerRole, TeamId } from '@/GameEngine/types';
-import { decide, COMMIT_TICKS, EMPTY_DECISION_MEMORY } from './DecisionTree';
+import { decide, COMMIT_TICKS, EMPTY_DECISION_MEMORY, isPlayerInRecovery } from './DecisionTree';
 import type { PlayerDecision, DecisionPath } from './DecisionTree';
 import { gameBus } from '@/GameEngine/Infrastructure/EventBus';
 import { roleEngine } from '@/GameEngine/Domain/roleEngineData';
@@ -1046,6 +1046,7 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
       for (const player of s.players) {
         if (player.team === updatedHolder.team) continue;
         if (player.id === dribbleTargetId) continue;
+        if (isPlayerInRecovery(player)) continue; // still recovering from a duel — cannot tackle
         const d = distSq(player, updatedHolder);
         const dec = s.decisions[player.id]?.type;
         // A pressing defender that has closed to tackle range can tackle even while
@@ -1065,7 +1066,24 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
           players: applyStaminaCost(s.players, tackler.id, 'tackle'),
         };
         const tacklerNow = s.players.find(p => p.id === tackler!.id)!;
-        const { success, chance } = resolveTackle(tacklerNow, updatedHolder);
+
+        // Pressing load: other defenders (not the tackler) who are pressing and within
+        // PRESS_LOAD_RADIUS yards. Each contributes a distance-weighted share.
+        const PRESS_LOAD_RADIUS = 6; // yards
+        let pressingLoad = 0;
+        for (const p of s.players) {
+          if (p.team === updatedHolder.team) continue;
+          if (p.id === tackler.id) continue;
+          if (isPlayerInRecovery(p)) continue;
+          if (s.decisions[p.id]?.type !== 'press') continue;
+          const d = Math.sqrt((p.x - updatedHolder.x) ** 2 + (p.y - updatedHolder.y) ** 2);
+          if (d < PRESS_LOAD_RADIUS) {
+            pressingLoad += 1 - d / PRESS_LOAD_RADIUS; // linear falloff
+          }
+        }
+        pressingLoad = Math.min(1, pressingLoad); // cap at 1
+
+        const { success, chance } = resolveTackle(tacklerNow, updatedHolder, pressingLoad);
         gameBus.emit('tackle', { player: tackler.id, targetId: updatedHolder.id, success, chance });
         if (success) {
           s = {

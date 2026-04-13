@@ -17,6 +17,11 @@
  */
 
 import type { GamePlayer } from '@/GameEngine/types';
+
+/** A player in recovery from a duel (tackle or dribble) cannot make defensive decisions. */
+export function isPlayerInRecovery(player: GamePlayer): boolean {
+  return player.recoveryTime > 0;
+}
 import { roleEngine } from '@/GameEngine/Domain/roleEngineData';
 import { CARRY_CONFIG } from '@/GameEngine/Configs/CarryConfig';
 import { getTeamCarryConfig } from '@/GameEngine/Configs/AttackConfig';
@@ -122,11 +127,30 @@ export { evaluateCarryLane, rot };
  * Evaluate three carry lanes (straight to goal, ±30°) and return the best
  * direction — or null if all lanes score below MIN_TOTAL_SCORE.
  */
+/**
+ * How much the role-fit penalty is reduced when the whole team is advanced.
+ * At full team advance (everyone in opponent half): penalty × (1 - MAX_ADVANCE_SOFTENING).
+ * Prevents punishing a CB for stepping up when the entire team is pressing high.
+ */
+const MAX_ADVANCE_SOFTENING = 0.75;
+
 function getBestCarryLane(
   player: GamePlayer,
   opponents: GamePlayer[],
+  allPlayers: GamePlayer[],
 ): { dx: number; dy: number; score: number } | null {
   const cfg         = getTeamCarryConfig(player.team);
+
+  // How advanced is this team right now? Average outfield teammate X in attack direction,
+  // normalised 0 (own goal) → 1 (opponent goal). Reduces role-fit penalty when pressing high.
+  const teammates = allPlayers.filter(p => p.team === player.team && p.role !== 'GK');
+  const avgX = teammates.length > 0
+    ? teammates.reduce((s, p) => s + p.x, 0) / teammates.length
+    : player.x;
+  const teamAdvanceFactor = player.attackDir === 1
+    ? Math.max(0, Math.min(1, (avgX - PITCH_LENGTH / 2) / (PITCH_LENGTH / 2)))
+    : Math.max(0, Math.min(1, (PITCH_LENGTH / 2 - avgX) / (PITCH_LENGTH / 2)));
+  const rolePenaltyScale = 1 - teamAdvanceFactor * MAX_ADVANCE_SOFTENING;
   const goalX       = player.attackDir === 1 ? PITCH_LENGTH : 0;
   const goalTargetY = Math.max(GOAL_Y_MIN, Math.min(GOAL_Y_MAX, player.y));
   const tgDx        = goalX - player.x;
@@ -151,12 +175,14 @@ function getBestCarryLane(
   for (const lane of lanes) {
     const rawScore = evaluateCarryLane(player, lane.dx, lane.dy, goalTargetY, opponents, cfg);
 
-    // Soft role-fit penalty: deduct per yard the projected target is outside bounds.
-    const targetX    = player.x + lane.dx * cfg.LOOKAHEAD_DISTANCE;
-    const targetY    = player.y + lane.dy * cfg.LOOKAHEAD_DISTANCE;
-    const xOverrun   = Math.max(0, targetX - player.bounds.maxX, player.bounds.minX - targetX);
-    const yOverrun   = Math.max(0, targetY - player.bounds.maxY, player.bounds.minY - targetY);
-    let penalty      = (xOverrun + yOverrun) * cfg.ROLE_FIT_PENALTY_SCALE;
+    // Role-fit penalty — softened when the whole team is advanced (pressing high).
+    // A CB out of position because the team is pushing up is fine; a CB wandering
+    // forward while the team sits deep is not.
+    const targetX  = player.x + lane.dx * cfg.LOOKAHEAD_DISTANCE;
+    const targetY  = player.y + lane.dy * cfg.LOOKAHEAD_DISTANCE;
+    const xOverrun = Math.max(0, targetX - player.bounds.maxX, player.bounds.minX - targetX);
+    const yOverrun = Math.max(0, targetY - player.bounds.maxY, player.bounds.minY - targetY);
+    let penalty    = (xOverrun + yOverrun) * cfg.ROLE_FIT_PENALTY_SCALE * rolePenaltyScale;
 
     // Byline penalty: forward lanes lose score in the last BYLINE_PENALTY_START yards.
     // Lateral lanes (crosses, cutbacks) are unaffected.
@@ -238,9 +264,9 @@ function evalPass(player: GamePlayer, opponents: GamePlayer[], allPlayers: GameP
   return { type: 'pass', score: compress(best.score, PASS_STRONG_RAW), targetId: best.toId };
 }
 
-function evalCarry(player: GamePlayer, outfieldOpponents: GamePlayer[]): ActionScore {
+function evalCarry(player: GamePlayer, outfieldOpponents: GamePlayer[], allPlayers: GamePlayer[]): ActionScore {
   // GK is already excluded by the caller — handled by the shoot decision (xG + GK effect).
-  const lane = getBestCarryLane(player, outfieldOpponents);
+  const lane = getBestCarryLane(player, outfieldOpponents, allPlayers);
   if (!lane) return { type: 'carry', score: 0 };
 
   // CARRY_STRONG_RAW=0.9: a clear lane with a solid player (raw≈0.9) scores 0.632.
@@ -280,12 +306,13 @@ function evalDribble(player: GamePlayer, opponents: GamePlayer[]): ActionScore {
 }
 
 function decideBallHolder(player: GamePlayer, allPlayers: GamePlayer[]): PlayerDecision {
-  const opponents         = allPlayers.filter(p => p.team !== player.team);
+  // Exclude recovering opponents — they are stumbling and pose no real threat to the carrier.
+  const opponents         = allPlayers.filter(p => p.team !== player.team && !isPlayerInRecovery(p));
   const outfieldOpponents = opponents.filter(p => p.role !== 'GK');
 
   const sh = evalShoot(player, opponents);          // GK included — affects pressure calc
   const ps = evalPass(player, opponents, allPlayers);
-  const ca = evalCarry(player, outfieldOpponents);  // GK excluded — handled by shoot decision
+  const ca = evalCarry(player, outfieldOpponents, allPlayers);  // GK excluded — handled by shoot decision
   const dr = evalDribble(player, outfieldOpponents); // GK excluded — don't dribble the GK
   const actions: ActionScore[] = [sh, ca, ps, dr];
 
@@ -304,7 +331,7 @@ function decideBallHolder(player: GamePlayer, allPlayers: GamePlayer[]): PlayerD
   }
 
   if (best.score < MIN_ACTION_SCORE) {
-    const lane = getBestCarryLane(player, outfieldOpponents);
+    const lane = getBestCarryLane(player, outfieldOpponents, allPlayers);
     if (lane) return { type: 'carry', dx: lane.dx, dy: lane.dy };
     return { type: 'pass' };
   }
@@ -352,6 +379,11 @@ export function decide(
   const dx   = ballHolder.x - player.x;
   const dy   = ballHolder.y - player.y;
   const dist = Math.sqrt(dx * dx + dy * dy);
+
+  // Players recovering from a duel cannot press or tackle — they're still stumbling.
+  if (isPlayerInRecovery(player)) {
+    return { type: 'idle' };
+  }
 
   // Tackle is always available regardless of press rank
   if (dist <= TACKLE_RANGE) {
