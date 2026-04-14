@@ -18,7 +18,7 @@ export function Layout({ children }: { children: ReactNode }) {
       .catch(() => setLeagues([]));
   }, []);
 
-  const mySquadId = squad?.id ?? (session ? `${session.leagueSlug}_${session.clubSlug}` : "");
+  const mySquadId = squad?.id ?? session?.clubId ?? "";
 
   return (
     <div className="h-screen overflow-hidden bg-background">

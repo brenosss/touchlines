@@ -16,7 +16,7 @@ export function SquadScreen({ league, club }: { league: string; club: string }) 
   const [error, setError] = useState(false);
   const [offerTarget, setOfferTarget] = useState<DisplayPlayer | null>(null);
 
-  const mySquadId = mySquad?.id ?? (session ? `${session.leagueSlug}_${session.clubSlug}` : "");
+  const mySquadId = mySquad?.id ?? session?.clubId ?? "";
 
   const fetchSquadForRoute = useCallback(() => {
     if (!session) return;

@@ -9,7 +9,7 @@ export function MySellList() {
   const session = loadSession();
   const saveId = session?.saveId;
   const leagueSlug = session?.leagueSlug;
-  const clubSlug = session?.clubSlug;
+  const clubId = session?.clubId;
 
   const [candidates, setCandidates] = useState<SellCandidate[]>([]);
   const [squad, setSquad] = useState<Squad | null>(null);
@@ -19,7 +19,7 @@ export function MySellList() {
 
   /** Primitives only — `loadSession()` returns a new object every render, so never depend on `session`. */
   const load = useCallback(async () => {
-    if (!saveId || !leagueSlug || !clubSlug) {
+    if (!saveId || !leagueSlug || !clubId) {
       setLoading(false);
       return;
     }
@@ -28,7 +28,7 @@ export function MySellList() {
     try {
       const [listRes, squadRes] = await Promise.all([
         fetch(`/api/saves/${saveId}/sell-list`),
-        fetch(`/api/saves/${saveId}/squad/${leagueSlug}/${clubSlug}`),
+        fetch(`/api/saves/${saveId}/squad/${leagueSlug}/${clubId}`),
       ]);
       if (!listRes.ok) throw new Error("Could not load sell list");
       if (!squadRes.ok) throw new Error("Could not load squad");
@@ -41,7 +41,7 @@ export function MySellList() {
     } finally {
       setLoading(false);
     }
-  }, [saveId, leagueSlug, clubSlug]);
+  }, [saveId, leagueSlug, clubId]);
 
   useEffect(() => {
     void load();
@@ -115,7 +115,7 @@ export function MySellList() {
   (squad?.players ?? []).forEach((p) => byId.set(p.id, p));
 
   const playerHref = (playerId: string) =>
-    `/player/${encodeURIComponent(leagueSlug!)}/${encodeURIComponent(clubSlug!)}/${encodeURIComponent(playerId)}`;
+    `/player/${encodeURIComponent(leagueSlug!)}/${encodeURIComponent(clubId!)}/${encodeURIComponent(playerId)}`;
 
   return (
     <div className="card-arcade rounded-xl border-glow overflow-hidden">

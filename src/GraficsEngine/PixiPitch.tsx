@@ -372,25 +372,39 @@ export function PixiPitch({
       const fillA = teamAColor ? cssColorToPixiHex(teamAColor) : DEFAULT_TEAM_A;
       const fillB = teamBColor ? cssColorToPixiHex(teamBColor) : DEFAULT_TEAM_B;
 
-      for (const player of stateRef.current.players) {
+      /** Create a sprite + label for a player and register them in the maps. */
+      function addPlayerSprite(player: (typeof stateRef.current.players)[0]): void {
         const color = player.team === "A" ? fillA : fillB;
         const g = new Graphics();
         g.circle(0, 0, 10).fill(color);
         g.circle(0, 0, 10).stroke({ width: 2, color: 0x000000, alpha: 0.35 });
-
         const { px, py } = toPixel(player.x, player.y);
         g.x = px;
         g.y = py;
         world.addChild(g);
         playerGraphics.set(player.id, g);
 
-        // Name label — centered horizontally, sits just above the circle
         const label = new Text({ text: player.name, style: labelStyle });
-        label.anchor.set(0.5, 1); // bottom-center anchored at label.x/y
+        label.anchor.set(0.5, 1);
         label.x = px;
         label.y = py - 12;
         world.addChild(label);
         playerLabels.set(player.id, label);
+      }
+
+      /** Remove and destroy the sprite + label for a player that left the pitch. */
+      function removePlayerSprite(id: number): void {
+        const g = playerGraphics.get(id);
+        if (g) { world.removeChild(g); g.destroy(); playerGraphics.delete(id); }
+        const lbl = playerLabels.get(id);
+        if (lbl) { world.removeChild(lbl); lbl.destroy(); playerLabels.delete(id); }
+      }
+
+      // Track which ids currently have sprites so we can reconcile after substitutions
+      let trackedPlayerIds = new Set(stateRef.current.players.map(p => p.id));
+
+      for (const player of stateRef.current.players) {
+        addPlayerSprite(player);
       }
 
       // ── Ball ──
@@ -432,8 +446,22 @@ export function PixiPitch({
           gameBus.emit('stateChanged', stateRef.current);
         }
 
+        // Reconcile player sprites after substitutions — new player ids get fresh
+        // sprites; old ids no longer on the pitch have their sprites destroyed.
+        const currentPlayerIds = new Set(stateRef.current.players.map(p => p.id));
+        if (currentPlayerIds.size !== trackedPlayerIds.size ||
+            stateRef.current.players.some(p => !trackedPlayerIds.has(p.id))) {
+          for (const player of stateRef.current.players) {
+            if (!playerGraphics.has(player.id)) addPlayerSprite(player);
+          }
+          for (const id of trackedPlayerIds) {
+            if (!currentPlayerIds.has(id)) removePlayerSprite(id);
+          }
+          trackedPlayerIds = currentPlayerIds;
+        }
+
         // Players: game pos → pixels (exact position). Name must refresh every frame so
-        // substitutions (same engine id, new roster player) update the label on the pitch.
+        // substitutions update the label on the pitch.
         for (const player of stateRef.current.players) {
           const g     = playerGraphics.get(player.id);
           const label = playerLabels.get(player.id);

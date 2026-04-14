@@ -2,12 +2,18 @@ import type { MainRole } from "@/GameInterface/positionHelpers";
 
 export type TransferBudgetTier = "low" | "mid" | "high";
 
+export type TransferIntentType =
+  | "cover_need"
+  | "future_investment"
+  | "improvement";
+
 export interface TransferNeed {
   position: MainRole;
   targetMin: number;
   targetMax: number;
   urgency: number;
   budgetTier: TransferBudgetTier;
+  intentType: TransferIntentType;
 }
 
 export interface SellCandidate {

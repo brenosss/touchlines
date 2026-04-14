@@ -345,7 +345,6 @@ export function performSubstitution(
 
   const incoming: GamePlayer = {
     ...inPlayer,
-    id:             outPlayer.id, // keep same engine ID for stats tracking
     role,
     slotIndex:      outPlayer.slotIndex,
     attackDir:      outPlayer.attackDir,
@@ -371,11 +370,14 @@ export function performSubstitution(
     playerOutId:       outPlayerId,
     playerOutName:     outPlayer.name,
     playerOutRosterId: outPlayer.rosterId,
+    playerOutEnergy:   outPlayer.energy,
     playerInId:        inPlayerId,
     playerInName:      inPlayer.name,
     playerInRosterId:  inPlayer.rosterId,
     matchMinute,
   };
+
+  gameBus.emit('playerSubstituted', { outId: outPlayerId, inId: inPlayerId, team });
 
   // Transfer ball if outgoing player held it
   let ballHolderId = state.ballHolderId;

@@ -60,7 +60,7 @@ export function PlayerScreen({
     return { ...dp, leagueSlug: league, clubSlug: club };
   }, [player, squadName, league, club]);
 
-  const mySquadId = mySquad?.id ?? (session ? `${session.leagueSlug}_${session.clubSlug}` : "");
+  const mySquadId = mySquad?.id ?? session?.clubId ?? "";
   const isOwnPlayer = !!player && !!mySquadId && player.squadId === mySquadId;
 
   const backTo = `/squad/${league}/${club}`;

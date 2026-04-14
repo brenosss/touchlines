@@ -1,6 +1,7 @@
 import { randomUUID } from "crypto";
 import { saveService } from "@/backend/SaveService";
 import { executeTransferFee, getPlayerClubBalance } from "@/backend/FinancialService";
+import { isPlayerSquadId } from "@/Domain/clubLookup";
 import type { TransferRecord, TransfersSplitResponse } from "@/types/transferTypes";
 import type { TransferRef } from "@/types/dayLogTypes";
 import type { SellCandidate } from "@/types/transferMarketTypes";
@@ -10,15 +11,6 @@ import {
 } from "@/Domain/transfer/transferAcceptance";
 import { getSellPriority } from "@/Domain/transfer/sellList";
 import { initMarketState } from "@/Domain/transfer/marketRotation";
-
-async function resolvePlayerSquadId(
-  saveId: string,
-  meta: { leagueSlug: string; clubSlug: string },
-): Promise<string | null> {
-  const squads = await saveService.getAllSquads(saveId);
-  const s = squads.find((x) => x.leagueSlug === meta.leagueSlug && x.id === meta.clubSlug);
-  return s?.id ?? null;
-}
 
 function splitTransfersByClub(
   transfers: TransferRecord[],
@@ -74,7 +66,7 @@ export const transferRoutes = {
       if (!meta) return Response.json({ error: "save not found" }, { status: 404 });
       const raw = await saveService.getTransfers(saveId);
       const enriched = await enrichTransfersWithLogos(saveId, raw);
-      const playerSquadId = await resolvePlayerSquadId(saveId, meta);
+      const playerSquadId = meta.clubId;
       const body: TransfersSplitResponse = splitTransfersByClub(enriched, playerSquadId);
       return Response.json(body);
     }
@@ -106,7 +98,7 @@ export const transferRoutes = {
       }
 
       // ── Resolve squads ────────────────────────────────────────────────────
-      const buyerResolved = { leagueSlug: meta.leagueSlug, clubSlug: meta.clubSlug };
+      const buyerResolved = { leagueSlug: meta.leagueSlug, clubSlug: meta.clubId };
       const sellerResolved = await saveService.resolveSquadId(saveId, fromSquadId);
       if (!sellerResolved) return Response.json({ error: "selling squad not found" }, { status: 404 });
 
@@ -175,7 +167,7 @@ export const transferRoutes = {
         );
 
         // Exchange money via FinancialService
-        const isSellerPlayerClub = sellerResolved.clubSlug === meta.clubSlug;
+        const isSellerPlayerClub = isPlayerSquadId(fromSquadId, meta);
         updatedMeta = await executeTransferFee(
           saveId,
           meta,

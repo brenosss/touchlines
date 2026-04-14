@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { gameBus } from "@/GameEngine/Infrastructure/EventBus";
 import { getAllPlayerStats, getTeamStats } from "@/GameEngine/Domain/Statistics";
 import type { PlayerStats } from "@/GameEngine/Domain/Statistics";
-import type { GamePlayer } from "@/GameEngine/types";
+import type { GamePlayer, SubstitutionRecord } from "@/GameEngine/types";
 interface Col {
   label: string;
   title: string;
@@ -26,20 +26,37 @@ const COLS: Col[] = [
   { label: "IN", title: "Interceptions", value: (s) => s.interceptions },
 ];
 
+const EMPTY_STATS: PlayerStats = {
+  passesAttempted: 0,
+  passesCompleted: 0,
+  passesFailed: 0,
+  shots: 0,
+  goals: 0,
+  assists: 0,
+  interceptions: 0,
+  tackles: 0,
+  xg: 0,
+  dribblesWon: 0,
+  dribblesLost: 0,
+};
+
 function TeamTable({
   team,
   accentColor,
   players,
+  substitutions,
   stats,
   side,
 }: {
   team: "A" | "B";
   accentColor: string;
   players: GamePlayer[];
+  substitutions: SubstitutionRecord[];
   stats: Record<number, PlayerStats>;
   side: "left" | "right";
 }) {
   const teamStat = getTeamStats(team);
+  const subbedOff = substitutions.filter((s) => s.team === team);
 
   return (
     <div className="flex-1 min-w-0">
@@ -60,15 +77,7 @@ function TeamTable({
 
       <div className="text-xs">
         {players.map((p) => {
-          const s = stats[p.id] ?? {
-            passesAttempted: 0,
-            passesCompleted: 0,
-            passesFailed: 0,
-            shots: 0,
-            goals: 0,
-            interceptions: 0,
-            tackles: 0,
-          };
+          const s = stats[p.id] ?? EMPTY_STATS;
           return (
             <div
               key={p.id}
@@ -80,6 +89,31 @@ function TeamTable({
               </div>
               <div className={`font-medium text-foreground ${side === "right" ? "text-right" : ""}`}>
                 {p.name}
+              </div>
+              {COLS.map((c) => (
+                <div key={c.label} className="text-center text-muted-foreground">
+                  {c.value(s)}
+                </div>
+              ))}
+            </div>
+          );
+        })}
+
+        {/* Substituted-off players — show their accumulated stats before they left */}
+        {subbedOff.map((sub) => {
+          const s = stats[sub.playerOutId] ?? EMPTY_STATS;
+          return (
+            <div
+              key={`sub-${sub.playerOutId}`}
+              className="grid grid-cols-[40px_1fr_repeat(7,36px)] gap-1 px-3 py-1 border-b border-border/20 opacity-50"
+              title={`Substituted off at ${sub.matchMinute}'`}
+            >
+              <div className={`flex items-center gap-1.5 ${side === "right" ? "flex-row-reverse" : ""}`}>
+                <div className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: accentColor }} />
+                <span className="text-[10px] font-bold text-muted-foreground">↓</span>
+              </div>
+              <div className={`font-medium text-foreground/60 italic ${side === "right" ? "text-right" : ""}`}>
+                {sub.playerOutName}
               </div>
               {COLS.map((c) => (
                 <div key={c.label} className="text-center text-muted-foreground">
@@ -106,10 +140,12 @@ function TeamTable({
 
 export function StatsPanel({
   players,
+  substitutions = [],
   teamColorA,
   teamColorB,
 }: {
   players: GamePlayer[];
+  substitutions?: SubstitutionRecord[];
   teamColorA: string;
   teamColorB: string;
 }) {
@@ -132,8 +168,8 @@ export function StatsPanel({
         </h3>
       </div>
       <div className="flex gap-4 p-2">
-        <TeamTable team="A" accentColor={teamColorA} players={teamA} stats={stats} side="left" />
-        <TeamTable team="B" accentColor={teamColorB} players={teamB} stats={stats} side="right" />
+        <TeamTable team="A" accentColor={teamColorA} players={teamA} substitutions={substitutions} stats={stats} side="left" />
+        <TeamTable team="B" accentColor={teamColorB} players={teamB} substitutions={substitutions} stats={stats} side="right" />
       </div>
     </div>
   );

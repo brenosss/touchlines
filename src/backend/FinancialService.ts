@@ -143,6 +143,10 @@ export async function executeTransferFee(
   // ── Credit seller ──────────────────────────────────────────────────────────
   if (seller.isPlayerClub) {
     newClubMoney += fee;
+    // Save the updated squad (player has already been removed by squadsAfterAcceptedTransfer)
+    squadSaves.push(
+      saveService.saveSquad(saveId, seller.leagueSlug, seller.clubSlug, seller.squad),
+    );
   } else {
     // AI seller: add fee to squad.finances.transferBudget
     if (seller.squad.finances) {

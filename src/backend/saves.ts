@@ -27,7 +27,7 @@ export const saveRoutes = {
       try {
         const meta = await saveService.createSave(body as Parameters<typeof saveService.createSave>[0]);
         // Credit season broadcasting revenue to initial balance
-        const finalMeta = await applyBroadcasting(meta.id, meta, meta.leagueSlug, meta.clubSlug);
+        const finalMeta = await applyBroadcasting(meta.id, meta, meta.leagueSlug, meta.clubId);
         return Response.json(finalMeta, { status: 201 });
       } catch (err) {
         const msg = err instanceof Error ? err.message : "failed to create save";

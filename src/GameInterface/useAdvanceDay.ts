@@ -13,7 +13,7 @@ export function useAdvanceDay() {
   const handleAdvanceDay = useCallback(async () => {
     if (!session || advancing) return;
 
-    const mySquadId = squad?.id ?? `${session.leagueSlug}_${session.clubSlug}`;
+    const mySquadId = squad?.id ?? session.clubId;
     const todayFixture = fixtures.find(
       (f) =>
         f.date === simDate &&

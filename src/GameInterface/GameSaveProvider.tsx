@@ -115,7 +115,7 @@ export function GameSaveProvider({ children }: { children: ReactNode }) {
     try {
       const [saveRes, squadRes] = await Promise.all([
         fetch(`/api/saves/${s.saveId}`),
-        fetch(`/api/saves/${s.saveId}/squad/${s.leagueSlug}/${s.clubSlug}`),
+        fetch(`/api/saves/${s.saveId}/squad/${s.leagueSlug}/${s.clubId}`),
       ]);
 
       const saveJson = saveRes.ok ? ((await saveRes.json()) as GameSaveApiResponse) : null;

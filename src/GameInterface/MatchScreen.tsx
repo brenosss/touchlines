@@ -106,7 +106,7 @@ export function MatchScreen() {
           throw new Error(msg);
         }
         return body as {
-          save: { leagueSlug: string; clubSlug: string; clubName: string; clubColors: [string, string] };
+          save: { leagueSlug: string; clubId: string; clubName: string; clubColors: [string, string] };
           mySquad: Squad;
           mySquadId: string;
           fixture: Fixture;
@@ -165,7 +165,7 @@ export function MatchScreen() {
           name: data.save.clubName,
           primaryColor: data.save.clubColors[0],
           secondaryColor: data.save.clubColors[1],
-          logoUrl: clubLogoUrl(data.save.leagueSlug, data.save.clubSlug),
+          logoUrl: clubLogoUrl(data.save.leagueSlug, data.save.clubId),
         });
         if (data.opponentSquad) {
           const oppStem = data.opponentSquad.slug ?? data.opponentSquad.id;
@@ -255,14 +255,22 @@ export function MatchScreen() {
                       ),
                     })
                   : null;
-              await fetch(`/api/advance-day/${encodeURIComponent(saveId)}`, {
+              const res = await fetch(`/api/advance-day/${encodeURIComponent(saveId)}`, {
                 method: "POST",
                 ...(payload
                   ? { headers: { "Content-Type": "application/json" }, body: payload }
                   : {}),
               });
-            } catch {
-              // still navigate — day log may exist
+              if (!res.ok) {
+                const body = await res.json().catch(() => ({})) as { error?: string };
+                console.error("[MatchScreen] advance-day failed:", res.status, body.error);
+                // Surface the error so the result screen can show it
+                window.location.href = `/match-result?error=${encodeURIComponent(body.error ?? "advance-day failed")}`;
+                return;
+              }
+            } catch (err) {
+              console.error("[MatchScreen] advance-day network error:", err);
+              // still navigate so user isn't stuck on the match screen
             }
           }
           if (matchDate) {
@@ -479,6 +487,7 @@ export function MatchScreen() {
           {showStats && (
             <StatsPanel
               players={gameState.players}
+              substitutions={gameState.substitutions ?? []}
               teamColorA={matchKitColors.teamA}
               teamColorB={matchKitColors.teamB}
             />

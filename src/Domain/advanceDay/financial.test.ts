@@ -9,11 +9,11 @@ const standings = [
 const idToClubSlug = new Map(standings.map((r) => [r.squadId, r.slug!]));
 
 describe("resolvePlayerSquadId", () => {
-  test("matches meta clubSlug when it is the numeric squadId", () => {
+  test("matches meta clubId when it is the numeric squadId", () => {
     expect(resolvePlayerSquadId(standings, idToClubSlug, "135")).toBe("135");
   });
 
-  test("matches meta clubSlug when it is the standings text slug", () => {
+  test("matches meta clubId when it is the standings text slug", () => {
     expect(resolvePlayerSquadId(standings, idToClubSlug, "cruzeiro")).toBe("135");
   });
 

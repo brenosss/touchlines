@@ -286,7 +286,7 @@ export function FinancesScreen() {
     setSaving(true);
     try {
       await fetch(
-        `/api/saves/${session.saveId}/squad/${session.leagueSlug}/${session.clubSlug}`,
+        `/api/saves/${session.saveId}/squad/${session.leagueSlug}/${session.clubId}`,
         {
           method: "PUT",
           headers: { "content-type": "application/json" },

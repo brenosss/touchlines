@@ -49,6 +49,7 @@ export function buildPlayedMatchRecording(
   const playerRatings: Record<string, number> = {};
   const playerEnergy: Record<string, number> = {};
 
+  // Players still on the pitch at full time
   for (const gp of gameState.players) {
     const rid = nameToRoster.get(gp.name);
     if (!rid) continue;
@@ -65,6 +66,33 @@ export function buildPlayedMatchRecording(
       tackles: ps.tackles,
     };
     playerRatings[rid] = getPlayerRating(gp.id);
+  }
+
+  // Players who were substituted off — each kept their own engine id in the stats store
+  for (const sub of gameState.substitutions ?? []) {
+    const rid = sub.playerOutRosterId;
+    if (!rid || playerStats[rid]) continue;
+    playerEnergy[rid] = Math.max(0, Math.min(100, sub.playerOutEnergy));
+    const ps = getPlayerStats(sub.playerOutId);
+    playerStats[rid] = {
+      passesAttempted: ps.passesAttempted,
+      passesCompleted: ps.passesCompleted,
+      passesFailed: ps.passesFailed,
+      shots: ps.shots,
+      goals: ps.goals,
+      assists: ps.assists,
+      interceptions: ps.interceptions,
+      tackles: ps.tackles,
+    };
+    playerRatings[rid] = getPlayerRating(sub.playerOutId);
+  }
+
+  // Defensive: ensure every playerStats key has a corresponding playerEnergy entry
+  // so the server-side validation never silently falls back to headless simulation.
+  for (const rid of Object.keys(playerStats)) {
+    if (typeof playerEnergy[rid] !== "number" || !Number.isFinite(playerEnergy[rid])) {
+      playerEnergy[rid] = 50;
+    }
   }
 
   const durationMs = Math.max(0, Math.round((gameState.matchTime ?? 0) * 1000));

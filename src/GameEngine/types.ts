@@ -121,6 +121,8 @@ export interface SubstitutionRecord {
   playerOutName: string;
   /** Roster player ID of the player leaving the pitch. */
   playerOutRosterId: string;
+  /** Energy (0–100) of the outgoing player at the moment of substitution. */
+  playerOutEnergy: number;
   /** Engine player ID of the player entering the pitch. */
   playerInId: number;
   playerInName: string;

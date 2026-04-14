@@ -104,12 +104,12 @@ export function ScoutScreen() {
     Promise.all([
       fetch(`/api/saves/${session.saveId}/all-squads`).then((r) => r.json() as Promise<Squad[]>),
       fetch("/api/leagues").then((r) => r.json() as Promise<LeagueData[]>),
-      fetch(`/api/saves/${session.saveId}/squad/${session.leagueSlug}/${session.clubSlug}`),
+      fetch(`/api/saves/${session.saveId}/squad/${session.leagueSlug}/${session.clubId}`),
       fetch(`/api/saves/${session.saveId}/sell-listed-players`).then((r) => r.json() as Promise<string[]>),
     ])
       .then(async ([squads, leagues, mySquadRes, sellIds]) => {
         const mySquadJson = mySquadRes.ok ? ((await mySquadRes.json()) as Squad) : null;
-        const myId = mySquadJson?.id ?? `${session.leagueSlug}_${session.clubSlug}`;
+        const myId = mySquadJson?.id ?? session.clubId;
         setMySquadId(myId);
         const list = Array.isArray(leagues) ? leagues : [];
         setLeagueRows(list.map((l) => ({ slug: l.slug, name: l.name })));

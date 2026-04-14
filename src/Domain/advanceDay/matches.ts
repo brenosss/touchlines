@@ -230,14 +230,22 @@ export function buildMatchEvent(
     nameToRosterId.set(rp.name, rp.id);
   }
   const engineIdToRosterId = new Map<number, string>();
+  // Map players still on pitch at full time
   for (const gp of result.players) {
     const rosterId = nameToRosterId.get(gp.name);
     if (rosterId) engineIdToRosterId.set(gp.id, rosterId);
   }
+  // Also map subbed-off players so their stats and ratings are correctly attributed
+  for (const sub of result.substitutions) {
+    if (!engineIdToRosterId.has(sub.playerOutId)) {
+      engineIdToRosterId.set(sub.playerOutId, sub.playerOutRosterId);
+    }
+  }
 
   const playerStats: Record<string, MatchPlayerStats> = {};
   for (const [id, stats] of result.playerStats) {
-    const key = engineIdToRosterId.get(id) ?? String(id);
+    const key = engineIdToRosterId.get(id);
+    if (!key) continue;
     playerStats[key] = {
       passesAttempted: stats.passesAttempted,
       passesCompleted: stats.passesCompleted,
@@ -252,14 +260,22 @@ export function buildMatchEvent(
 
   const playerRatings: Record<string, number> = {};
   for (const [id, rating] of Object.entries(result.playerRatings)) {
-    const key = engineIdToRosterId.get(Number(id)) ?? id;
-    playerRatings[key] = rating;
+    const key = engineIdToRosterId.get(Number(id));
+    if (key) playerRatings[key] = rating;
   }
 
   const playerEnergy: Record<string, number> = {};
+  // Players still on pitch at full time
   for (const gp of result.players) {
     const rosterId = engineIdToRosterId.get(gp.id);
     if (rosterId) playerEnergy[rosterId] = Math.max(0, Math.min(100, gp.energy));
+  }
+  // Subbed-off players — use their energy captured at substitution time
+  for (const sub of result.substitutions) {
+    const rosterId = sub.playerOutRosterId;
+    if (rosterId && !playerEnergy[rosterId]) {
+      playerEnergy[rosterId] = Math.max(0, Math.min(100, sub.playerOutEnergy));
+    }
   }
 
   const playerNames: Record<string, string> = {};
@@ -271,16 +287,27 @@ export function buildMatchEvent(
       playerTeams[rosterId] = gp.team === "A" ? "home" : "away";
     }
   }
+  // Fill names/teams for subbed-off players from substitution records
+  for (const sub of result.substitutions) {
+    const rosterId = sub.playerOutRosterId;
+    if (rosterId && !playerNames[rosterId]) {
+      playerNames[rosterId] = sub.playerOutName;
+      playerTeams[rosterId] = sub.team === "A" ? "home" : "away";
+    }
+  }
 
   const scorers: Scorer[] = [];
-  for (const player of result.players) {
-    const goals = result.playerStats.get(player.id)?.goals ?? 0;
+  // Check all tracked players (on pitch + subbed off) for goals
+  for (const [engId, rosterId] of engineIdToRosterId.entries()) {
+    const goals = result.playerStats.get(engId)?.goals ?? 0;
     if (goals > 0) {
-      const rosterId = engineIdToRosterId.get(player.id) ?? String(player.id);
+      const gp = result.players.find((p) => p.id === engId);
+      const name = gp?.name ?? (result.substitutions.find(s => s.playerOutId === engId)?.playerOutName ?? rosterId);
+      const team = gp?.team ?? result.substitutions.find(s => s.playerOutId === engId)?.team ?? "A";
       scorers.push({
         playerId: rosterId,
-        playerName: player.name,
-        team: player.team === "A" ? "home" : "away",
+        playerName: name,
+        team: team === "A" ? "home" : "away",
         goals,
       });
     }

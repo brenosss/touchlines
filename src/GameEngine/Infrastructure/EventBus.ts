@@ -97,6 +97,13 @@ export interface GameEvents {
    */
   tacticsChanged: { team: import('@/GameEngine/types').TeamId };
 
+  // ── Substitution event ────────────────────────────────────────────────────
+  /**
+   * Emitted when a substitution is executed so Statistics and PlayerRating
+   * can register the incoming player under their own engine id.
+   */
+  playerSubstituted: { outId: number; inId: number; team: TeamId };
+
   // ── Match flow events ─────────────────────────────────────────────────────
   /**
    * Emitted when play restarts from the centre: opening kickoff, second half, or after a goal.

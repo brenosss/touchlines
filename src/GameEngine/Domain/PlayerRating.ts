@@ -25,6 +25,10 @@ function adjust(playerId: number, delta: number): void {
 
 // ── Bus subscriptions ─────────────────────────────────────────────────────────
 
+gameBus.on('playerSubstituted', e => {
+  if (!ratings.has(e.inId)) ratings.set(e.inId, RATING_WEIGHTS.BASELINE);
+});
+
 gameBus.on('goalScored',    e => {
   adjust(e.scorerId, RATING_WEIGHTS.GOAL);
   if (e.assistId != null) adjust(e.assistId, RATING_WEIGHTS.ASSIST);

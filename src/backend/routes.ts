@@ -172,7 +172,7 @@ export const apiRoutes = {
       if (!save) return Response.json({ error: "no save found" }, { status: 404 });
     }
 
-    const mySquad = await saveService.getSquad(save.id, save.leagueSlug, save.clubSlug);
+    const mySquad = await saveService.getSquad(save.id, save.leagueSlug, save.clubId);
     if (!mySquad) return Response.json({ error: "squad not found" }, { status: 404 });
 
     const leagueFile = Bun.file(`${DATA_DIR}/leagueData.json`);

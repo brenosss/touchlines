@@ -29,7 +29,7 @@ export function DashboardScreen() {
     return null;
   }
 
-  const mySquadId = squad?.id ?? `${session.leagueSlug}_${session.clubSlug}`;
+  const mySquadId = squad?.id ?? session.clubId;
 
   return (
     <div className="flex-1 flex overflow-hidden">

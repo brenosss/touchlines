@@ -47,7 +47,7 @@ export interface SaveMeta {
   updatedAt:  string;
   leagueSlug: string;
   leagueName: string;
-  clubSlug:   string;
+  clubId:     string;
   clubName:   string;
   clubColors: [string, string];
   clubMoney:  number;
@@ -279,7 +279,7 @@ export class SaveService {
   async createSave(body: {
     leagueSlug: string;
     leagueName: string;
-    clubSlug:   string;
+    clubId:     string;
     clubName:   string;
     clubColors: [string, string];
     clubMoney:  number;
@@ -318,7 +318,7 @@ export class SaveService {
       updatedAt:   now,
       leagueSlug:  body.leagueSlug,
       leagueName:  body.leagueName,
-      clubSlug:    body.clubSlug,
+      clubId:      body.clubId,
       clubName:    body.clubName,
       clubColors:  body.clubColors,
       clubMoney:   body.clubMoney ?? 0,

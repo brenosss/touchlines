@@ -3,6 +3,11 @@ import { CheckCircle2, XCircle } from "lucide-react";
 import type { ComponentType, SVGProps } from "react";
 import type { TransferRecord } from "@/types/transferTypes";
 import { Popover } from "@/GameInterface/Components/Popover";
+import {
+  MAIN_ROLE_ABBR,
+  MAIN_ROLE_BADGE_CLASSES,
+  getMainRole,
+} from "@/GameInterface/positionHelpers";
 
 type TransferStatus = TransferRecord["status"];
 
@@ -95,6 +100,13 @@ export function TransferRow({ record }: { record: TransferRecord }) {
   const cfg = statusConfig[record.status];
   const StatusIcon = cfg.icon;
   const pHref = playerHref(record);
+  const rawPos = record.playerPosition;
+  const hasPos = Boolean(rawPos && rawPos !== "—");
+  const mainRole = hasPos ? getMainRole(rawPos) : null;
+  const posBadgeClass =
+    mainRole != null
+      ? (MAIN_ROLE_BADGE_CLASSES[mainRole] ?? "bg-muted/20 text-muted-foreground border-border")
+      : "bg-muted/20 text-muted-foreground border-border";
 
   const statusBadge =
     record.status === "rejected" ? (
@@ -125,19 +137,22 @@ export function TransferRow({ record }: { record: TransferRecord }) {
       <div className="flex items-start justify-between gap-4">
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 mb-1 flex-wrap">
+            <span
+              className={`text-[9px] font-black px-1.5 py-0.5 rounded border uppercase tracking-wider shrink-0 ${posBadgeClass}`}
+              title={hasPos ? rawPos : undefined}
+            >
+              {mainRole != null ? MAIN_ROLE_ABBR[mainRole] : "—"}
+            </span>
             {pHref ? (
               <a
                 href={pHref}
-                className="font-bold text-foreground hover:text-primary hover:underline no-underline"
+                className="font-bold text-foreground hover:text-primary hover:underline no-underline min-w-0"
               >
                 {record.playerName}
               </a>
             ) : (
-              <span className="font-bold text-foreground">{record.playerName}</span>
+              <span className="font-bold text-foreground min-w-0">{record.playerName}</span>
             )}
-            <span className="text-[10px] px-1.5 py-0.5 rounded bg-primary/20 text-primary font-semibold">
-              {record.playerPosition}
-            </span>
             <span className="text-xs text-muted-foreground">{record.playerAge}y</span>
           </div>
           <p className="text-xs text-muted-foreground m-0 leading-snug">

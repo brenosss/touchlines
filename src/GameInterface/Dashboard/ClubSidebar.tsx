@@ -104,7 +104,7 @@ export function ClubSidebar({
           divisionName={session.leagueName}
           primaryColor={session.clubColors[0]}
           secondaryColor={session.clubColors[1]}
-          logoUrl={`/api/logos/${session.leagueSlug}/${session.clubSlug}`}
+          logoUrl={`/api/logos/${session.leagueSlug}/${session.clubId}`}
         />
         <div className="mt-2 text-center">
           <p className="text-xs text-primary font-bold m-0">Manager Mode</p>
@@ -195,7 +195,7 @@ export function ClubSidebar({
         </div>
 
         <a
-          href={`/squad/${session.leagueSlug}/${session.clubSlug}`}
+          href={`/squad/${session.leagueSlug}/${session.clubId}`}
           className="w-full py-3.5 bg-primary text-primary-foreground rounded-xl font-black uppercase tracking-wider transition-all hover:scale-[1.01] active:scale-[0.99] flex items-center justify-center gap-2 glow-primary cursor-pointer border-0 no-underline"
         >
           <Shield className="w-5 h-5" />

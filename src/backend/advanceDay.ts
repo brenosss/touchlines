@@ -5,6 +5,7 @@ import type { Squad } from "@/types/playerTypes";
 import type { StoredDayLog } from "@/types/dayLogTypes";
 import type { TransferRecord } from "@/types/transferTypes";
 import { clubSlugFromSquadId, squadIdToClubSlugMap } from "@/backend/squadIdResolve";
+import { findPlayerSquad, isPlayerSquadId } from "@/Domain/clubLookup";
 import {
   addOneDay,
   buildMatchEvent,
@@ -46,8 +47,16 @@ export const advanceDayRoutes = {
     let playedMatchOverride: PlayedMatchRecording | null = null;
     const rawBody = await req.text();
     if (rawBody) {
+      let parsed: { playedMatch?: PlayedMatchRecording } | null = null;
       try {
-        const parsed = JSON.parse(rawBody) as { playedMatch?: PlayedMatchRecording };
+        parsed = JSON.parse(rawBody) as { playedMatch?: PlayedMatchRecording };
+      } catch {
+        return Response.json({ error: "invalid JSON body" }, { status: 400 });
+      }
+
+      // If the client sent a playedMatch, it MUST be valid — never silently fall
+      // back to headless simulation when the live result is present but malformed.
+      if (parsed.playedMatch !== undefined) {
         const pm = parsed.playedMatch;
         const pe = pm?.playerEnergy;
         const peOk =
@@ -58,22 +67,24 @@ export const advanceDayRoutes = {
             (id) => typeof (pe as Record<string, unknown>)[id] === "number",
           );
         if (
-          pm &&
-          typeof pm.fixtureId === "string" &&
-          pm.score &&
-          typeof pm.score.home === "number" &&
-          typeof pm.score.away === "number" &&
-          pm.teamStats?.home &&
-          pm.teamStats?.away &&
-          pm.playerStats &&
-          pm.playerRatings &&
-          peOk &&
-          typeof pm.durationMs === "number"
+          !pm ||
+          typeof pm.fixtureId !== "string" ||
+          !pm.score ||
+          typeof pm.score.home !== "number" ||
+          typeof pm.score.away !== "number" ||
+          !pm.teamStats?.home ||
+          !pm.teamStats?.away ||
+          !pm.playerStats ||
+          !pm.playerRatings ||
+          !peOk ||
+          typeof pm.durationMs !== "number"
         ) {
-          playedMatchOverride = pm;
+          return Response.json(
+            { error: "playedMatch payload failed validation — refusing to simulate headlessly" },
+            { status: 400 },
+          );
         }
-      } catch {
-        // ignore invalid JSON
+        playedMatchOverride = pm;
       }
     }
 
@@ -112,7 +123,7 @@ export const advanceDayRoutes = {
     const teamsPlaying = new Set<string>();
 
     const tactics = await saveService.getTactics(saveId);
-    const playerSquadId = resolvePlayerSquadId(standingsForLeague, idToClubSlug, meta.clubSlug);
+    const playerSquadId = resolvePlayerSquadId(standingsForLeague, idToClubSlug, meta.clubId);
 
     for (const fixture of todayFixtures) {
       const homeClub = clubSlugFromSquadId(fixture.home, leagueSlug, idToClubSlug);
@@ -213,12 +224,8 @@ export const advanceDayRoutes = {
       ? { ...rawMarket, playerSellList: rawMarket.playerSellList ?? [] }
       : initMarketState(allSquadsMarket);
 
-    // Find the player's squad directly: meta.clubSlug is the file stem which matches squad.id
-    const playerSquadForMarket =
-      allSquadsMarket.find(
-        (s) => s.leagueSlug === meta.leagueSlug && s.id === meta.clubSlug,
-      ) ?? null;
-    const resolvedPlayerSquadId = playerSquadForMarket?.id ?? playerSquadId ?? null;
+    const playerSquadForMarket = findPlayerSquad(allSquadsMarket, meta);
+    const resolvedPlayerSquadId = playerSquadForMarket?.id ?? null;
 
     const { updatedMarket, completedTransfers } = dailyMarketTick(
       marketForTick,
@@ -240,8 +247,8 @@ export const advanceDayRoutes = {
       const buying = withDefaultFinances(tx.updatedBuyer);
       const selling = withDefaultFinances(tx.updatedSeller);
 
-      const isBuyerPlayer = buyerResolved.clubSlug === workingMeta.clubSlug;
-      const isSellerPlayer = sellerResolved.clubSlug === workingMeta.clubSlug;
+      const isBuyerPlayer = isPlayerSquadId(tx.buyerSquad.id, meta);
+      const isSellerPlayer = isPlayerSquadId(tx.sellerSquad.id, meta);
 
       workingMeta = await executeTransferFee(
         saveId,
@@ -295,7 +302,7 @@ export const advanceDayRoutes = {
         playerSquadId && todayFixtures.some((f) => f.home === playerSquadId),
       );
     const playerSquad = needsPlayerSquad
-      ? await saveService.getSquad(saveId, leagueSlug, meta.clubSlug)
+      ? await saveService.getSquad(saveId, leagueSlug, playerSquadId ?? meta.clubId)
       : null;
 
     const moneyDelta = computeAdvanceDayMoneyDelta({

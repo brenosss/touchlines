@@ -80,6 +80,11 @@ function notify(): void {
 
 // ── Bus subscriptions ─────────────────────────────────────────────────────────
 
+gameBus.on('playerSubstituted', e => {
+  if (!store.has(e.inId)) store.set(e.inId, emptyStats());
+  playerTeam.set(e.inId, e.team);
+});
+
 gameBus.on('passAttempted', e => { get(e.player).passesAttempted++; notify(); });
 gameBus.on('passCompleted', e => { get(e.player).passesCompleted++; notify(); });
 gameBus.on('passFailed',    e => { get(e.player).passesFailed++;    notify(); });

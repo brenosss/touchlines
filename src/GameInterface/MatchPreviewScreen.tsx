@@ -341,7 +341,7 @@ export function MatchPreviewScreen() {
     void (async () => {
       try {
         const [mySquadR, leaguesR] = await Promise.all([
-          fetch(`/api/saves/${s.saveId}/squad/${s.leagueSlug}/${s.clubSlug}`),
+          fetch(`/api/saves/${s.saveId}/squad/${s.leagueSlug}/${s.clubId}`),
           fetch(`/api/leagues`).then((r) => r.json() as Promise<LeagueData[]>),
         ]);
 
@@ -356,7 +356,7 @@ export function MatchPreviewScreen() {
           const mySquad = (await mySquadR.json()) as Squad;
           myInternalId = mySquad.id;
         } else {
-          myInternalId = `${s.leagueSlug}_${s.clubSlug}`;
+          myInternalId = s.clubId;
         }
         setMySquadId(myInternalId);
 
@@ -411,7 +411,7 @@ export function MatchPreviewScreen() {
     return () => {
       cancelled = true;
     };
-  }, [saveLoading, session?.saveId, session?.leagueSlug, session?.clubSlug, fixtures, simDate]);
+  }, [saveLoading, session?.saveId, session?.leagueSlug, session?.clubId, fixtures, simDate]);
 
   async function handleSendAssistant() {
     if (!session || commencing) return;
@@ -504,7 +504,7 @@ export function MatchPreviewScreen() {
   const competition = fixture ? formatCompetition(fixture.competition) : "Premier Division";
   const matchday = fixture?.round ?? 1;
 
-  const myLogoUrl  = `/api/logos/${session.leagueSlug}/${session.clubSlug}`;
+  const myLogoUrl  = `/api/logos/${session.leagueSlug}/${session.clubId}`;
   const oppLogoUrl = opponentFileSlug
     ? `/api/logos/${session.leagueSlug}/${opponentFileSlug}`
     : undefined;

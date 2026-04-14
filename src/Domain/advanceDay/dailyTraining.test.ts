@@ -150,7 +150,7 @@ describe("Player.trainingToStatus", () => {
 describe("resolveTrainingPolicy", () => {
   test("uses defaults when the squad is not the user club", () => {
     const policy = resolveTrainingPolicy(
-      { clubSlug: "user_fc", min_energy_to_train: 40, training_intensity: "heavy" },
+      { clubId: "user_fc", min_energy_to_train: 40, training_intensity: "heavy" },
       "other_fc",
     );
     expect(policy.minEnergyToTrain).toBe(DEFAULT_MIN_ENERGY_TO_TRAIN);
@@ -159,7 +159,7 @@ describe("resolveTrainingPolicy", () => {
 
   test("uses save meta when the squad is the user club", () => {
     const policy = resolveTrainingPolicy(
-      { clubSlug: "user_fc", min_energy_to_train: 40, training_intensity: "heavy" },
+      { clubId: "user_fc", min_energy_to_train: 40, training_intensity: "heavy" },
       "user_fc",
     );
     expect(policy.minEnergyToTrain).toBe(40);
@@ -167,14 +167,14 @@ describe("resolveTrainingPolicy", () => {
   });
 
   test("falls back to defaults for optional meta fields on the user club", () => {
-    const policy = resolveTrainingPolicy({ clubSlug: "user_fc" }, "user_fc");
+    const policy = resolveTrainingPolicy({ clubId: "user_fc" }, "user_fc");
     expect(policy.minEnergyToTrain).toBe(DEFAULT_MIN_ENERGY_TO_TRAIN);
     expect(policy.intensity).toBe(DEFAULT_TRAINING_INTENSITY);
   });
 
-  test("recognises user club when meta.clubSlug is numeric squadId (not resolved slug)", () => {
+  test("recognises user club when meta.clubId is numeric squadId (not resolved slug)", () => {
     const policy = resolveTrainingPolicy(
-      { clubSlug: "124", min_energy_to_train: 85, training_intensity: "heavy" },
+      { clubId: "124", min_energy_to_train: 85, training_intensity: "heavy" },
       "fluminense",
       "124",
     );

@@ -10,7 +10,7 @@ export interface GameSession extends TacticsConfig {
   saveId: string;
   leagueSlug: string;
   leagueName: string;
-  clubSlug: string;
+  clubId: string;
   clubName: string;
   clubColors: [string, string];
   clubMoney: number;
@@ -27,7 +27,7 @@ function sessionFromSave(save: Record<string, unknown>): GameSession {
     saveId: save.id as string,
     leagueSlug: save.leagueSlug as string,
     leagueName: save.leagueName as string,
-    clubSlug: save.clubSlug as string,
+    clubId: save.clubId as string,
     clubName: save.clubName as string,
     clubColors: save.clubColors as [string, string],
     clubMoney: (save.clubMoney as number) ?? 0,
@@ -100,7 +100,7 @@ export function requireSession(): GameSession {
 export async function createGameSave(data: {
   leagueSlug: string;
   leagueName: string;
-  clubSlug: string;
+  clubId: string;
   clubName: string;
   clubColors: [string, string];
   clubMoney: number;

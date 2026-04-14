@@ -50,7 +50,7 @@ interface Props {
 export function TopNavigation({ onAdvanceDay, advancing, leagues = [] }: Props = {}) {
   const { currentDate, session, squad, fixtures, restDays } = useGameSave();
 
-  const mySquadId = squad?.id ?? (session ? `${session.leagueSlug}_${session.clubSlug}` : "");
+  const mySquadId = squad?.id ?? session?.clubId ?? "";
 
   const restDaySet = useMemo(() => new Set(restDays), [restDays]);
 

@@ -11,20 +11,21 @@ import {
   trainingAgeCostFactor,
 } from "@/types/developmentTypes";
 import { ensureSeasonLog } from "@/Domain/advanceDay/seasonLog";
+import { isPlayerSquadId } from "@/Domain/clubLookup";
 
 export const MAX_TRAINING_POINTS = 5;
 
 /** Subset of save meta needed to resolve training for a club. */
 export type TrainingMetaSlice = {
-  clubSlug: string;
+  clubId: string;
   min_energy_to_train?: number;
   training_intensity?: TrainingIntensity;
 };
 
 /**
  * @param resolvedClubSlug — from `clubSlugFromSquadId` (filesystem / URL slug).
- * @param standingsSquadId — optional `squadId` from league standings. When save `clubSlug`
- *   is stored as a numeric id (e.g. `"124"`), it matches `standingsSquadId`, not the resolved slug.
+ * @param standingsSquadId — optional `squadId` from league standings. When save `clubId`
+ *   is the numeric squad id (e.g. `"124"`), it matches `standingsSquadId`, not the resolved slug.
  */
 export function resolveTrainingPolicy(
   meta: TrainingMetaSlice,
@@ -35,8 +36,8 @@ export function resolveTrainingPolicy(
   intensity: TrainingIntensity;
 } {
   const userClub =
-    resolvedClubSlug === meta.clubSlug ||
-    (standingsSquadId != null && String(standingsSquadId) === String(meta.clubSlug));
+    (standingsSquadId != null && isPlayerSquadId(standingsSquadId, meta)) ||
+    resolvedClubSlug === meta.clubId;
   if (!userClub) {
     return {
       minEnergyToTrain: DEFAULT_MIN_ENERGY_TO_TRAIN,

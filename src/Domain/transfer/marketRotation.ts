@@ -74,6 +74,14 @@ export interface DailyMarketTickOptions {
   playerSquad?: Squad | null;
 }
 
+/** Strip needs that pre-date the intentType field so old saves don't feed stale data into scoring. */
+function sanitizeProfile(profile: SquadMarketProfile): SquadMarketProfile {
+  return {
+    ...profile,
+    needs: profile.needs.filter((n) => n.intentType != null),
+  };
+}
+
 function profileWithoutNeed(profile: SquadMarketProfile, fulfilled: TransferNeed): SquadMarketProfile {
   return {
     ...profile,
@@ -178,7 +186,9 @@ export function dailyMarketTick(
   const squadById = new Map(allSquads.map((s) => [s.id, s] as const));
   let shuffledTeamIds = [...market.shuffledTeamIds];
   let rotationIndex = market.rotationIndex;
-  const profiles: Record<string, SquadMarketProfile> = { ...market.profiles };
+  const profiles: Record<string, SquadMarketProfile> = Object.fromEntries(
+    Object.entries(market.profiles).map(([id, p]) => [id, sanitizeProfile(p)]),
+  );
 
   for (let n = 0; n < TEAMS_PER_DAY_NEEDS; n++) {
     let id: string | undefined;

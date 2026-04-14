@@ -143,6 +143,7 @@ describe("findCandidates", () => {
       targetMax: 10,
       urgency: 1,
       budgetTier: "low" as const,
+      intentType: "cover_need" as const,
     };
     const c = findCandidates(need, [seller, makeSquad("buy", [])], "buy");
     expect(c.length).toBe(0);
@@ -157,6 +158,7 @@ describe("findCandidates", () => {
       targetMax: 10,
       urgency: 1,
       budgetTier: "high" as const,
+      intentType: "cover_need" as const,
     };
     const withSeller = findCandidates(need, [seller, makeSquad("buy", [])], "buy");
     const withoutSeller = findCandidates(need, [seller, makeSquad("buy", [])], "buy", "sell");
@@ -180,6 +182,7 @@ describe("findCandidates", () => {
       targetMax: 20,
       urgency: 1,
       budgetTier: "high" as const,
+      intentType: "cover_need" as const,
     };
     const c = findCandidates(need, [seller, makeSquad("buy", [])], "buy");
     expect(c.length).toBe(1);
@@ -194,6 +197,7 @@ describe("scoreCandidate", () => {
       targetMax: 8,
       urgency: 0.8,
       budgetTier: "mid" as const,
+      intentType: "cover_need" as const,
     };
     const p = basePlayer({ id: "p", name: "P", positions: ["CM"] });
     const fee = 5_000_000;
@@ -210,6 +214,7 @@ describe("scoreCandidate", () => {
       targetMax: 9,
       urgency: 0.8,
       budgetTier: "mid" as const,
+      intentType: "cover_need" as const,
     };
     const p = basePlayer({ id: "p1", name: "P", positions: ["CM"] });
     const fee = 5_000_000;
@@ -252,6 +257,7 @@ describe("processTeamTransferAttempt", () => {
           targetMax: rating + 0.5,
           urgency: 1,
           budgetTier: "high" as const,
+          intentType: "cover_need" as const,
         },
       ],
     };
@@ -320,6 +326,7 @@ describe("processTeamTransferAttempt", () => {
           targetMax: rating + 0.5,
           urgency: 1,
           budgetTier: "high" as const,
+          intentType: "cover_need" as const,
         },
       ],
     };

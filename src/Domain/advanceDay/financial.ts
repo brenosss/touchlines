@@ -42,9 +42,9 @@ export function computeAdvanceDayMoneyDelta(args: {
 /**
  * Resolve the human-controlled club's squad id from league standings.
  *
- * `playerClubSlug` is save meta `clubSlug`, which may be the numeric `squadId` (e.g. "135")
+ * `playerClubSlug` is save meta `clubId`, which may be the numeric `squadId` (e.g. "135")
  * or the standings text slug (e.g. "cruzeiro"). Older code only compared the map value
- * (always the text slug) to meta — so numeric slugs never matched and league sims ignored
+ * (always the text slug) to meta — so numeric ids never matched and league sims ignored
  * user tactics.
  */
 export function resolvePlayerSquadId(

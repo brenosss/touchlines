@@ -9,7 +9,7 @@ export function sessionMatchesClubRoute(
   mySquad: Squad | null,
 ): boolean {
   if (league !== session.leagueSlug) return false;
-  if (club === session.clubSlug) return true;
+  if (club === session.clubId) return true;
   if (mySquad && (club === mySquad.id || club === mySquad.slug)) return true;
   return false;
 }

@@ -71,11 +71,10 @@ export function TeamSelectScreen() {
     if (!selectedTeam || !activeLeague || starting) return;
     setStarting(true);
     try {
-      const clubSlug = selectedTeam.squadId.replace(`${activeLeague.slug}_`, "");
       await createGameSave({
         leagueSlug: activeLeague.slug,
         leagueName: activeLeague.name,
-        clubSlug,
+        clubId: selectedTeam.squadId,
         clubName: selectedTeam.name,
         clubColors: selectedTeam.colors,
         clubMoney: 0,

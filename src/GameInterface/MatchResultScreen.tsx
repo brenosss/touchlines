@@ -304,7 +304,7 @@ export function MatchResultScreen() {
   const [error, setError] = useState<string | null>(null);
   const [resolvedDate, setResolvedDate] = useState<string>("");
 
-  const mySquadId = squad?.id ?? (session ? `${session.leagueSlug}_${session.clubSlug}` : "");
+  const mySquadId = squad?.id ?? session?.clubId ?? "";
 
   useEffect(() => {
     void fetch("/api/leagues")
