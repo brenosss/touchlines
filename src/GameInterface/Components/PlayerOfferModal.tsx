@@ -37,12 +37,12 @@ function offerSliderConfig(transferBudget: number, avg: number, age: number) {
 interface Props {
   player: DisplayPlayer | null;
   onClose: () => void;
-  /** Extra work after a transfer completes (e.g. scout list refresh). Runs after `refresh()`. */
+  /** Called when the transfer API responds (accepted or rejected). Parent handles refresh/navigation on close. */
   onTransferComplete?: (record: TransferRecord) => void;
 }
 
 export function PlayerOfferModal({ player, onClose, onTransferComplete }: Props) {
-  const { refresh, squad } = useGameSave();
+  const { squad } = useGameSave();
   const transferBudget = squad?.finances?.transferBudget ?? 0;
   const [offerFee, setOfferFee] = useState(0);
   const [submitting, setSubmitting] = useState(false);
@@ -56,16 +56,22 @@ export function PlayerOfferModal({ player, onClose, onTransferComplete }: Props)
     [player, transferBudget],
   );
 
+  // Reset result only when switching to a different player, not when budget changes after refresh()
+  const playerId = player?.id ?? null;
   useEffect(() => {
-    if (player) {
-      const suggested = rawTransferOfferValue(player.avg, player.age);
-      if (!slider.canOffer) {
-        setOfferFee(0);
-      } else {
-        const clamped = Math.min(slider.max, Math.max(slider.min, suggested));
-        setOfferFee(clamped);
-      }
-      setResult(null);
+    setResult(null);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playerId]);
+
+  // Sync fee slider when player or budget changes
+  useEffect(() => {
+    if (!player) return;
+    const suggested = rawTransferOfferValue(player.avg, player.age);
+    if (!slider.canOffer) {
+      setOfferFee(0);
+    } else {
+      const clamped = Math.min(slider.max, Math.max(slider.min, suggested));
+      setOfferFee(clamped);
     }
   }, [player, transferBudget, slider.canOffer, slider.min, slider.max]);
 
@@ -107,10 +113,7 @@ export function PlayerOfferModal({ player, onClose, onTransferComplete }: Props)
       };
 
       setResult(record);
-      void refresh();
-      if (record.status === "accepted") {
-        onTransferComplete?.(record);
-      }
+      onTransferComplete?.(record);
     } finally {
       setSubmitting(false);
     }

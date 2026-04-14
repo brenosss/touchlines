@@ -180,6 +180,19 @@ export class SaveService {
     return updated;
   }
 
+  /** Replace the active transfer log (e.g. clear to `[]` after archiving a season). */
+  writeTransfers(saveId: string, transfers: TransferRecord[]): Promise<void> {
+    return this.dal.writeTransfers(saveId, transfers);
+  }
+
+  readTransfersArchive(saveId: string, year: number): Promise<TransferRecord[] | null> {
+    return this.dal.readTransfersArchive(saveId, year);
+  }
+
+  writeTransfersArchive(saveId: string, year: number, transfers: TransferRecord[]): Promise<void> {
+    return this.dal.writeTransfersArchive(saveId, year, transfers);
+  }
+
   // ── Squads ─────────────────────────────────────────────────────────────────
 
   async getSquad(saveId: string, leagueSlug: string, clubSlug: string): Promise<Squad | null> {

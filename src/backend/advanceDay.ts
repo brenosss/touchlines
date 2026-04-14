@@ -358,6 +358,7 @@ export const advanceDayRoutes = {
         });
         metaPatch = { currentDate: nextDate, clubMoney: baseClubMoney };
       } else {
+        const transfersAtSeasonEnd = await saveService.getTransfers(saveId);
         const playerClubSquadId = playerSquadId ?? meta.clubId;
         const transition = runSeasonTransition({
           endingSeason: season,
@@ -373,12 +374,12 @@ export const advanceDayRoutes = {
         });
 
         await saveService.writeSeasonArchive(saveId, transition.archive);
+        await saveService.writeTransfersArchive(saveId, transition.archive.year, transfersAtSeasonEnd);
         await saveService.writeSeason(saveId, transition.newSeason);
         for (const { leagueSlug: lg, clubSlug, squad } of transition.squadsToSave) {
           await saveService.saveSquad(saveId, lg, clubSlug, squad);
         }
-        const freshSquads = await saveService.getAllSquads(saveId);
-        await saveService.saveMarket(saveId, initMarketState(freshSquads));
+        await saveService.writeTransfers(saveId, []);
         metaPatch = {
           currentDate: transition.newSeason.start,
           clubMoney: baseClubMoney + transition.playerBroadcastingCredit,
@@ -393,6 +394,7 @@ export const advanceDayRoutes = {
           newSeasonYear: transition.newSeason.year,
           newSeasonStart: transition.newSeason.start,
           squadsSaved: transition.squadsToSave.length,
+          transfersArchived: transfersAtSeasonEnd.length,
           playerBroadcastingCredit: transition.playerBroadcastingCredit,
           championClubId: champion?.clubId,
           championCoachId: champion?.coachId ?? null,

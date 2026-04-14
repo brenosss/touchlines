@@ -337,12 +337,22 @@ export function dailyMarketTick(
     }
   }
 
+  const soldPlayerIds = new Set(
+    completedTransfers
+      .filter((tx) => tx.sellerSquad.id === excludePlayerSquadId)
+      .map((tx) => tx.player.id),
+  );
+  const updatedPlayerSellList =
+    soldPlayerIds.size > 0
+      ? (market.playerSellList ?? []).filter((c) => !soldPlayerIds.has(c.playerId))
+      : market.playerSellList;
+
   return {
     updatedMarket: {
       shuffledTeamIds,
       rotationIndex,
       profiles,
-      playerSellList: market.playerSellList,
+      playerSellList: updatedPlayerSellList,
     },
     completedTransfers,
   };

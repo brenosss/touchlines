@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { PageHeadline } from "@/GameInterface/Components/PageHeadline";
 import type { Squad } from "@/types/playerTypes";
 import { useGameSave } from "@/GameInterface/GameSaveProvider";
@@ -15,6 +15,7 @@ export function SquadScreen({ league, club }: { league: string; club: string }) 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [offerTarget, setOfferTarget] = useState<DisplayPlayer | null>(null);
+  const lastTransferResult = useRef<TransferRecord | null>(null);
 
   const mySquadId = mySquad?.id ?? session?.clubId ?? "";
 
@@ -53,9 +54,17 @@ export function SquadScreen({ league, club }: { league: string; club: string }) 
   }, [session, saveLoading, fetchSquadForRoute]);
 
   function handleTransferComplete(record: TransferRecord) {
-    if (record.status !== "accepted") return;
-    void refresh();
-    fetchSquadForRoute();
+    lastTransferResult.current = record;
+  }
+
+  function handleOfferClose() {
+    const result = lastTransferResult.current;
+    lastTransferResult.current = null;
+    setOfferTarget(null);
+    if (result?.status === "accepted") {
+      void refresh();
+      fetchSquadForRoute();
+    }
   }
 
   if (saveLoading || loading) {
@@ -104,7 +113,7 @@ export function SquadScreen({ league, club }: { league: string; club: string }) 
 
       <PlayerOfferModal
         player={offerTarget}
-        onClose={() => setOfferTarget(null)}
+        onClose={handleOfferClose}
         onTransferComplete={handleTransferComplete}
       />
     </div>

@@ -16,6 +16,9 @@ function seasonArchivePath(saveId: string, year: number) {
   return `${SAVES_DIR}/${saveId}/seasons/${year}/season.json`;
 }
 function transfersPath(saveId: string) { return `${SAVES_DIR}/${saveId}/transfers.json`; }
+function transfersArchivePath(saveId: string, year: number) {
+  return `${SAVES_DIR}/${saveId}/seasons/${year}/transfers.json`;
+}
 function squadPath(saveId: string, league: string, club: string) {
   return `${SAVES_DIR}/${saveId}/squads/${league}/${club}.json`;
 }
@@ -97,6 +100,18 @@ export class FileSystemDAL implements ISaveDAL {
   async writeTransfers(saveId: string, transfers: TransferRecord[]): Promise<void> {
     await mkdir(`${SAVES_DIR}/${saveId}`, { recursive: true });
     await Bun.write(transfersPath(saveId), JSON.stringify(transfers, null, 2));
+  }
+
+  async readTransfersArchive(saveId: string, year: number): Promise<TransferRecord[] | null> {
+    const file = Bun.file(transfersArchivePath(saveId, year));
+    if (!(await file.exists())) return null;
+    return file.json() as Promise<TransferRecord[]>;
+  }
+
+  async writeTransfersArchive(saveId: string, year: number, transfers: TransferRecord[]): Promise<void> {
+    const dir = `${SAVES_DIR}/${saveId}/seasons/${year}`;
+    await mkdir(dir, { recursive: true });
+    await Bun.write(transfersArchivePath(saveId, year), JSON.stringify(transfers, null, 2));
   }
 
   // ── Squads ────────────────────────────────────────────────────────────────

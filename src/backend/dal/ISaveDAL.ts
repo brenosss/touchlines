@@ -22,6 +22,8 @@ export interface ISaveDAL {
   // ── Transfers ─────────────────────────────────────────────────────────────
   readTransfers(saveId: string): Promise<TransferRecord[]>;
   writeTransfers(saveId: string, transfers: TransferRecord[]): Promise<void>;
+  readTransfersArchive(saveId: string, year: number): Promise<TransferRecord[] | null>;
+  writeTransfersArchive(saveId: string, year: number, transfers: TransferRecord[]): Promise<void>;
 
   // ── Squads ────────────────────────────────────────────────────────────────
   readSquad(saveId: string, leagueSlug: string, clubSlug: string): Promise<Squad | null>;

@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { UserPlus } from "lucide-react";
 import { PageHeadline } from "@/GameInterface/Components/PageHeadline";
 import type { Squad, RosterPlayer } from "@/types/playerTypes";
@@ -26,6 +26,7 @@ export function PlayerScreen({
   const [squadColors, setSquadColors] = useState<[string, string]>(["#555", "#888"]);
   const [loading, setLoading] = useState(true);
   const [offerTarget, setOfferTarget] = useState<DisplayPlayer | null>(null);
+  const lastTransferResult = useRef<TransferRecord | null>(null);
 
   useEffect(() => {
     if (saveLoading) return;
@@ -66,9 +67,17 @@ export function PlayerScreen({
   const backTo = `/squad/${league}/${club}`;
 
   function handleTransferComplete(record: TransferRecord) {
-    if (record.status !== "accepted") return;
-    void refresh();
-    window.location.href = "/dashboard";
+    lastTransferResult.current = record;
+  }
+
+  function handleOfferClose() {
+    const result = lastTransferResult.current;
+    lastTransferResult.current = null;
+    setOfferTarget(null);
+    if (result?.status === "accepted") {
+      void refresh();
+      window.location.href = "/dashboard";
+    }
   }
 
   if (saveLoading || loading) {
@@ -131,7 +140,7 @@ export function PlayerScreen({
 
       <PlayerOfferModal
         player={offerTarget}
-        onClose={() => setOfferTarget(null)}
+        onClose={handleOfferClose}
         onTransferComplete={handleTransferComplete}
       />
     </div>
