@@ -4,7 +4,7 @@ import {
   MAX_POINTS_LOST_PER_REST,
   rollRestOutcome,
 } from "@/Domain/advanceDay/dailyRest";
-import { generateRestDays } from "@/backend/calendar";
+import { generateRestDays } from "@/Domain/season";
 import type { RosterPlayer, Squad } from "@/types/playerTypes";
 import type { Fixture } from "@/types/calendarTypes";
 

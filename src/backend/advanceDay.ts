@@ -1,7 +1,7 @@
 import { randomUUID } from "crypto";
 import { saveService } from "@/backend/SaveService";
 import { executeTransferFee } from "@/backend/FinancialService";
-import type { Squad } from "@/types/playerTypes";
+import type { LeagueTeam, Squad } from "@/types/playerTypes";
 import type { StoredDayLog } from "@/types/dayLogTypes";
 import type { TransferRecord } from "@/types/transferTypes";
 import { clubSlugFromSquadId, squadIdToClubSlugMap } from "@/backend/squadIdResolve";
@@ -20,6 +20,8 @@ import {
 import { computeMatchSimulationLineups } from "@/Domain/advanceDay/matchSimulationLineups";
 import { defaultRng } from "@/Domain/transfer/transferNeeds";
 import { dailyMarketTick, initMarketState } from "@/Domain/transfer/marketRotation";
+import { runSeasonTransition } from "@/Domain/season";
+import { debugLog, logSeason, LOG_NS_SEASON } from "@/Logger";
 
 const DATA_DIR = new URL("../Data", import.meta.url).pathname;
 
@@ -106,14 +108,16 @@ export const advanceDayRoutes = {
     const leagueFile = Bun.file(`${DATA_DIR}/leagueData.json`);
     let idToClubSlug: Map<string, string> | undefined;
     let standingsForLeague: Array<{ squadId: string; slug?: string }> | undefined;
+    let leagueTeams: LeagueTeam[] = [];
     if (await leagueFile.exists()) {
       const leagues = (await leagueFile.json()) as Array<{
         slug: string;
-        standings: Array<{ squadId: string; slug?: string }>;
+        standings: LeagueTeam[];
       }>;
       const league = leagues.find((l) => l.slug === leagueSlug);
       if (league) {
         standingsForLeague = league.standings;
+        leagueTeams = league.standings;
         idToClubSlug = squadIdToClubSlugMap(league.standings);
       }
     }
@@ -313,14 +317,99 @@ export const advanceDayRoutes = {
     });
 
     const nextDate = addOneDay(currentDate);
-    const metaPatch: Parameters<typeof saveService.updateMeta>[1] = { currentDate: nextDate };
-    if (moneyDelta !== 0) {
-      metaPatch.clubMoney = (workingMeta.clubMoney ?? 0) + moneyDelta;
+    const baseClubMoney = (workingMeta.clubMoney ?? 0) + moneyDelta;
+
+    let seasonEnded = false;
+    let archiveYear: number | undefined;
+
+    let metaPatch: Parameters<typeof saveService.updateMeta>[1];
+
+    if (season && nextDate > season.end) {
+      logSeason("Season end reached — evaluating rollover", {
+        saveId,
+        leagueSlug,
+        lastDay: currentDate,
+        nextCalendarDay: nextDate,
+        seasonEnd: season.end,
+        archivedYear: season.year,
+      });
+      debugLog(LOG_NS_SEASON, "leagueTeams from disk", leagueTeams.length, "squads in league filter pending");
+
+      const allSquadsForTransition = await saveService.getAllSquads(saveId);
+      const squadsInLeague = allSquadsForTransition.filter((s) => s.leagueSlug === leagueSlug);
+      const teams: LeagueTeam[] =
+        leagueTeams.length > 0
+          ? leagueTeams
+          : squadsInLeague.map((s) => ({
+              squadId: s.id,
+              name: s.name,
+              colors: s.colors,
+              slug: s.slug,
+            }));
+      debugLog(LOG_NS_SEASON, "transition inputs", {
+        teams: teams.length,
+        squadsInLeague: squadsInLeague.length,
+      });
+
+      if (teams.length === 0) {
+        logSeason("Rollover skipped — no teams resolved (check leagueData / squads)", {
+          saveId,
+          leagueSlug,
+        });
+        metaPatch = { currentDate: nextDate, clubMoney: baseClubMoney };
+      } else {
+        const playerClubSquadId = playerSquadId ?? meta.clubId;
+        const transition = runSeasonTransition({
+          endingSeason: season,
+          leagueSlug,
+          leagueTeams: teams,
+          squadsInLeague,
+          playerClubSquadId,
+        });
+        debugLog(LOG_NS_SEASON, "archive snapshot", {
+          standingsRows: transition.archive.standings.length,
+          title: transition.archive.titles[0] ?? null,
+          playerLogKeys: Object.keys(transition.archive.playerLogs).length,
+        });
+
+        await saveService.writeSeasonArchive(saveId, transition.archive);
+        await saveService.writeSeason(saveId, transition.newSeason);
+        for (const { leagueSlug: lg, clubSlug, squad } of transition.squadsToSave) {
+          await saveService.saveSquad(saveId, lg, clubSlug, squad);
+        }
+        const freshSquads = await saveService.getAllSquads(saveId);
+        await saveService.saveMarket(saveId, initMarketState(freshSquads));
+        metaPatch = {
+          currentDate: transition.newSeason.start,
+          clubMoney: baseClubMoney + transition.playerBroadcastingCredit,
+        };
+        seasonEnded = true;
+        archiveYear = transition.archive.year;
+
+        const champion = transition.archive.titles[0];
+        logSeason("Season rollover complete", {
+          saveId,
+          archivedSeasonYear: transition.archive.year,
+          newSeasonYear: transition.newSeason.year,
+          newSeasonStart: transition.newSeason.start,
+          squadsSaved: transition.squadsToSave.length,
+          playerBroadcastingCredit: transition.playerBroadcastingCredit,
+          championClubId: champion?.clubId,
+          championCoachId: champion?.coachId ?? null,
+        });
+      }
+    } else {
+      metaPatch = { currentDate: nextDate, clubMoney: baseClubMoney };
     }
+
     const updatedMeta = await saveService.updateMeta(saveId, metaPatch);
 
     const resolved = await saveService.resolveDayLog(saveId, currentDate);
-    return Response.json({ ...(resolved ?? dayLog), newDate: updatedMeta.currentDate });
+    return Response.json({
+      ...(resolved ?? dayLog),
+      newDate: updatedMeta.currentDate,
+      ...(seasonEnded ? { seasonEnded: true as const, archiveYear } : {}),
+    });
   },
 
   "/api/saves/:saveId/days/:date": async (

@@ -1,7 +1,7 @@
 import type { ISaveDAL } from "@/backend/dal/ISaveDAL";
 import type { SaveMeta } from "@/backend/SaveService";
 import type { Squad } from "@/types/playerTypes";
-import type { SeasonData } from "@/types/calendarTypes";
+import type { SeasonArchive, SeasonData } from "@/types/calendarTypes";
 import type { TransferRecord } from "@/types/transferTypes";
 import type { StoredDayLog } from "@/types/dayLogTypes";
 import type { TacticsSave } from "@/types/tacticsTypes";
@@ -12,6 +12,9 @@ const SAVES_DIR = new URL("../../Data/saves", import.meta.url).pathname;
 
 function metaPath(saveId: string)      { return `${SAVES_DIR}/${saveId}.json`; }
 function seasonPath(saveId: string)    { return `${SAVES_DIR}/${saveId}/season.json`; }
+function seasonArchivePath(saveId: string, year: number) {
+  return `${SAVES_DIR}/${saveId}/seasons/${year}/season.json`;
+}
 function transfersPath(saveId: string) { return `${SAVES_DIR}/${saveId}/transfers.json`; }
 function squadPath(saveId: string, league: string, club: string) {
   return `${SAVES_DIR}/${saveId}/squads/${league}/${club}.json`;
@@ -69,6 +72,18 @@ export class FileSystemDAL implements ISaveDAL {
   async writeSeason(saveId: string, season: SeasonData): Promise<void> {
     await mkdir(`${SAVES_DIR}/${saveId}`, { recursive: true });
     await Bun.write(seasonPath(saveId), JSON.stringify(season, null, 2));
+  }
+
+  async readSeasonArchive(saveId: string, year: number): Promise<SeasonArchive | null> {
+    const file = Bun.file(seasonArchivePath(saveId, year));
+    if (!(await file.exists())) return null;
+    return file.json() as Promise<SeasonArchive>;
+  }
+
+  async writeSeasonArchive(saveId: string, archive: SeasonArchive): Promise<void> {
+    const dir = `${SAVES_DIR}/${saveId}/seasons/${archive.year}`;
+    await mkdir(dir, { recursive: true });
+    await Bun.write(seasonArchivePath(saveId, archive.year), JSON.stringify(archive, null, 2));
   }
 
   // ── Transfers ─────────────────────────────────────────────────────────────

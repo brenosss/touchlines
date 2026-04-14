@@ -1,6 +1,6 @@
 import type { SaveMeta } from "@/backend/SaveService";
 import type { Squad } from "@/types/playerTypes";
-import type { SeasonData } from "@/types/calendarTypes";
+import type { SeasonArchive, SeasonData } from "@/types/calendarTypes";
 import type { TransferRecord } from "@/types/transferTypes";
 import type { StoredDayLog } from "@/types/dayLogTypes";
 import type { TacticsSave } from "@/types/tacticsTypes";
@@ -16,6 +16,8 @@ export interface ISaveDAL {
   // ── Season ────────────────────────────────────────────────────────────────
   readSeason(saveId: string): Promise<SeasonData | null>;
   writeSeason(saveId: string, season: SeasonData): Promise<void>;
+  readSeasonArchive(saveId: string, year: number): Promise<SeasonArchive | null>;
+  writeSeasonArchive(saveId: string, archive: SeasonArchive): Promise<void>;
 
   // ── Transfers ─────────────────────────────────────────────────────────────
   readTransfers(saveId: string): Promise<TransferRecord[]>;

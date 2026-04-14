@@ -103,6 +103,16 @@ export interface ClubVenue {
   surface?: string;
 }
 
+export interface ClubCoach {
+  id: number;
+  name: string;
+  firstname?: string | null;
+  lastname?: string | null;
+  age?: number | null;
+  nationality?: string | null;
+  points?: number;
+}
+
 export interface Squad {
   id: string;
   name: string;
@@ -117,6 +127,8 @@ export interface Squad {
   country?: string;
   finances?: ClubFinances;
   venue?: ClubVenue;
+  /** Head coach from data pipeline; use `id` for identity when present. */
+  coach?: ClubCoach;
 }
 
 export interface LeagueTeam {

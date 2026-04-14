@@ -1,10 +1,10 @@
 import { randomUUID } from "crypto";
 import { readdir } from "fs/promises";
 import { FileSystemDAL } from "@/backend/dal/FileSystemDAL";
-import { generateCalendar, generateRestDays, parseSeasonDates } from "@/backend/calendar";
+import { generateCalendar, generateRestDays, parseSeasonDates } from "@/Domain/season";
 import { DEFAULT_TACTICS } from "@/types/tacticsTypes";
 import type { TacticsConfig, TacticsSave } from "@/types/tacticsTypes";
-import type { SeasonData } from "@/types/calendarTypes";
+import type { SeasonArchive, SeasonData } from "@/types/calendarTypes";
 import type { Squad } from "@/types/playerTypes";
 import { emptySeasonLog } from "@/types/playerTypes";
 import type { TransferRecord } from "@/types/transferTypes";
@@ -123,6 +123,14 @@ export class SaveService {
 
   writeSeason(saveId: string, season: SeasonData): Promise<void> {
     return this.dal.writeSeason(saveId, season);
+  }
+
+  readSeasonArchive(saveId: string, year: number): Promise<SeasonArchive | null> {
+    return this.dal.readSeasonArchive(saveId, year);
+  }
+
+  writeSeasonArchive(saveId: string, archive: SeasonArchive): Promise<void> {
+    return this.dal.writeSeasonArchive(saveId, archive);
   }
 
   // ── Tactics ────────────────────────────────────────────────────────────────

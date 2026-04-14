@@ -7,9 +7,10 @@ import {
 import { PageHeadline } from "@/GameInterface/Components/PageHeadline";
 import { useGameSave } from "@/GameInterface/GameSaveProvider";
 import type { GameSession } from "@/GameInterface/gameSession";
-import type { Squad, RosterPlayer, LeagueData, LeagueTeam } from "@/types/playerTypes";
+import type { Squad, RosterPlayer, LeagueData } from "@/types/playerTypes";
 import type { Fixture } from "@/types/calendarTypes";
 import { Player } from "@/Domain/Player";
+import { computeStandings } from "@/Domain/season";
 
 // ── Salary estimation ────────────────────────────────────────────────────────
 
@@ -96,41 +97,6 @@ function computeAttendance(
     positionFactor: pf,
     followersFactor: folf,
   };
-}
-
-/** Compute standings from fixtures (same logic as LeagueTableScreen) */
-function computeStandings(
-  base: LeagueTeam[],
-  fixtures: Fixture[],
-  leagueSlug: string,
-): Array<LeagueTeam & { pts: number; form: ("W" | "D" | "L")[] }> {
-  const played = fixtures.filter(
-    (f) => f.competition === leagueSlug && f.played && f.result,
-  );
-
-  type Acc = { pts: number; results: ("W" | "D" | "L")[] };
-  const acc = new Map<string, Acc>();
-  for (const row of base) acc.set(row.squadId, { pts: 0, results: [] });
-
-  for (const f of played.sort((a, b) => a.date.localeCompare(b.date))) {
-    const h = acc.get(f.home);
-    const a = acc.get(f.away);
-    if (!h || !a || !f.result) continue;
-    if (f.result.home > f.result.away) {
-      h.pts += 3; h.results.push("W"); a.results.push("L");
-    } else if (f.result.home < f.result.away) {
-      a.pts += 3; h.results.push("L"); a.results.push("W");
-    } else {
-      h.pts += 1; a.pts += 1; h.results.push("D"); a.results.push("D");
-    }
-  }
-
-  return base
-    .map((row) => {
-      const s = acc.get(row.squadId)!;
-      return { ...row, pts: s.pts, form: s.results.slice(-5) as ("W" | "D" | "L")[] };
-    })
-    .sort((a, b) => b.pts - a.pts);
 }
 
 // ── Data shape ───────────────────────────────────────────────────────────────
