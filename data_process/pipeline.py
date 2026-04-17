@@ -1311,6 +1311,11 @@ def main() -> None:
     print(f"\n  ✓ leagueData.json updated ({len(existing)} leagues)")
     print(f"\nDone — {player_counter} players total.")
 
+    # ── enrich squads with financial data ──────────────────────────────────────
+    print("\n── build_finances ────────────────────────────────────────────────────────")
+    import build_finances
+    build_finances.main()
+
 
 if __name__ == "__main__":
     main()

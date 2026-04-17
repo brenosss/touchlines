@@ -464,6 +464,7 @@ export function LeagueTableScreen({ leagueSlug }: { leagueSlug?: string }) {
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<"table" | "fixtures">("table");
   const [matchEvent, setMatchEvent] = useState<MatchEvent | null>(null);
+  const [liveStandings, setLiveStandings] = useState<StandingRow[] | null>(null);
 
   useEffect(() => {
     fetch("/api/leagues")
@@ -483,11 +484,20 @@ export function LeagueTableScreen({ leagueSlug }: { leagueSlug?: string }) {
       });
   }, [leagueSlug, session?.leagueSlug]);
 
+  // Fetch live standings from the backend (new multi-league format)
+  useEffect(() => {
+    if (!session?.saveId || !activeSlug) return;
+    setLiveStandings(null);
+    fetch(`/api/saves/${session.saveId}/leagues/${activeSlug}/standings`)
+      .then((r) => (r.ok ? (r.json() as Promise<StandingRow[]>) : null))
+      .then((rows) => setLiveStandings(rows ?? null));
+  }, [session?.saveId, activeSlug]);
+
   const active = leagues.find((l) => l.slug === activeSlug);
   const hasFixtures = fixtures.length > 0 && sessionLeagueSlug === activeSlug;
-  const standings = active
-    ? computeStandings(active.standings, fixtures, activeSlug)
-    : [];
+  // Prefer live standings from backend; fall back to client-side computation for old saves
+  const standings = liveStandings
+    ?? (active ? computeStandings(active.standings, fixtures, activeSlug) : []);
 
   if (loading) {
     return <p className="text-muted-foreground text-sm p-6">Loading leagues...</p>;

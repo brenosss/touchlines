@@ -192,14 +192,25 @@ export const apiRoutes = {
       if (!currentDate) {
         return Response.json({ error: "save has no currentDate" }, { status: 400 });
       }
-      const season = await saveService.getSeason(save.id);
-      const calendar = season?.calendar ?? [];
-      const todayFixture = calendar.find(
+      // Try per-league round files first (new format), then fall back to season.json
+      let todayFixture: Fixture | undefined;
+      const todayFixturesNew = await saveService.getFixturesForDate(save.id, currentDate);
+      todayFixture = todayFixturesNew.find(
         (f) =>
-          f.date === currentDate &&
+          f.competition === save.leagueSlug &&
           (f.home === myInternalId || f.away === myInternalId) &&
           !f.played,
       );
+      if (!todayFixture) {
+        const season = await saveService.getSeason(save.id);
+        const calendar = season?.calendar ?? [];
+        todayFixture = calendar.find(
+          (f) =>
+            f.date === currentDate &&
+            (f.home === myInternalId || f.away === myInternalId) &&
+            !f.played,
+        );
+      }
       if (!todayFixture) {
         return Response.json(
           { error: "no unplayed match for your club on the current date" },
@@ -561,5 +572,21 @@ export const apiRoutes = {
     } catch (e) {
       return Response.json({ error: String(e) }, { status: 500 });
     }
+  },
+
+  "/api/saves/:saveId/leagues/:leagueSlug/standings": async (req: Request & { params: Record<string, string> }) => {
+    if (req.method !== "GET") return Response.json({ error: "method not allowed" }, { status: 405 });
+    const { saveId, leagueSlug } = req.params;
+    const standings = await saveService.getLeagueStandings(saveId!, leagueSlug!);
+    if (!standings) return Response.json({ error: "standings not found" }, { status: 404 });
+    return Response.json(standings);
+  },
+
+  "/api/saves/:saveId/leagues": async (req: Request & { params: Record<string, string> }) => {
+    if (req.method !== "GET") return Response.json({ error: "method not allowed" }, { status: 405 });
+    const { saveId } = req.params;
+    const meta = await saveService.getMeta(saveId!);
+    if (!meta) return Response.json({ error: "save not found" }, { status: 404 });
+    return Response.json(meta.activeLeagues ?? []);
   },
 } as const;

@@ -1,11 +1,13 @@
 import { randomUUID } from "crypto";
 import { readdir } from "fs/promises";
 import { FileSystemDAL } from "@/backend/dal/FileSystemDAL";
-import { generateCalendar, generateRestDays, parseSeasonDates } from "@/Domain/season";
+import { generateRestDays, parseSeasonDates } from "@/Domain/season";
+import { generateLeagueCalendar } from "@/Domain/season/generateCalendar";
+import { LEAGUE_SCHEDULE_CONFIGS } from "@/Domain/season/leagueScheduleConfig";
 import { DEFAULT_TACTICS } from "@/types/tacticsTypes";
 import type { TacticsConfig, TacticsSave } from "@/types/tacticsTypes";
-import type { SeasonArchive, SeasonData } from "@/types/calendarTypes";
-import type { Squad } from "@/types/playerTypes";
+import type { SeasonArchive, SeasonData, LeagueDateIndex, LeagueSeasonMeta, RoundFixtures, LeagueSeasonState, Fixture } from "@/types/calendarTypes";
+import type { Squad, StandingRow } from "@/types/playerTypes";
 import { emptySeasonLog } from "@/types/playerTypes";
 import type { TransferRecord } from "@/types/transferTypes";
 import type { TrainingIntensity } from "@/types/developmentTypes";
@@ -61,8 +63,10 @@ export interface SaveMeta {
   currentDate?: string;
   /** Minimum fitness (0–100) for a player to participate in a training day. */
   min_energy_to_train?: number;
-  /** Training load for your club’s sessions (advance-day simulation). */
+  /** Training load for your club's sessions (advance-day simulation). */
   training_intensity?: TrainingIntensity;
+  /** State for all active leagues in this save. */
+  activeLeagues?: LeagueSeasonState[];
 }
 
 // ── SaveService ──────────────────────────────────────────────────────────────
@@ -295,6 +299,98 @@ export class SaveService {
     return { saveId, date, events };
   }
 
+  // ── League-level season data ────────────────────────────────────────────────
+
+  getLeagueMeta(saveId: string, leagueSlug: string): Promise<LeagueSeasonMeta | null> {
+    return this.dal.readLeagueMeta(saveId, leagueSlug);
+  }
+
+  writeLeagueMeta(saveId: string, meta: LeagueSeasonMeta): Promise<void> {
+    return this.dal.writeLeagueMeta(saveId, meta);
+  }
+
+  getLeagueStandings(saveId: string, leagueSlug: string): Promise<StandingRow[] | null> {
+    return this.dal.readLeagueStandings(saveId, leagueSlug);
+  }
+
+  writeLeagueStandings(saveId: string, leagueSlug: string, rows: StandingRow[]): Promise<void> {
+    return this.dal.writeLeagueStandings(saveId, leagueSlug, rows);
+  }
+
+  getRound(saveId: string, leagueSlug: string, round: number): Promise<RoundFixtures | null> {
+    return this.dal.readRound(saveId, leagueSlug, round);
+  }
+
+  writeRound(saveId: string, leagueSlug: string, round: number, data: RoundFixtures): Promise<void> {
+    return this.dal.writeRound(saveId, leagueSlug, round, data);
+  }
+
+  getDateIndex(saveId: string, leagueSlug: string): Promise<LeagueDateIndex | null> {
+    return this.dal.readDateIndex(saveId, leagueSlug);
+  }
+
+  writeDateIndex(saveId: string, leagueSlug: string, index: LeagueDateIndex): Promise<void> {
+    return this.dal.writeDateIndex(saveId, leagueSlug, index);
+  }
+
+  writeLeagueSeasonArchive(saveId: string, archive: SeasonArchive): Promise<void> {
+    return this.dal.writeLeagueSeasonArchive(saveId, archive);
+  }
+
+  writeLeagueTransfersArchive(saveId: string, leagueSlug: string, year: number, transfers: TransferRecord[]): Promise<void> {
+    return this.dal.writeLeagueTransfersArchive(saveId, leagueSlug, year, transfers);
+  }
+
+  /**
+   * Find all round numbers active on a given date across all leagues.
+   * Returns Map<leagueSlug, roundNumbers[]>.
+   * Only reads date-index.json per league (tiny files).
+   */
+  async getActiveRoundsForDate(saveId: string, date: string): Promise<Map<string, number[]>> {
+    const slugs = await this.dal.listActiveLeaguesSlugs(saveId);
+    const result = new Map<string, number[]>();
+    await Promise.all(
+      slugs.map(async (slug) => {
+        const index = await this.dal.readDateIndex(saveId, slug);
+        const rounds = index?.[date] ?? [];
+        if (rounds.length > 0) result.set(slug, rounds);
+      }),
+    );
+    return result;
+  }
+
+  /**
+   * Get all unplayed fixtures scheduled for today across all leagues.
+   * Loads only the specific round files needed (not all fixtures).
+   */
+  async getFixturesForDate(saveId: string, date: string): Promise<Fixture[]> {
+    const activeRounds = await this.getActiveRoundsForDate(saveId, date);
+    const result: Fixture[] = [];
+    await Promise.all(
+      Array.from(activeRounds.entries()).map(async ([slug, rounds]) => {
+        const roundData = await Promise.all(rounds.map((r) => this.dal.readRound(saveId, slug, r)));
+        for (const rd of roundData) {
+          if (rd) result.push(...rd.fixtures.filter((f) => f.date === date && !f.played));
+        }
+      }),
+    );
+    return result;
+  }
+
+  /**
+   * Load all fixtures for one league across all rounds (used for season transition standings).
+   */
+  async getAllFixturesForLeague(saveId: string, leagueSlug: string): Promise<Fixture[]> {
+    const slugs = await this.dal.listActiveLeaguesSlugs(saveId);
+    if (!slugs.includes(leagueSlug)) return [];
+    const meta = await this.dal.readLeagueMeta(saveId, leagueSlug);
+    if (!meta) return [];
+    const rounds = await Promise.all(
+      Array.from({ length: meta.totalRounds }, (_, i) => this.dal.readRound(saveId, leagueSlug, i + 1)),
+    );
+    return rounds.flatMap((r) => r?.fixtures ?? []);
+  }
+
   // ── Create save ────────────────────────────────────────────────────────────
 
   async createSave(body: {
@@ -314,23 +410,77 @@ export class SaveService {
     const id  = randomUUID();
     const now = new Date().toISOString();
 
-    // Generate season calendar
-    let season: SeasonData | undefined;
+    // Generate calendars for ALL configured leagues
+    const activeLeagues: LeagueSeasonState[] = [];
+    let playerLeagueStart: string | undefined;
+
     try {
       const leagueFile = Bun.file(`${DATA_DIR}/leagueData.json`);
-      const leagues = (await leagueFile.json()) as Array<{
+      const allLeagueData = (await leagueFile.json()) as Array<{
         slug: string;
+        name: string;
         season: string;
-        standings: Array<{ squadId: string }>;
+        standings: Array<{ squadId: string; name?: string; colors?: [string, string]; slug?: string }>;
       }>;
-      const league = leagues.find((l) => l.slug === body.leagueSlug);
-      if (league) {
-        const teamIds = league.standings.map((s) => s.squadId);
-        const { year, start, end } = parseSeasonDates(league.season);
-        const calendar = generateCalendar(league.slug, teamIds, start, end);
-        season = { year, start, end, calendar, restDays: generateRestDays(calendar) };
+
+      for (const config of LEAGUE_SCHEDULE_CONFIGS) {
+        const leagueEntry = allLeagueData.find((l) => l.slug === config.slug);
+        if (!leagueEntry) continue;
+
+        const seasonParts = leagueEntry.season.split("-");
+        const year = parseInt(seasonParts[0]!, 10);
+        const teamIds = leagueEntry.standings.map((s) => s.squadId);
+
+        const { meta, rounds, dateIndex } = generateLeagueCalendar(config, teamIds, year);
+
+        await this.dal.writeLeagueMeta(id, meta);
+        for (const round of rounds) {
+          await this.dal.writeRound(id, config.slug, round.round, round);
+        }
+        await this.dal.writeDateIndex(id, config.slug, dateIndex);
+
+        // Initialize standings with team display info from leagueData
+        const emptyStandings: StandingRow[] = leagueEntry.standings.map((t) => ({
+          squadId: t.squadId,
+          slug: t.slug,
+          name: t.name ?? "",
+          colors: t.colors ?? ["#888888", "#ffffff"] as [string, string],
+          mp: 0, w: 0, d: 0, l: 0, gf: 0, ga: 0, gd: 0, pts: 0, form: [],
+        }));
+        await this.dal.writeLeagueStandings(id, config.slug, emptyStandings);
+
+        activeLeagues.push({
+          leagueSlug:   config.slug,
+          leagueName:   leagueEntry.name,
+          year:         meta.year,
+          start:        meta.start,
+          end:          meta.end,
+          totalRounds:  meta.totalRounds,
+          currentRound: 0,
+          restDays:     meta.restDays,
+        });
+
+        if (config.slug === body.leagueSlug) {
+          playerLeagueStart = meta.start;
+        }
       }
-    } catch { /* non-fatal: save created without calendar if data is missing */ }
+
+      // Fallback: if player's league wasn't in LEAGUE_SCHEDULE_CONFIGS, generate it
+      if (!playerLeagueStart) {
+        const leagueEntry = allLeagueData.find((l) => l.slug === body.leagueSlug);
+        if (leagueEntry) {
+          const teamIds = leagueEntry.standings.map((s) => s.squadId);
+          const { year, start, end } = parseSeasonDates(leagueEntry.season);
+          const { generateCalendar } = await import("@/Domain/season/generateCalendar");
+          const calendar = generateCalendar(leagueEntry.slug, teamIds, start, end);
+          const season = { year, start, end, calendar, restDays: generateRestDays(calendar) };
+          await this.dal.writeSeason(id, season);
+          playerLeagueStart = start;
+        }
+      }
+    } catch (e) {
+      console.error("Failed to generate league calendars:", e);
+    }
 
     const meta: SaveMeta = {
       id,
@@ -349,13 +499,13 @@ export class SaveService {
       width:          body.width          ?? DEFAULT_TACTICS.width,
       build_up:       body.build_up       ?? DEFAULT_TACTICS.build_up,
       offside_trap:   body.offside_trap   ?? DEFAULT_TACTICS.offside_trap,
-      currentDate: season?.start,
+      currentDate: playerLeagueStart,
       min_energy_to_train: DEFAULT_MIN_ENERGY_TO_TRAIN,
       training_intensity: DEFAULT_TRAINING_INTENSITY,
+      activeLeagues,
     };
 
     await this.dal.writeMeta(meta);
-    if (season) await this.dal.writeSeason(id, season);
 
     // Copy all squads from global Data/squads/ into the save-local directory
     const squadsRootSrc = `${DATA_DIR}/squads`;

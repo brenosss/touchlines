@@ -44,7 +44,27 @@ export const saveRoutes = {
     if (req.method === "GET") {
       const meta = await saveService.getMeta(id);
       if (!meta) return Response.json({ error: "save not found" }, { status: 404 });
-      const season = await saveService.getSeason(id);
+
+      // Try legacy season.json first (old saves)
+      let season = await saveService.getSeason(id);
+
+      // New multi-league format: build season from per-round files
+      if (!season && meta.activeLeagues?.length) {
+        const playerLeagueState = meta.activeLeagues.find(
+          (l) => l.leagueSlug === meta.leagueSlug,
+        );
+        if (playerLeagueState) {
+          const calendar = await saveService.getAllFixturesForLeague(id, meta.leagueSlug);
+          season = {
+            year: playerLeagueState.year,
+            start: playerLeagueState.start,
+            end: playerLeagueState.end,
+            calendar,
+            restDays: playerLeagueState.restDays ?? [],
+          };
+        }
+      }
+
       return Response.json({ ...meta, season: season ?? undefined });
     }
 

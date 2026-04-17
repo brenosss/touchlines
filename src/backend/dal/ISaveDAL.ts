@@ -1,6 +1,6 @@
 import type { SaveMeta } from "@/backend/SaveService";
-import type { Squad } from "@/types/playerTypes";
-import type { SeasonArchive, SeasonData } from "@/types/calendarTypes";
+import type { Squad, StandingRow } from "@/types/playerTypes";
+import type { SeasonArchive, SeasonData, LeagueCalendarResult, LeagueDateIndex, LeagueSeasonMeta, RoundFixtures } from "@/types/calendarTypes";
 import type { TransferRecord } from "@/types/transferTypes";
 import type { StoredDayLog } from "@/types/dayLogTypes";
 import type { TacticsSave } from "@/types/tacticsTypes";
@@ -44,4 +44,24 @@ export interface ISaveDAL {
   // ── Day logs ──────────────────────────────────────────────────────────────
   readDayLog(saveId: string, date: string): Promise<StoredDayLog | null>;
   writeDayLog(saveId: string, date: string, log: StoredDayLog): Promise<void>;
+
+  // ── Per-league season data ─────────────────────────────────────────────────
+  readLeagueMeta(saveId: string, leagueSlug: string): Promise<LeagueSeasonMeta | null>;
+  writeLeagueMeta(saveId: string, meta: LeagueSeasonMeta): Promise<void>;
+
+  readLeagueStandings(saveId: string, leagueSlug: string): Promise<StandingRow[] | null>;
+  writeLeagueStandings(saveId: string, leagueSlug: string, rows: StandingRow[]): Promise<void>;
+
+  readRound(saveId: string, leagueSlug: string, round: number): Promise<RoundFixtures | null>;
+  writeRound(saveId: string, leagueSlug: string, round: number, data: RoundFixtures): Promise<void>;
+
+  readDateIndex(saveId: string, leagueSlug: string): Promise<LeagueDateIndex | null>;
+  writeDateIndex(saveId: string, leagueSlug: string, index: LeagueDateIndex): Promise<void>;
+
+  listActiveLeaguesSlugs(saveId: string): Promise<string[]>;
+
+  readLeagueSeasonArchive(saveId: string, leagueSlug: string, year: number): Promise<SeasonArchive | null>;
+  writeLeagueSeasonArchive(saveId: string, archive: SeasonArchive): Promise<void>;
+  readLeagueTransfersArchive(saveId: string, leagueSlug: string, year: number): Promise<TransferRecord[] | null>;
+  writeLeagueTransfersArchive(saveId: string, leagueSlug: string, year: number, transfers: TransferRecord[]): Promise<void>;
 }

@@ -4,6 +4,7 @@ import { executeTransferFee } from "@/backend/FinancialService";
 import type { LeagueTeam, Squad } from "@/types/playerTypes";
 import type { StoredDayLog } from "@/types/dayLogTypes";
 import type { TransferRecord } from "@/types/transferTypes";
+import type { Fixture, LeagueSeasonState } from "@/types/calendarTypes";
 import { clubSlugFromSquadId, squadIdToClubSlugMap } from "@/backend/squadIdResolve";
 import { findPlayerSquad, isPlayerSquadId } from "@/Domain/clubLookup";
 import {
@@ -21,6 +22,8 @@ import { computeMatchSimulationLineups } from "@/Domain/advanceDay/matchSimulati
 import { defaultRng } from "@/Domain/transfer/transferNeeds";
 import { dailyMarketTick, initMarketState } from "@/Domain/transfer/marketRotation";
 import { runSeasonTransition } from "@/Domain/season";
+import { computeStandings } from "@/Domain/season/computeStandings";
+import { LEAGUE_SCHEDULE_CONFIGS } from "@/Domain/season/leagueScheduleConfig";
 import { debugLog, logSeason, LOG_NS_SEASON } from "@/Logger";
 
 const DATA_DIR = new URL("../Data", import.meta.url).pathname;
@@ -40,12 +43,29 @@ function withDefaultFinances(s: Squad): Squad {
   };
 }
 
+type LeagueDataEntry = {
+  slug: string;
+  name?: string;
+  standings: LeagueTeam[];
+};
+
+let _leagueDataCache: LeagueDataEntry[] | null = null;
+
+async function getLeagueData(): Promise<LeagueDataEntry[]> {
+  if (_leagueDataCache) return _leagueDataCache;
+  const file = Bun.file(`${DATA_DIR}/leagueData.json`);
+  if (!(await file.exists())) return [];
+  _leagueDataCache = (await file.json()) as LeagueDataEntry[];
+  return _leagueDataCache;
+}
+
 export const advanceDayRoutes = {
   "/api/advance-day/:saveId": async (req: Request & { params: Record<string, string> }) => {
     if (req.method !== "POST") {
       return Response.json({ error: "method not allowed" }, { status: 405 });
     }
 
+    // ── Parse body ──────────────────────────────────────────────────────────
     let playedMatchOverride: PlayedMatchRecording | null = null;
     const rawBody = await req.text();
     if (rawBody) {
@@ -56,9 +76,7 @@ export const advanceDayRoutes = {
         return Response.json({ error: "invalid JSON body" }, { status: 400 });
       }
 
-      // If the client sent a playedMatch, it MUST be valid — never silently fall
-      // back to headless simulation when the live result is present but malformed.
-      if (parsed.playedMatch !== undefined) {
+      if (parsed?.playedMatch !== undefined) {
         const pm = parsed.playedMatch;
         const pe = pm?.playerEnergy;
         const peOk =
@@ -90,93 +108,97 @@ export const advanceDayRoutes = {
       }
     }
 
+    // ── Load core state ──────────────────────────────────────────────────────
     const saveId = req.params.saveId!;
     const meta = await saveService.getMeta(saveId);
     if (!meta) return Response.json({ error: "save not found" }, { status: 404 });
+    if (!meta.currentDate) return Response.json({ error: "save has no currentDate" }, { status: 400 });
 
-    const season = await saveService.getSeason(saveId);
-    const calendar = season?.calendar ?? [];
-
-    if (!meta.currentDate) {
-      return Response.json({ error: "save has no currentDate" }, { status: 400 });
-    }
     const currentDate = meta.currentDate;
-
-    const todayFixtures = calendar.filter((f) => f.date === currentDate && !f.played);
-    const leagueSlug = meta.leagueSlug;
-
-    const leagueFile = Bun.file(`${DATA_DIR}/leagueData.json`);
-    let idToClubSlug: Map<string, string> | undefined;
-    let standingsForLeague: Array<{ squadId: string; slug?: string }> | undefined;
-    let leagueTeams: LeagueTeam[] = [];
-    if (await leagueFile.exists()) {
-      const leagues = (await leagueFile.json()) as Array<{
-        slug: string;
-        standings: LeagueTeam[];
-      }>;
-      const league = leagues.find((l) => l.slug === leagueSlug);
-      if (league) {
-        standingsForLeague = league.standings;
-        leagueTeams = league.standings;
-        idToClubSlug = squadIdToClubSlugMap(league.standings);
-      }
-    }
+    const nextDate = addOneDay(currentDate);
+    const leagueData = await getLeagueData();
+    const activeLeagues = meta.activeLeagues ?? [];
 
     const dayEvents: StoredDayLog["events"] = [];
     const squadWrites: Array<{ league: string; club: string; squad: Squad }> = [];
-    const teamsPlaying = new Set<string>();
+    const teamsPlayingToday = new Set<string>(); // squadIds that have a match today
 
     const tactics = await saveService.getTactics(saveId);
-    const playerSquadId = resolvePlayerSquadId(standingsForLeague, idToClubSlug, meta.clubId);
 
-    for (const fixture of todayFixtures) {
-      const homeClub = clubSlugFromSquadId(fixture.home, leagueSlug, idToClubSlug);
-      const awayClub = clubSlugFromSquadId(fixture.away, leagueSlug, idToClubSlug);
+    // Identify the player's squad ID (from their league)
+    const playerLeagueData = leagueData.find((l) => l.slug === meta.leagueSlug);
+    const playerIdToClubSlug = playerLeagueData ? squadIdToClubSlugMap(playerLeagueData.standings) : undefined;
+    const playerSquadId = resolvePlayerSquadId(playerLeagueData?.standings, playerIdToClubSlug, meta.clubId);
 
-      const [homeSquad, awaySquad] = await Promise.all([
-        saveService.getSquad(saveId, leagueSlug, homeClub),
-        saveService.getSquad(saveId, leagueSlug, awayClub),
-      ]);
-      if (!homeSquad || !awaySquad) continue;
+    // ── Get today's fixtures across all leagues ──────────────────────────────
+    const activeRoundsForDate = await saveService.getActiveRoundsForDate(saveId, currentDate);
 
-      const useRecording =
-        playedMatchOverride &&
-        playedMatchOverride.fixtureId === fixture.id &&
-        playedMatchOverride.score.home >= 0 &&
-        playedMatchOverride.score.away >= 0;
+    // Group updates per league for round file writes
+    const roundUpdates = new Map<string, Map<number, Fixture[]>>();
 
-      if (useRecording && playedMatchOverride) {
-        const { event, updatedHome, updatedAway } = buildMatchEventFromRecording(
-          fixture,
-          homeSquad,
-          awaySquad,
-          playedMatchOverride,
-        );
-        dayEvents.push(event);
-        squadWrites.push({ league: leagueSlug, club: homeClub, squad: updatedHome });
-        squadWrites.push({ league: leagueSlug, club: awayClub, squad: updatedAway });
-        teamsPlaying.add(fixture.home);
-        teamsPlaying.add(fixture.away);
+    for (const [leagueSlug, roundNumbers] of activeRoundsForDate.entries()) {
+      const leagueEntry = leagueData.find((l) => l.slug === leagueSlug);
+      if (!leagueEntry) continue;
 
-        const calIdx = calendar.findIndex((f) => f.id === fixture.id);
-        if (calIdx !== -1) {
-          calendar[calIdx] = { ...calendar[calIdx]!, played: true, result: event.score };
+      const idToClubSlug = squadIdToClubSlugMap(leagueEntry.standings);
+
+      // Load all relevant round files for this league
+      const roundDataArray = await Promise.all(
+        roundNumbers.map((r) => saveService.getRound(saveId, leagueSlug, r)),
+      );
+
+      for (let ri = 0; ri < roundNumbers.length; ri++) {
+        const roundNum = roundNumbers[ri]!;
+        const roundData = roundDataArray[ri];
+        if (!roundData) continue;
+
+        const todayFixtures = roundData.fixtures.filter((f) => f.date === currentDate && !f.played);
+
+        const updatedFixtures = [...roundData.fixtures];
+
+        for (const fixture of todayFixtures) {
+          const homeClub = clubSlugFromSquadId(fixture.home, leagueSlug, idToClubSlug);
+          const awayClub = clubSlugFromSquadId(fixture.away, leagueSlug, idToClubSlug);
+
+          const [homeSquad, awaySquad] = await Promise.all([
+            saveService.getSquad(saveId, leagueSlug, homeClub),
+            saveService.getSquad(saveId, leagueSlug, awayClub),
+          ]);
+          if (!homeSquad || !awaySquad) continue;
+
+          const useRecording =
+            playedMatchOverride !== null &&
+            playedMatchOverride.fixtureId === fixture.id &&
+            leagueSlug === meta.leagueSlug;
+
+          if (useRecording && playedMatchOverride) {
+            const r = buildMatchEventFromRecording(fixture, homeSquad, awaySquad, playedMatchOverride);
+            dayEvents.push(r.event);
+            squadWrites.push({ league: leagueSlug, club: homeClub, squad: r.updatedHome });
+            squadWrites.push({ league: leagueSlug, club: awayClub, squad: r.updatedAway });
+            teamsPlayingToday.add(fixture.home);
+            teamsPlayingToday.add(fixture.away);
+
+            const idx = updatedFixtures.findIndex((f) => f.id === fixture.id);
+            if (idx !== -1) updatedFixtures[idx] = { ...updatedFixtures[idx]!, played: true, result: r.event.score };
+            playedMatchOverride = null;
+          } else {
+            const sim = computeMatchSimulationLineups(fixture, homeSquad, awaySquad, playerSquadId, tactics);
+            const r = buildMatchEvent(fixture, homeSquad, awaySquad, sim);
+            dayEvents.push(r.event);
+            squadWrites.push({ league: leagueSlug, club: homeClub, squad: r.updatedHome });
+            squadWrites.push({ league: leagueSlug, club: awayClub, squad: r.updatedAway });
+            teamsPlayingToday.add(fixture.home);
+            teamsPlayingToday.add(fixture.away);
+
+            const idx = updatedFixtures.findIndex((f) => f.id === fixture.id);
+            if (idx !== -1) updatedFixtures[idx] = { ...updatedFixtures[idx]!, played: true, result: r.event.score };
+          }
         }
-        playedMatchOverride = null;
-        continue;
-      }
 
-      const sim = computeMatchSimulationLineups(fixture, homeSquad, awaySquad, playerSquadId, tactics);
-      const { event, updatedHome, updatedAway } = buildMatchEvent(fixture, homeSquad, awaySquad, sim);
-      dayEvents.push(event);
-      squadWrites.push({ league: leagueSlug, club: homeClub, squad: updatedHome });
-      squadWrites.push({ league: leagueSlug, club: awayClub, squad: updatedAway });
-      teamsPlaying.add(fixture.home);
-      teamsPlaying.add(fixture.away);
-
-      const calIdx = calendar.findIndex((f) => f.id === fixture.id);
-      if (calIdx !== -1) {
-        calendar[calIdx] = { ...calendar[calIdx]!, played: true, result: event.score };
+        // Track round update
+        if (!roundUpdates.has(leagueSlug)) roundUpdates.set(leagueSlug, new Map());
+        roundUpdates.get(leagueSlug)!.set(roundNum, updatedFixtures);
       }
     }
 
@@ -187,47 +209,114 @@ export const advanceDayRoutes = {
       );
     }
 
-    const isRestDay = (season?.restDays ?? []).includes(currentDate);
+    // ── Training / rest for non-playing teams in ALL active leagues ──────────
+    // Determine if it's a rest day for the player's league
+    const playerLeagueState = activeLeagues.find((l) => l.leagueSlug === meta.leagueSlug);
+    const isRestDay = (playerLeagueState?.restDays ?? []).includes(currentDate);
 
-    if (standingsForLeague && idToClubSlug) {
-      for (const row of standingsForLeague) {
-        if (teamsPlaying.has(row.squadId)) continue;
-        const club = clubSlugFromSquadId(row.squadId, leagueSlug, idToClubSlug);
-        const squad = await saveService.getSquad(saveId, leagueSlug, club);
-        if (squad) {
-          if (isRestDay) {
+    for (const leagueState of activeLeagues) {
+      const leagueEntry = leagueData.find((l) => l.slug === leagueState.leagueSlug);
+      if (!leagueEntry) continue;
+
+      const idToClubSlug = squadIdToClubSlugMap(leagueEntry.standings);
+
+      for (const row of leagueEntry.standings) {
+        if (teamsPlayingToday.has(row.squadId)) continue;
+        const club = clubSlugFromSquadId(row.squadId, leagueState.leagueSlug, idToClubSlug);
+        const squad = await saveService.getSquad(saveId, leagueState.leagueSlug, club);
+        if (!squad) continue;
+
+        if (isRestDay) {
+          const { event, updatedSquad } = buildRestEvent(row.squadId, squad);
+          dayEvents.push(event);
+          squadWrites.push({ league: leagueState.leagueSlug, club, squad: updatedSquad });
+        } else {
+          const policy = resolveTrainingPolicy(meta, club, row.squadId);
+          const { event, updatedSquad } = buildTrainingEvent(row.squadId, squad, policy);
+          dayEvents.push(event);
+          squadWrites.push({ league: leagueState.leagueSlug, club, squad: updatedSquad });
+        }
+      }
+    }
+
+    // Fallback for saves without activeLeagues: handle the player's league the old way
+    if (activeLeagues.length === 0) {
+      const leagueEntry = leagueData.find((l) => l.slug === meta.leagueSlug);
+      if (leagueEntry) {
+        const idToClubSlug = squadIdToClubSlugMap(leagueEntry.standings);
+        const season = await saveService.getSeason(saveId);
+        const legacyRestDay = (season?.restDays ?? []).includes(currentDate);
+        for (const row of leagueEntry.standings) {
+          if (teamsPlayingToday.has(row.squadId)) continue;
+          const club = clubSlugFromSquadId(row.squadId, meta.leagueSlug, idToClubSlug);
+          const squad = await saveService.getSquad(saveId, meta.leagueSlug, club);
+          if (!squad) continue;
+          if (legacyRestDay) {
             const { event, updatedSquad } = buildRestEvent(row.squadId, squad);
             dayEvents.push(event);
-            squadWrites.push({ league: leagueSlug, club, squad: updatedSquad });
+            squadWrites.push({ league: meta.leagueSlug, club, squad: updatedSquad });
           } else {
             const policy = resolveTrainingPolicy(meta, club, row.squadId);
             const { event, updatedSquad } = buildTrainingEvent(row.squadId, squad, policy);
             dayEvents.push(event);
-            squadWrites.push({ league: leagueSlug, club, squad: updatedSquad });
+            squadWrites.push({ league: meta.leagueSlug, club, squad: updatedSquad });
           }
         }
       }
     }
 
+    // ── Write all squad updates in parallel ──────────────────────────────────
     await Promise.all(
       squadWrites.map((sw) => saveService.saveSquad(saveId, sw.league, sw.club, sw.squad)),
     );
 
-    if (season && todayFixtures.length > 0) {
-      await saveService.writeSeason(saveId, { ...season, calendar });
+    // ── Write updated round files + recompute standings per league ────────────
+    for (const [leagueSlug, rounds] of roundUpdates.entries()) {
+      const leagueEntry = leagueData.find((l) => l.slug === leagueSlug);
+      const leagueTeams = (leagueEntry?.standings ?? []) as LeagueTeam[];
+
+      for (const [roundNum, fixtures] of rounds.entries()) {
+        await saveService.writeRound(saveId, leagueSlug, roundNum, { leagueSlug, round: roundNum, fixtures });
+      }
+
+      // Recompute standings from all rounds for accuracy
+      const allFixtures = await saveService.getAllFixturesForLeague(saveId, leagueSlug);
+      const updatedStandings = computeStandings(leagueTeams, allFixtures, leagueSlug);
+      await saveService.writeLeagueStandings(saveId, leagueSlug, updatedStandings);
     }
 
+    // Fallback for saves without activeLeagues: update old season.json
+    if (activeLeagues.length === 0) {
+      const season = await saveService.getSeason(saveId);
+      if (season) {
+        const todayFixtureIds = new Set<string>();
+        for (const [, rounds] of roundUpdates.entries()) {
+          for (const fixtures of rounds.values()) {
+            fixtures.filter((f) => f.date === currentDate && f.played).forEach((f) => todayFixtureIds.add(f.id));
+          }
+        }
+        if (todayFixtureIds.size > 0) {
+          const updatedCalendar = season.calendar.map((f) => {
+            if (!todayFixtureIds.has(f.id)) return f;
+            const played = Array.from(roundUpdates.values()).flatMap((m) => Array.from(m.values()).flat()).find((x) => x.id === f.id);
+            return played ?? f;
+          });
+          await saveService.writeSeason(saveId, { ...season, calendar: updatedCalendar });
+        }
+      }
+    }
+
+    // ── Write day log ────────────────────────────────────────────────────────
     const dayLog: StoredDayLog = { saveId, date: currentDate, events: dayEvents };
     await saveService.writeDayLog(saveId, currentDate, dayLog);
 
+    // ── Transfer market tick ─────────────────────────────────────────────────
     let workingMeta = meta;
-
     const allSquadsMarket = await saveService.getAllSquads(saveId);
     const rawMarket = await saveService.getMarket(saveId);
     const marketForTick = rawMarket
       ? { ...rawMarket, playerSellList: rawMarket.playerSellList ?? [] }
       : initMarketState(allSquadsMarket);
-
     const playerSquadForMarket = findPlayerSquad(allSquadsMarket, meta);
     const resolvedPlayerSquadId = playerSquadForMarket?.id ?? null;
 
@@ -298,113 +387,189 @@ export const advanceDayRoutes = {
 
     await saveService.saveMarket(saveId, updatedMarket);
 
+    // ── Financial updates ────────────────────────────────────────────────────
+    // Load today's player league fixtures for ticket revenue
+    const playerLeagueTodayFixtures: Fixture[] = [];
+    const playerLeagueRounds = activeRoundsForDate.get(meta.leagueSlug);
+    if (playerLeagueRounds) {
+      for (const rNum of playerLeagueRounds) {
+        const rd = await saveService.getRound(saveId, meta.leagueSlug, rNum);
+        if (rd) playerLeagueTodayFixtures.push(...rd.fixtures.filter((f) => f.date === currentDate));
+      }
+    }
+
+    // Fallback for legacy saves
+    if (activeLeagues.length === 0) {
+      const season = await saveService.getSeason(saveId);
+      if (season) {
+        const legacyToday = season.calendar.filter((f) => f.date === currentDate);
+        playerLeagueTodayFixtures.push(...legacyToday);
+      }
+    }
+
     const dayOfWeek = new Date(currentDate + "T12:00:00").getDay();
     const isWeeklyTick = dayOfWeek === 1;
     const needsPlayerSquad =
       isWeeklyTick ||
-      Boolean(
-        playerSquadId && todayFixtures.some((f) => f.home === playerSquadId),
-      );
+      Boolean(playerSquadId && playerLeagueTodayFixtures.some((f) => f.home === playerSquadId));
     const playerSquad = needsPlayerSquad
-      ? await saveService.getSquad(saveId, leagueSlug, playerSquadId ?? meta.clubId)
+      ? await saveService.getSquad(saveId, meta.leagueSlug, playerSquadId ?? meta.clubId)
       : null;
 
     const moneyDelta = computeAdvanceDayMoneyDelta({
       currentDate,
-      todayFixtures,
+      todayFixtures: playerLeagueTodayFixtures,
       playerSquadId,
       playerSquad,
     });
-
-    const nextDate = addOneDay(currentDate);
     const baseClubMoney = (workingMeta.clubMoney ?? 0) + moneyDelta;
 
+    // ── Season transition check for all active leagues ───────────────────────
     let seasonEnded = false;
     let archiveYear: number | undefined;
+    let playerBroadcastingCredit = 0;
 
-    let metaPatch: Parameters<typeof saveService.updateMeta>[1];
+    const updatedActiveLeagues: LeagueSeasonState[] = [...activeLeagues];
 
-    if (season && nextDate > season.end) {
+    for (let i = 0; i < updatedActiveLeagues.length; i++) {
+      const leagueState = updatedActiveLeagues[i]!;
+      if (nextDate <= leagueState.end) continue;
+
       logSeason("Season end reached — evaluating rollover", {
         saveId,
-        leagueSlug,
+        leagueSlug: leagueState.leagueSlug,
         lastDay: currentDate,
-        nextCalendarDay: nextDate,
-        seasonEnd: season.end,
-        archivedYear: season.year,
-      });
-      debugLog(LOG_NS_SEASON, "leagueTeams from disk", leagueTeams.length, "squads in league filter pending");
-
-      const allSquadsForTransition = await saveService.getAllSquads(saveId);
-      const squadsInLeague = allSquadsForTransition.filter((s) => s.leagueSlug === leagueSlug);
-      const teams: LeagueTeam[] =
-        leagueTeams.length > 0
-          ? leagueTeams
-          : squadsInLeague.map((s) => ({
-              squadId: s.id,
-              name: s.name,
-              colors: s.colors,
-              slug: s.slug,
-            }));
-      debugLog(LOG_NS_SEASON, "transition inputs", {
-        teams: teams.length,
-        squadsInLeague: squadsInLeague.length,
+        seasonEnd: leagueState.end,
       });
 
-      if (teams.length === 0) {
-        logSeason("Rollover skipped — no teams resolved (check leagueData / squads)", {
-          saveId,
-          leagueSlug,
-        });
-        metaPatch = { currentDate: nextDate, clubMoney: baseClubMoney };
-      } else {
-        const transfersAtSeasonEnd = await saveService.getTransfers(saveId);
-        const playerClubSquadId = playerSquadId ?? meta.clubId;
-        const transition = runSeasonTransition({
-          endingSeason: season,
-          leagueSlug,
-          leagueTeams: teams,
-          squadsInLeague,
-          playerClubSquadId,
-        });
-        debugLog(LOG_NS_SEASON, "archive snapshot", {
-          standingsRows: transition.archive.standings.length,
-          title: transition.archive.titles[0] ?? null,
-          playerLogKeys: Object.keys(transition.archive.playerLogs).length,
-        });
+      const leagueEntry = leagueData.find((l) => l.slug === leagueState.leagueSlug);
+      const leagueTeams = (leagueEntry?.standings ?? []) as LeagueTeam[];
+      if (leagueTeams.length === 0) continue;
 
-        await saveService.writeSeasonArchive(saveId, transition.archive);
-        await saveService.writeTransfersArchive(saveId, transition.archive.year, transfersAtSeasonEnd);
-        await saveService.writeSeason(saveId, transition.newSeason);
-        for (const { leagueSlug: lg, clubSlug, squad } of transition.squadsToSave) {
-          await saveService.saveSquad(saveId, lg, clubSlug, squad);
-        }
-        await saveService.writeTransfers(saveId, []);
-        metaPatch = {
-          currentDate: transition.newSeason.start,
-          clubMoney: baseClubMoney + transition.playerBroadcastingCredit,
-        };
+      const squadsInLeague = await saveService.getSquadsInLeague(saveId, leagueState.leagueSlug);
+      const allFixturesForTransition = await saveService.getAllFixturesForLeague(saveId, leagueState.leagueSlug);
+
+      // Build a synthetic SeasonData from what we have
+      const endingSeason = {
+        year: leagueState.year,
+        start: leagueState.start,
+        end: leagueState.end,
+        calendar: allFixturesForTransition,
+      };
+
+      const leagueConfig = LEAGUE_SCHEDULE_CONFIGS.find((c) => c.slug === leagueState.leagueSlug);
+      const playerClubSquadId = playerSquadId ?? meta.clubId;
+
+      const transition = runSeasonTransition({
+        endingSeason,
+        leagueSlug: leagueState.leagueSlug,
+        leagueTeams,
+        squadsInLeague,
+        playerClubSquadId,
+        leagueConfig,
+      });
+
+      // Archive: write per-league archive
+      await saveService.writeLeagueSeasonArchive(saveId, transition.archive);
+      const transfersAtSeasonEnd = await saveService.getTransfers(saveId);
+      await saveService.writeLeagueTransfersArchive(saveId, leagueState.leagueSlug, transition.archive.year, transfersAtSeasonEnd);
+
+      // Write new round files
+      for (const round of transition.newLeagueCalendar.rounds) {
+        await saveService.writeRound(saveId, leagueState.leagueSlug, round.round, round);
+      }
+      await saveService.writeDateIndex(saveId, leagueState.leagueSlug, transition.newLeagueCalendar.dateIndex);
+      await saveService.writeLeagueMeta(saveId, transition.newLeagueCalendar.meta);
+
+      // Write reset squads
+      for (const { leagueSlug: lg, clubSlug, squad } of transition.squadsToSave) {
+        await saveService.saveSquad(saveId, lg, clubSlug, squad);
+      }
+
+      // Reset standings
+      const resetStandings = leagueTeams.map((t) => ({
+        ...t,
+        mp: 0, w: 0, d: 0, l: 0, gf: 0, ga: 0, gd: 0, pts: 0, form: [] as string[],
+      }));
+      await saveService.writeLeagueStandings(saveId, leagueState.leagueSlug, resetStandings);
+
+      // Update the active league state
+      const nm = transition.newLeagueCalendar.meta;
+      updatedActiveLeagues[i] = {
+        ...leagueState,
+        year: nm.year,
+        start: nm.start,
+        end: nm.end,
+        currentRound: 0,
+        restDays: nm.restDays,
+      };
+
+      if (leagueState.leagueSlug === meta.leagueSlug) {
+        playerBroadcastingCredit += transition.playerBroadcastingCredit;
         seasonEnded = true;
         archiveYear = transition.archive.year;
 
-        const champion = transition.archive.titles[0];
-        logSeason("Season rollover complete", {
-          saveId,
+        debugLog(LOG_NS_SEASON, "Season rollover complete", {
           archivedSeasonYear: transition.archive.year,
-          newSeasonYear: transition.newSeason.year,
-          newSeasonStart: transition.newSeason.start,
-          squadsSaved: transition.squadsToSave.length,
-          transfersArchived: transfersAtSeasonEnd.length,
-          playerBroadcastingCredit: transition.playerBroadcastingCredit,
-          championClubId: champion?.clubId,
-          championCoachId: champion?.coachId ?? null,
+          newSeasonYear: nm.year,
+          newSeasonStart: nm.start,
         });
       }
-    } else {
-      metaPatch = { currentDate: nextDate, clubMoney: baseClubMoney };
     }
 
-    const updatedMeta = await saveService.updateMeta(saveId, metaPatch);
+    // Fallback for legacy saves without activeLeagues: old single-league season transition
+    if (activeLeagues.length === 0 && !seasonEnded) {
+      const season = await saveService.getSeason(saveId);
+      if (season && nextDate > season.end) {
+        logSeason("Legacy season end reached — evaluating rollover", { saveId, leagueSlug: meta.leagueSlug });
+
+        const leagueEntry = leagueData.find((l) => l.slug === meta.leagueSlug);
+        const leagueTeams: LeagueTeam[] = leagueEntry?.standings ?? [];
+        const squadsInLeague = await saveService.getAllSquads(saveId).then((all) =>
+          all.filter((s) => s.leagueSlug === meta.leagueSlug),
+        );
+
+        if (leagueTeams.length > 0) {
+          const transfersAtSeasonEnd = await saveService.getTransfers(saveId);
+          const leagueConfig = LEAGUE_SCHEDULE_CONFIGS.find((c) => c.slug === meta.leagueSlug);
+          const transition = runSeasonTransition({
+            endingSeason: season,
+            leagueSlug: meta.leagueSlug,
+            leagueTeams,
+            squadsInLeague,
+            playerClubSquadId: playerSquadId ?? meta.clubId,
+            leagueConfig,
+          });
+
+          await saveService.writeSeasonArchive(saveId, transition.archive);
+          await saveService.writeTransfersArchive(saveId, transition.archive.year, transfersAtSeasonEnd);
+          await saveService.writeSeason(saveId, transition.newSeason);
+          for (const { leagueSlug: lg, clubSlug, squad } of transition.squadsToSave) {
+            await saveService.saveSquad(saveId, lg, clubSlug, squad);
+          }
+          await saveService.writeTransfers(saveId, []);
+
+          playerBroadcastingCredit += transition.playerBroadcastingCredit;
+          seasonEnded = true;
+          archiveYear = transition.archive.year;
+        }
+      }
+    }
+
+    // Only clear transfers after all leagues that transitioned have archived them
+    if (seasonEnded && activeLeagues.length > 0) {
+      await saveService.writeTransfers(saveId, []);
+    }
+
+    // ── Determine next currentDate ─────────────────────────────────────────────
+    const playerLeagueNewState = updatedActiveLeagues.find((l) => l.leagueSlug === meta.leagueSlug);
+    const newCurrentDate = seasonEnded ? (playerLeagueNewState?.start ?? nextDate) : nextDate;
+
+    const updatedMeta = await saveService.updateMeta(saveId, {
+      currentDate: newCurrentDate,
+      clubMoney: baseClubMoney + playerBroadcastingCredit,
+      activeLeagues: updatedActiveLeagues.length > 0 ? updatedActiveLeagues : undefined,
+    });
 
     const resolved = await saveService.resolveDayLog(saveId, currentDate);
     return Response.json({
@@ -437,15 +602,33 @@ export const advanceDayRoutes = {
     if (body.type !== "training" && body.type !== "rest") {
       return Response.json({ error: "type must be 'training' or 'rest'" }, { status: 400 });
     }
+    const meta = await saveService.getMeta(saveId!);
+    if (!meta) return Response.json({ error: "save not found" }, { status: 404 });
+
+    const activeLeagues = meta.activeLeagues ?? [];
+    const playerLeagueState = activeLeagues.find((l) => l.leagueSlug === meta.leagueSlug);
+
+    // New path: update restDays in meta.activeLeagues
+    if (playerLeagueState) {
+      const current = new Set(playerLeagueState.restDays ?? []);
+      if (body.type === "rest") current.add(date!);
+      else current.delete(date!);
+      const restDays = Array.from(current).sort();
+
+      const updatedLeagues = activeLeagues.map((l) =>
+        l.leagueSlug === meta.leagueSlug ? { ...l, restDays } : l,
+      );
+      await saveService.updateMeta(saveId!, { activeLeagues: updatedLeagues });
+      return Response.json({ restDays });
+    }
+
+    // Legacy fallback: update restDays in season.json
     const season = await saveService.getSeason(saveId!);
     if (!season) return Response.json({ error: "season not found" }, { status: 404 });
 
     const current = new Set(season.restDays ?? []);
-    if (body.type === "rest") {
-      current.add(date!);
-    } else {
-      current.delete(date!);
-    }
+    if (body.type === "rest") current.add(date!);
+    else current.delete(date!);
     const restDays = Array.from(current).sort();
     await saveService.writeSeason(saveId!, { ...season, restDays });
     return Response.json({ restDays });
