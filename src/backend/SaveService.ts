@@ -520,28 +520,24 @@ export class SaveService {
         const raw   = (await Bun.file(`${srcDir}/${p}`).json()) as Squad;
         const clubSlug = p.replace(".json", "");
 
-        let squad: Squad = {
+        const isPlayerClub = league === body.leagueSlug && clubSlug === body.clubId;
+        const srcFin = raw.finances;
+        const budget = isPlayerClub ? (body.budget ?? 0) : (srcFin?.budget ?? 0);
+
+        const squad: Squad = {
           ...raw,
           players: raw.players.map((pl) => ({
             ...pl,
             seasonLog: pl.seasonLog ?? emptySeasonLog(),
           })),
+          finances: {
+            broadcasting: srcFin?.broadcasting ?? 0,
+            commercial:   srcFin?.commercial ?? 0,
+            total:        srcFin?.total ?? 0,
+            budget,
+            followers:    srcFin?.followers ?? 0,
+          },
         };
-
-        // If this is the player's club, set their budget
-        if (league === body.leagueSlug && clubSlug === body.clubId) {
-          squad = {
-            ...squad,
-            finances: {
-              ...squad.finances,
-              broadcasting: squad.finances?.broadcasting ?? 0,
-              commercial: squad.finances?.commercial ?? 0,
-              total: squad.finances?.total ?? 0,
-              budget: body.budget ?? 0,
-              followers: squad.finances?.followers ?? 0,
-            },
-          };
-        }
 
         await this.dal.writeSquad(id, league, clubSlug, squad);
         copied++;

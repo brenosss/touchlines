@@ -103,7 +103,7 @@ function buildState(players: GamePlayer[], ballHolderId: number): GameState {
     shot:                  null,
     score:                 { A: 0, B: 0 },
     tackleCooldown:        0,
-    kickoffCountdown:      0,
+    setPiece:              null,
     decisions:             {},
     matchPhase:            'firstHalf',
     matchTime:             0,

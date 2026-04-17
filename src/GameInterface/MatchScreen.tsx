@@ -188,7 +188,7 @@ export function MatchScreen() {
         ...s,
         score: s.score ?? { A: 0, B: 0 },
         tackleCooldown: s.tackleCooldown ?? 0,
-        kickoffCountdown: s.kickoffCountdown ?? 0,
+        setPiece: s.setPiece ?? null,
         decisions: s.decisions ?? {},
       };
       gameStateRef.current = next;

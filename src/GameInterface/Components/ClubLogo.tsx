@@ -6,9 +6,9 @@ export function clubLogoUrl(league: string, club: string): string {
   return `/api/logos/${league}/${club}`;
 }
 
-/** Logo URL from calendar/standings squad id. Uses squadId directly (numeric or slug). */
-export function squadLogoUrl(squadId: string, leagueSlug: string): string {
-  return clubLogoUrl(leagueSlug, squadId);
+/** Logo URL from calendar/standings squad id. Prefers the club slug (how logos are filed on disk); falls back to squadId. */
+export function squadLogoUrl(squadId: string, leagueSlug: string, clubSlug?: string): string {
+  return clubLogoUrl(leagueSlug, clubSlug ?? squadId);
 }
 
 /**

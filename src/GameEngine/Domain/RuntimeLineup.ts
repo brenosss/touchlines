@@ -5,16 +5,21 @@
 
 import type { GamePlayer, GameState, PlayerStats } from '@/GameEngine/types';
 
-/** Per-tick energy drain (0–100 scale). Tuned low so a full match does not empty the bar instantly. */
+/**
+ * Energy drain per game-second (0–100 scale).
+ * These were originally per-live-game-tick at ~60fps (0.3 game-seconds/tick).
+ * Now stored as per-game-second so the drain is tick-rate-independent.
+ * Reference: move was 0.004/tick ÷ 0.3 game-s/tick ≈ 0.0133/game-s.
+ */
 export const STAMINA_COST = {
-  move: 0.004,  // reduced 20% — base locomotion was draining too fast
-  pass: 0.01,
-  shot: 0.05,
-  tackle: 0.05,
-  interception: 0.05,
-  gkSave: 0.1,
-  carry: 0.05,
-  press: 0.06,
+  move:         0.0133,
+  pass:         0.0333,
+  shot:         0.1667,
+  tackle:       0.1667,
+  interception: 0.1667,
+  gkSave:       0.3333,
+  carry:        0.1667,
+  press:        0.2000,
 } as const;
 
 export type StaminaAction = keyof typeof STAMINA_COST;
@@ -61,10 +66,11 @@ export function consumeEnergy(
   energy: number,
   stamina: number,
   action: StaminaAction,
+  dtGame: number,
 ): number {
   const base = STAMINA_COST[action];
   const reduction = stamina * 0.05; // 0–50%
-  const cost = base * (1 - reduction);
+  const cost = base * (1 - reduction) * dtGame;
   return clampEnergy(energy - cost);
 }
 
@@ -154,7 +160,7 @@ export function applyStaminaCost(
     if (p.id !== playerId) return p;
     const pl = normalizeGamePlayer(p);
     if (pl.baseStats == null) return p;
-    const energy = consumeEnergy(pl.energy, pl.stamina, action);
+    const energy = consumeEnergy(pl.energy, pl.stamina, action, 1.0);
     return { ...pl, energy, runtimeStats: getRuntimeLineup(pl.baseStats, { energy }) };
   });
 }

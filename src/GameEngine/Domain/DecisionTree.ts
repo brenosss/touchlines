@@ -16,7 +16,7 @@
  *   4. Document it in project-structure.md
  */
 
-import type { GamePlayer } from '@/GameEngine/types';
+import type { GamePlayer, SetPiece } from '@/GameEngine/types';
 
 /** A player in recovery from a duel (tackle or dribble) cannot make defensive decisions. */
 export function isPlayerInRecovery(player: GamePlayer): boolean {
@@ -354,6 +354,8 @@ function decideBallHolder(player: GamePlayer, allPlayers: GamePlayer[]): PlayerD
  * @param hasBall       True if `player` is the ball holder.
  * @param ballInFlight  True if a pass or shot is currently in flight.
  * @param allPlayers    All players — used by the carry lane scan.
+ * @param setPiece      Active set piece (kickoff / offside_fk / goal_kick) — forces the
+ *                      taker to pass, never carry/dribble/shoot. Non-takers behave normally.
  */
 export function decide(
   player: GamePlayer,
@@ -363,10 +365,15 @@ export function decide(
   allPlayers: GamePlayer[],
   offsideLine: number | null,
   possessionTime: number,
+  setPiece: SetPiece | null = null,
 ): PlayerDecision {
 
   // ── With ball — unified scoring ─────────────────────────────────────────
   if (hasBall) {
+    // Set-piece taker must play the ball — no carrying, no dribbling, no shooting
+    if (setPiece && player.id === setPiece.takerId) {
+      return { type: 'pass' };
+    }
     return decideBallHolder(player, allPlayers);
   }
 

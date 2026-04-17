@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "FutSim Dev Server",
+      "runtimeExecutable": "bun",
+      "runtimeArgs": ["--hot", "src/index.ts"],
+      "port": 3000
+    }
+  ]
+}

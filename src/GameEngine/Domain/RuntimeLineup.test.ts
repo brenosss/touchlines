@@ -48,10 +48,11 @@ describe("getReductionFactor", () => {
 
 describe("consumeEnergy", () => {
   test("higher stamina reduces move cost", () => {
+    const dtGame = 0.3; // one live-game tick worth of game-time
     const from100 = (stamina: number) =>
-      consumeEnergy(100, stamina, "move");
+      consumeEnergy(100, stamina, "move", dtGame);
     expect(from100(10)).toBeGreaterThan(from100(0));
-    expect(from100(10)).toBeCloseTo(100 - STAMINA_COST.move * (1 - 0.5), 10);
+    expect(from100(10)).toBeCloseTo(100 - STAMINA_COST.move * (1 - 0.5) * dtGame, 10);
   });
 });
 

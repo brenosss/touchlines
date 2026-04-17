@@ -136,7 +136,7 @@ function buildFinanceData(session: GameSession, squad: Squad | null): FinanceDat
   }
 
   return {
-    budget: session.budget,
+    budget: fin?.budget ?? session.budget ?? 0,
     followers: fin?.followers ?? 0,
     broadcasting: fin?.broadcasting ?? 0,
     weeklyCommercial,

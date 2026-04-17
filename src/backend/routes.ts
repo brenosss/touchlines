@@ -582,6 +582,13 @@ export const apiRoutes = {
     return Response.json(standings);
   },
 
+  "/api/saves/:saveId/leagues/:leagueSlug/fixtures": async (req: Request & { params: Record<string, string> }) => {
+    if (req.method !== "GET") return Response.json({ error: "method not allowed" }, { status: 405 });
+    const { saveId, leagueSlug } = req.params;
+    const fixtures = await saveService.getAllFixturesForLeague(saveId!, leagueSlug!);
+    return Response.json(fixtures);
+  },
+
   "/api/saves/:saveId/leagues": async (req: Request & { params: Record<string, string> }) => {
     if (req.method !== "GET") return Response.json({ error: "method not allowed" }, { status: 405 });
     const { saveId } = req.params;

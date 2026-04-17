@@ -47,3 +47,4 @@ debug/results.json
 
 debug/*
 results.json
+.claude/worktrees/*

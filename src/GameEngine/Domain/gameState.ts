@@ -160,6 +160,7 @@ function buildGamePlayerForSlot(
     baseStats,
     runtimeStats:     getRuntimeLineup(baseStats, { energy }),
     energy,
+    startEnergy:      energy,
     stamina:          buffed.stamina,
     ballSupportScale: roleEng.ballSupportScale,
     slotIndex,
@@ -222,6 +223,7 @@ function buildTeam(
       baseStats,
       runtimeStats:     getRuntimeLineup(baseStats, { energy }),
       energy,
+      startEnergy:      energy,
       stamina:          buffed.stamina,
       ballSupportScale: roleEng.ballSupportScale,
       slotIndex:        -1,
@@ -288,7 +290,7 @@ export function createMatchState(
     shot:                  null,
     score:                 { A: 0, B: 0 },
     tackleCooldown:        0,
-    kickoffCountdown:      0,
+    setPiece:              { type: 'kickoff', takerId: kickoffHolder.id, countdown: 2 },
     decisions:             {},
     matchPhase:            'preMatch',
     matchTime:             0,
@@ -307,8 +309,8 @@ export function createMatchState(
  * Add new dead-ball conditions here as the game gains fouls, corners, etc.
  */
 export function isDeadBall(state: GameState): boolean {
-  // Post-goal freeze, GK save / goal-kick, offside, second-half kickoff
-  if (state.kickoffCountdown > 0) return true;
+  // Active set-piece freeze (kickoff / goal kick / offside free kick)
+  if (state.setPiece && state.setPiece.countdown > 0) return true;
   // Half-time presentation window
   if (state.matchPhase === 'halfTime') return true;
   // GK in possession — treat as a valid sub window
@@ -496,7 +498,7 @@ function teamHasBall(state: GameState, teamId: GamePlayer['team']): boolean {
 
 function shouldDrainStamina(state: GameState): boolean {
   if (state.matchPhase !== 'firstHalf' && state.matchPhase !== 'secondHalf') return false;
-  if (state.kickoffCountdown > 0) return false;
+  if (state.setPiece && state.setPiece.countdown > 0) return false;
   return true;
 }
 
@@ -549,7 +551,16 @@ function resetToKickoff(state: GameState, kickoffTeam: import('../types').TeamId
     positioned.find(p => p.team === kickoffTeam) ??
     positioned[0]!; // fallback: test scenarios may only have one team
   gameBus.emit('kickOff', { team: kickoffTeam, phase: 'afterGoal' });
-  return { ...state, players: positioned, ballHolderId: kickoffHolder.id, pass: null, shot: null, kickoffCountdown: 2, possessionTime: 0, lastPasserId: null };
+  return {
+    ...state,
+    players:       positioned,
+    ballHolderId:  kickoffHolder.id,
+    pass:          null,
+    shot:          null,
+    setPiece:      { type: 'kickoff', takerId: kickoffHolder.id, countdown: 2 },
+    possessionTime: 0,
+    lastPasserId: null,
+  };
 }
 
 /**
@@ -557,20 +568,30 @@ function resetToKickoff(state: GameState, kickoffTeam: import('../types').TeamId
  * Called at the end of the half-time presentation freeze.
  * Team B kicks off the second half (Team A kicked off the first).
  */
+
 function switchSides(state: GameState): GameState {
-  const switched = state.players.map(p => ({
-    ...p,
-    attackDir: (-p.attackDir) as 1 | -1,
-    x:           PITCH_LENGTH - p.x,
-    basePosition:   { x: PITCH_LENGTH - p.basePosition.x, y: p.basePosition.y },
-    targetPosition: { x: PITCH_LENGTH - p.targetPosition.x, y: p.targetPosition.y },
-    bounds: {
-      minX: PITCH_LENGTH - p.bounds.maxX,
-      maxX: PITCH_LENGTH - p.bounds.minX,
-      minY: p.bounds.minY,
-      maxY: p.bounds.maxY,
-    },
-  }));
+  const switched = state.players.map(p => {
+    const recoveryRate = 0.30 + (p.stamina / 10) * 0.30; // 30% at stamina 0 → 60% at stamina 10
+    const recoveredEnergy = Math.min(p.startEnergy, p.energy + (p.startEnergy - p.energy) * recoveryRate);
+    const energyChanged = recoveredEnergy !== p.energy;
+    return {
+      ...p,
+      attackDir: (-p.attackDir) as 1 | -1,
+      x:           PITCH_LENGTH - p.x,
+      basePosition:   { x: PITCH_LENGTH - p.basePosition.x, y: p.basePosition.y },
+      targetPosition: { x: PITCH_LENGTH - p.targetPosition.x, y: p.targetPosition.y },
+      bounds: {
+        minX: PITCH_LENGTH - p.bounds.maxX,
+        maxX: PITCH_LENGTH - p.bounds.minX,
+        minY: p.bounds.minY,
+        maxY: p.bounds.maxY,
+      },
+      energy: recoveredEnergy,
+      runtimeStats: energyChanged
+        ? getRuntimeLineup(p.baseStats, { energy: recoveredEnergy })
+        : p.runtimeStats,
+    };
+  });
 
   // Team B kicks off second half — B uses kickOff, A uses kickOffDefend.
   // attackDir is already flipped above, so applySetPieceToTeam mirrors correctly.
@@ -597,7 +618,7 @@ function switchSides(state: GameState): GameState {
     matchPhase:            'secondHalf',
     matchTime:             0,
     presentationCountdown: 0,
-    kickoffCountdown:      2,
+    setPiece:              { type: 'kickoff', takerId: kickoffHolder.id, countdown: 2 },
     possessionTime:        0,
     lastPasserId:          null,
   };
@@ -621,6 +642,8 @@ function startShot(state: GameState): GameState {
   return {
     ...state,
     shot: { shooterId: shooter.id, fromX: shooter.x, fromY: shooter.y, toX, toY, t: 0, xg },
+    // Clear any active set piece — once the ball is struck, play is live
+    setPiece: null,
   };
 }
 
@@ -673,7 +696,12 @@ function startPass(state: GameState): GameState {
   const distance = Math.sqrt((to.x - holder.x) ** 2 + (to.y - holder.y) ** 2);
 
   gameBus.emit('passAttempted', { player: holder.id, toId: to.id, distance: distance });
-  return { ...state, pass: { fromId: state.ballHolderId, toId: to.id, t: 0, distance, receiverOffside } };
+  // Clear any active set piece — once the pass leaves the taker's foot, play is live
+  return {
+    ...state,
+    pass: { fromId: state.ballHolderId, toId: to.id, t: 0, distance, receiverOffside },
+    setPiece: null,
+  };
 }
 
 // ── Tick ─────────────────────────────────────────────────────────────────────
@@ -751,9 +779,17 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
     }
   }
 
-  // Post-goal freeze — drain countdown, hold all state; flush pending subs during the freeze
-  if (state.kickoffCountdown > 0) {
-    let frozenState = { ...state, matchTime: newMatchTime, kickoffCountdown: Math.max(0, state.kickoffCountdown - dt) };
+  // Set-piece freeze (kickoff / goal kick / offside FK) — drain countdown,
+  // hold all state; flush pending subs during the freeze. When countdown
+  // reaches 0 the setPiece stays non-null (taker still cannot carry) until
+  // the ball is played; it is cleared by startPass() / startShot().
+  if (state.setPiece && state.setPiece.countdown > 0) {
+    const nextCountdown = Math.max(0, state.setPiece.countdown - dt);
+    let frozenState: GameState = {
+      ...state,
+      matchTime: newMatchTime,
+      setPiece: { ...state.setPiece, countdown: nextCountdown },
+    };
     if (frozenState.pendingSubsA.length > 0 || frozenState.pendingSubsB.length > 0) {
       frozenState = flushPendingSubs(frozenState, 'A');
       frozenState = flushPendingSubs(frozenState, 'B');
@@ -838,7 +874,7 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
     }
 
     // Fresh decision
-    const fresh = decide(p, holder, isBallHolder, inFlight, s.players, offsideLine, s.possessionTime);
+    const fresh = decide(p, holder, isBallHolder, inFlight, s.players, offsideLine, s.possessionTime, s.setPiece);
     newDecisions[p.id] = fresh;
     updatedMemory[p.id] = { path: currentPath, decision: fresh, commitTicks: COMMIT_TICKS[fresh.type] };
   }
@@ -860,7 +896,7 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
         if (pl.baseStats == null) return p;
         const dec = newDecisions[pl.id];
         const action = resolveStaminaAction(pl, s.ballHolderId, holder.team, dec);
-        const energy = consumeEnergy(pl.energy, pl.stamina, action);
+        const energy = consumeEnergy(pl.energy, pl.stamina, action, dt * TIME_SCALE);
         if (energy === pl.energy) return p;
         // getReductionFactor uses floor(energyLost / step) — the multipliers only
         // change when energy crosses multiples of 10, 20, or 40. Skip the expensive
@@ -1017,7 +1053,15 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
         if (goalKickLayout && defendingGK) gkPlayers = applySetPieceToTeam(gkPlayers, defendingGK.team, goalKickLayout);
         const newHolder = defendingGK ?? shooter;
         return {
-          state: { ...s, shot: null, ballHolderId: newHolder.id, possessionTime: 0, lastPasserId: null, players: gkPlayers, kickoffCountdown: 1 },
+          state: {
+            ...s,
+            shot: null,
+            ballHolderId: newHolder.id,
+            possessionTime: 0,
+            lastPasserId: null,
+            players: gkPlayers,
+            setPiece: { type: 'goal_kick', takerId: newHolder.id, countdown: 1 },
+          },
           passCompleted: false, tackled: false, goalScored: null,
         };
       }
@@ -1290,8 +1334,34 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
         const bd = (best.x - receiver.x) ** 2 + (best.y - receiver.y) ** 2;
         return d < bd ? p : best;
       });
+      // Apply offside_fk layout for the restarting team; fall back to no reposition
+      // when a formation has no layout defined. The taker (nearestDefender) will
+      // be spotted at the offside location — override their x/y after the layout.
+      const defTeamFormation = nearestDefender.team === 'A' ? s.formationA : s.formationB;
+      const offsideLayout = getFormationSetPieces(defTeamFormation.id)?.offside_fk;
+      let players = s.players;
+      if (offsideLayout) players = applySetPieceToTeam(players, nearestDefender.team, offsideLayout);
+      // Move the taker to where offside was called (ball is spotted at the receiver's position)
+      players = players.map(p =>
+        p.id === nearestDefender.id
+          ? { ...p, x: receiver.x, y: receiver.y, targetPosition: { x: receiver.x, y: receiver.y } }
+          : p,
+      );
       return {
-        state: { ...s, pass: null, ballHolderId: nearestDefender.id, possessionTime: 0, kickoffCountdown: 1 },
+        state: {
+          ...s,
+          pass: null,
+          ballHolderId: nearestDefender.id,
+          possessionTime: 0,
+          lastPasserId: null,
+          players,
+          setPiece: {
+            type: 'offside_fk',
+            takerId: nearestDefender.id,
+            countdown: 2,
+            position: { x: receiver.x, y: receiver.y },
+          },
+        },
         passCompleted: false, tackled: false, goalScored: null,
       };
     }

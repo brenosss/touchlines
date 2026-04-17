@@ -40,7 +40,6 @@ const GameSaveContext = createContext<GameSaveContextValue | null>(null);
 function sessionFromSaveJson(s: GameSession, raw: GameSaveApiResponse): GameSession {
   return {
     ...s,
-    budget: raw.budget ?? s.budget,
     currentDate: raw.currentDate ?? s.currentDate,
     formation: raw.formation ?? s.formation,
     pressing_style: raw.pressing_style ?? s.pressing_style,
@@ -124,6 +123,11 @@ export function GameSaveProvider({ children }: { children: ReactNode }) {
       let nextSession = s;
       if (saveJson) {
         nextSession = sessionFromSaveJson(s, saveJson);
+      }
+      if (squadJson?.finances?.budget != null) {
+        nextSession = { ...nextSession, budget: squadJson.finances.budget };
+      }
+      if (saveJson || squadJson) {
         saveSession(nextSession);
       }
       setSession(nextSession);

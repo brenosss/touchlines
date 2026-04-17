@@ -14,8 +14,7 @@ Writes:
     "broadcasting":   int  (EUR),
     "commercial":     int  (EUR),
     "total":          int  (EUR),
-    "wagesBudget":    int  (EUR),
-    "transferBudget": int  (EUR),
+    "budget":         int  (EUR),
     "followers":      int
   }
 
@@ -301,16 +300,14 @@ def compute_finances(squad: dict, score: float, league_slug: str,
                                 power=2.0, noise_range=0.25)
     total         = broadcasting + commercial
 
-    wages_budget    = int(total * rng.uniform(0.62, 0.68))
-    transfer_budget = int(total * rng.uniform(0.15, 0.22))
+    budget = int(total * rng.uniform(0.80, 0.90))
 
     return {
         "score":          round(score, 4),
         "broadcasting":   broadcasting,
         "commercial":     commercial,
         "total":          total,
-        "wagesBudget":    wages_budget,
-        "transferBudget": transfer_budget,
+        "budget":         budget,
         "followers":      followers,
     }
 

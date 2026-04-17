@@ -28,6 +28,26 @@ export interface Formation {
 /** High-level match state machine. Controls simulation gating and clock display. */
 export type MatchPhase = 'preMatch' | 'firstHalf' | 'halfTime' | 'secondHalf' | 'matchEnd';
 
+// ── Set pieces ────────────────────────────────────────────────────────────────
+
+/** Restart types currently modelled as a set-piece freeze. */
+export type SetPieceType = 'kickoff' | 'offside_fk' | 'goal_kick';
+
+/**
+ * Active set-piece freeze. When non-null the engine is waiting for players to
+ * settle into their set-piece layout; during this window the taker cannot
+ * carry — they must pass.
+ */
+export interface SetPiece {
+  type:      SetPieceType;
+  /** Engine player ID of the player restarting play. */
+  takerId:   number;
+  /** Real-seconds remaining until the set piece becomes live (reaches 0). */
+  countdown: number;
+  /** Optional ball location for restarts that happen away from centre (offside). */
+  position?: { x: number; y: number };
+}
+
 // ── Player stats ────────────────────────────────────────────────────────────
 
 /** Stats that govern decisions when this player has the ball. */
@@ -162,6 +182,8 @@ export interface GamePlayer {
   runtimeStats: PlayerStats;
   /** Current stamina reserve 0–100; drained by actions each tick. */
   energy: number;
+  /** Energy at match kick-off — used to calculate half-time recovery. */
+  startEnergy: number;
   /** Roster stamina attribute (0–10 scale) — reduces energy cost in `consumeEnergy`. */
   stamina: number;
   /** 0..1 — how much this role tracks the ball's Y position (from roles.json engine block). */
@@ -247,8 +269,11 @@ export interface GameState {
   score: { A: number; B: number };
   /** Seconds until the next tackle window opens (global cooldown) */
   tackleCooldown: number;
-  /** Seconds remaining in the post-goal freeze before kickoff resumes. 0 = live. */
-  kickoffCountdown: number;
+  /**
+   * Active set-piece freeze (kickoff / offside_fk / goal_kick). Null when play is live.
+   * Replaces the old bare `kickoffCountdown: number`. See `SetPiece` above.
+   */
+  setPiece: SetPiece | null;
   /** Per-player decisions computed by the game loop each tick */
   decisions: Record<number, import('./Domain/DecisionTree').PlayerDecision>;
   /**

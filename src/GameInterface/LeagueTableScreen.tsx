@@ -276,32 +276,37 @@ function StatBar({ homeVal, awayVal, label }: { homeVal: number; awayVal: number
 function MatchStatsModal({
   event,
   standings,
+  allTeams,
   leagueSlug,
   onClose,
 }: {
   event: MatchEvent;
   standings: StandingRow[];
+  allTeams: Map<string, { name: string; slug?: string; colors: [string, string] }>;
   leagueSlug: string;
   onClose: () => void;
 }) {
-  const clubSlugForEvent = (squadId: string) =>
-    standings.find(s => s.squadId === squadId)?.slug;
+  const lookup = (squadId: string) =>
+    standings.find(s => s.squadId === squadId) ?? allTeams.get(squadId);
+
+  const clubSlugForEvent = (squadId: string) => lookup(squadId)?.slug;
 
   const teamName = (squadId: string) =>
-    standings.find(s => s.squadId === squadId)?.name ??
+    lookup(squadId)?.name ??
     squadId.split("_").slice(-1)[0]!.replace(/\b\w/g, c => c.toUpperCase());
   const teamColors = (squadId: string) =>
-    standings.find(s => s.squadId === squadId)?.colors ?? ["#555", "#888"] as [string, string];
+    lookup(squadId)?.colors ?? ["#555", "#888"] as [string, string];
   const homeName = teamName(event.home);
   const awayName = teamName(event.away);
 
-  type PlayerRow = { id: string; name: string; rating: number; goals: number; shots: number; passesCompleted: number; passesAttempted: number; tackles: number; interceptions: number; team: "home" | "away" };
+  type PlayerRow = { id: string; name: string; rating: number; goals: number; assists: number; shots: number; passesCompleted: number; passesAttempted: number; tackles: number; interceptions: number; team: "home" | "away" };
 
   const playerRows: PlayerRow[] = Object.entries(event.playerStats).map(([id, ps]) => ({
     id,
     name: event.playerNames?.[id] ?? id,
     rating: event.playerRatings?.[id] ?? 0,
     goals: ps.goals,
+    assists: ps.assists,
     shots: ps.shots,
     passesCompleted: ps.passesCompleted,
     passesAttempted: ps.passesAttempted,
@@ -324,6 +329,7 @@ function MatchStatsModal({
               <th className={`py-2 font-bold ${side === "away" ? "text-right pr-3" : "text-left pl-3"}`}>Player</th>
               <th className="px-2 text-center">Rating</th>
               <th className="px-2 text-center">G</th>
+              <th className="px-2 text-center">A</th>
               <th className="px-2 text-center">Shots</th>
               <th className="px-2 text-center">Pass%</th>
               <th className="px-2 text-center">Tkl</th>
@@ -342,6 +348,7 @@ function MatchStatsModal({
                   ) : <span className="text-muted-foreground/40">—</span>}
                 </td>
                 <td className="px-2 text-center font-bold text-foreground">{p.goals > 0 ? p.goals : "—"}</td>
+                <td className="px-2 text-center font-bold text-emerald-400">{p.assists > 0 ? p.assists : "—"}</td>
                 <td className="px-2 text-center text-muted-foreground">{p.shots}</td>
                 <td className="px-2 text-center text-muted-foreground">{passAcc(p.passesCompleted, p.passesAttempted)}</td>
                 <td className="px-2 text-center text-muted-foreground">{p.tackles}</td>
@@ -371,7 +378,7 @@ function MatchStatsModal({
             <div className="flex items-center gap-3 flex-1 justify-end">
               <span className="font-black text-lg text-foreground">{homeName}</span>
               <ClubLogo
-                logoUrl={squadLogoUrl(event.home, leagueSlug, clubSlugForEvent(event.home))}
+                logoUrl={squadLogoUrl(event.home, event.competition || leagueSlug, clubSlugForEvent(event.home))}
                 primaryColor={teamColors(event.home)[0]}
                 secondaryColor={teamColors(event.home)[1]}
                 className="w-8 h-8 rounded shrink-0"
@@ -385,7 +392,7 @@ function MatchStatsModal({
             </div>
             <div className="flex items-center gap-3 flex-1 justify-start">
               <ClubLogo
-                logoUrl={squadLogoUrl(event.away, leagueSlug, clubSlugForEvent(event.away))}
+                logoUrl={squadLogoUrl(event.away, event.competition || leagueSlug, clubSlugForEvent(event.away))}
                 primaryColor={teamColors(event.away)[0]}
                 secondaryColor={teamColors(event.away)[1]}
                 className="w-8 h-8 rounded shrink-0"
@@ -455,8 +462,7 @@ function MatchStatsModal({
 }
 
 export function LeagueTableScreen({ leagueSlug }: { leagueSlug?: string }) {
-  const { session, fixtures, currentDate } = useGameSave();
-  const sessionLeagueSlug = session?.leagueSlug ?? "";
+  const { session, currentDate } = useGameSave();
   const [leagues, setLeagues] = useState<LeagueData[]>([]);
   const [activeSlug, setActiveSlug] = useState(
     leagueSlug ?? session?.leagueSlug ?? "premier_league",
@@ -465,6 +471,7 @@ export function LeagueTableScreen({ leagueSlug }: { leagueSlug?: string }) {
   const [tab, setTab] = useState<"table" | "fixtures">("table");
   const [matchEvent, setMatchEvent] = useState<MatchEvent | null>(null);
   const [liveStandings, setLiveStandings] = useState<StandingRow[] | null>(null);
+  const [leagueFixtures, setLeagueFixtures] = useState<Fixture[]>([]);
 
   useEffect(() => {
     fetch("/api/leagues")
@@ -493,11 +500,28 @@ export function LeagueTableScreen({ leagueSlug }: { leagueSlug?: string }) {
       .then((rows) => setLiveStandings(rows ?? null));
   }, [session?.saveId, activeSlug]);
 
+  // Fetch fixtures for the selected league
+  useEffect(() => {
+    if (!session?.saveId || !activeSlug) return;
+    setLeagueFixtures([]);
+    fetch(`/api/saves/${session.saveId}/leagues/${activeSlug}/fixtures`)
+      .then((r) => (r.ok ? (r.json() as Promise<Fixture[]>) : null))
+      .then((data) => setLeagueFixtures(data ?? []));
+  }, [session?.saveId, activeSlug]);
+
   const active = leagues.find((l) => l.slug === activeSlug);
-  const hasFixtures = fixtures.length > 0 && sessionLeagueSlug === activeSlug;
+  const hasFixtures = leagueFixtures.length > 0;
   // Prefer live standings from backend; fall back to client-side computation for old saves
   const standings = liveStandings
-    ?? (active ? computeStandings(active.standings, fixtures, activeSlug) : []);
+    ?? (active ? computeStandings(active.standings, leagueFixtures, activeSlug) : []);
+
+  // Cross-league squadId lookup so the match modal can resolve teams from any league
+  const allTeams = new Map<string, { name: string; slug?: string; colors: [string, string] }>();
+  for (const lg of leagues) {
+    for (const t of lg.standings) {
+      allTeams.set(t.squadId, { name: t.name, slug: t.slug, colors: t.colors });
+    }
+  }
 
   if (loading) {
     return <p className="text-muted-foreground text-sm p-6">Loading leagues...</p>;
@@ -510,7 +534,10 @@ export function LeagueTableScreen({ leagueSlug }: { leagueSlug?: string }) {
       .then(log => {
         if (!log) return;
         const ev = log.events.find(
-          e => e.kind === "match" && e.fixtureId === fixture.id,
+          e =>
+            e.kind === "match" &&
+            e.fixtureId === fixture.id &&
+            e.competition === fixture.competition,
         ) as MatchEvent | undefined;
         if (ev) setMatchEvent(ev);
       });
@@ -601,7 +628,7 @@ export function LeagueTableScreen({ leagueSlug }: { leagueSlug?: string }) {
               </>
             ) : (
               <FixturesPanel
-                fixtures={fixtures}
+                fixtures={leagueFixtures}
                 activeLeagueSlug={activeSlug}
                 standings={standings}
                 currentDate={currentDate}
@@ -617,6 +644,7 @@ export function LeagueTableScreen({ leagueSlug }: { leagueSlug?: string }) {
         <MatchStatsModal
           event={matchEvent}
           standings={standings}
+          allTeams={allTeams}
           leagueSlug={activeSlug}
           onClose={() => setMatchEvent(null)}
         />

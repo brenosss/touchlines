@@ -10,8 +10,10 @@ import {
   Gauge,
   Shield,
   ArrowLeftRight,
+  ArrowRightLeft,
   TrendingUp,
   Play,
+  X,
 } from "lucide-react";
 import { useGameSave } from "@/GameInterface/GameSaveProvider";
 import type { Squad, RosterPlayer, LeagueData } from "@/types/playerTypes";
@@ -26,9 +28,9 @@ import {
   DEFAULT_TACTICS,
 } from "@/types/tacticsTypes";
 import type { TacticsConfig, TacticsSave } from "@/types/tacticsTypes";
-import { getMainRole, MAIN_ROLE_ABBR, getPositionColor } from "@/GameInterface/positionHelpers";
+import { getMainRole, MAIN_ROLE_ABBR, getPositionColor, MAIN_ROLE_BADGE_CLASSES } from "@/GameInterface/positionHelpers";
 import { ClubLogo } from "@/GameInterface/Components/ClubLogo";
-import { ratingTextClassDisplay100 } from "@/GameInterface/scoreColors";
+import { ratingTextClassDisplay100, ratingTextClass10 } from "@/GameInterface/scoreColors";
 import {
   FALLBACK_AWAY_ACCENT,
   FALLBACK_HOME_ACCENT,
@@ -40,8 +42,8 @@ import {
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-function toDisplayRating(avg: number): number {
-  return Math.round(avg * 10);
+function toDisplayRating(avg: number): string {
+  return avg.toFixed(1);
 }
 
 function getLabelFor(options: { value: string; label: string }[], value: string): string {
@@ -150,7 +152,7 @@ function HomePlayerRow({ player, slotRole }: { player: RosterPlayer; slotRole?: 
     <div className="flex items-center gap-2 py-[3px]">
       <RoleBadge role={role} align="left" />
       <span className="flex-1 text-[13px] text-foreground font-medium truncate">{lastName}</span>
-      <span className={`text-[13px] font-bold tabular-nums shrink-0 ${ratingTextClassDisplay100(rating)}`}>
+      <span className={`text-[13px] font-bold tabular-nums shrink-0 ${ratingTextClassDisplay100(Number(rating))}`}>
         {rating}
       </span>
     </div>
@@ -164,7 +166,7 @@ function AwayPlayerRow({ player, slotRole }: { player: RosterPlayer; slotRole?: 
   const lastName = player.name.split(" ").pop() ?? player.name;
   return (
     <div className="flex items-center gap-2 py-[3px]">
-      <span className={`text-[13px] font-bold tabular-nums shrink-0 ${ratingTextClassDisplay100(rating)}`}>
+      <span className={`text-[13px] font-bold tabular-nums shrink-0 ${ratingTextClassDisplay100(Number(rating))}`}>
         {rating}
       </span>
       <span className="flex-1 text-[13px] text-foreground font-medium truncate text-right">{lastName}</span>
@@ -302,6 +304,266 @@ function TeamCard({
   );
 }
 
+// ── Last-Minute Subs Modal ────────────────────────────────────────────────────
+
+function fitnessBarClass(v: number): string {
+  if (v >= 60) return "bg-emerald-500";
+  if (v >= 35) return "bg-amber-500";
+  return "bg-red-500";
+}
+
+function LastMinuteSubsModal({
+  players,
+  lineup,
+  formationSlots,
+  onSwap,
+  onClose,
+}: {
+  players: RosterPlayer[];
+  lineup: string[];
+  formationSlots: FormationSlotDef[];
+  onSwap: (newLineup: string[]) => void;
+  onClose: () => void;
+}) {
+  const [selectedSlot, setSelectedSlot] = useState<number | null>(null);
+  const [swapLog, setSwapLog] = useState<Array<{ outName: string; inName: string }>>([]);
+
+  const byId = new Map(players.map((p) => [p.id, p]));
+  const inLineupSet = new Set(lineup);
+
+  const starters = lineup
+    .map((id, i) => ({ player: byId.get(id), slotIndex: i, role: formationSlots[i]?.role ?? "CM" }))
+    .filter((s): s is { player: RosterPlayer; slotIndex: number; role: string } => !!s.player);
+
+  const bench = players.filter((p) => !inLineupSet.has(p.id));
+  const selectedOut = selectedSlot !== null ? starters.find((s) => s.slotIndex === selectedSlot) : undefined;
+
+  function handleSelectOut(slotIdx: number) {
+    setSelectedSlot((prev) => (prev === slotIdx ? null : slotIdx));
+  }
+
+  function handleSelectIn(benchPlayer: RosterPlayer) {
+    if (selectedSlot === null || !selectedOut) return;
+    const newLineup = [...lineup];
+    newLineup[selectedSlot] = benchPlayer.id;
+    setSwapLog((prev) => [
+      ...prev,
+      {
+        outName: selectedOut.player.name.split(" ").pop()!,
+        inName: benchPlayer.name.split(" ").pop()!,
+      },
+    ]);
+    onSwap(newLineup);
+    setSelectedSlot(null);
+  }
+
+  function SubRoleBadge({ role }: { role: string }) {
+    const main = getMainRole(role);
+    const cls = MAIN_ROLE_BADGE_CLASSES[main];
+    return (
+      <span className={`inline-flex items-center justify-center min-w-[2rem] px-1 py-0.5 rounded text-[9px] font-black uppercase border shrink-0 ${cls}`}>
+        {role}
+      </span>
+    );
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-3">
+      <div className="bg-card border border-border rounded-2xl shadow-2xl w-[80vw] h-[80vh] max-w-[calc(100vw-1.5rem)] max-h-[calc(100vh-1.5rem)] flex flex-col overflow-hidden">
+
+        {/* Header */}
+        <div className="flex items-center justify-between px-5 py-3 border-b border-border shrink-0">
+          <div className="flex items-center gap-3">
+            <ArrowRightLeft className="w-5 h-5 text-primary" />
+            <h2 className="font-black font-display uppercase tracking-wider text-foreground m-0 text-base">
+              Last-Minute Subs
+            </h2>
+          </div>
+          <div className="flex items-center gap-3">
+            {swapLog.length > 0 && (
+              <span className="text-xs font-bold text-emerald-400 bg-emerald-400/10 border border-emerald-400/30 px-2 py-1 rounded-full">
+                {swapLog.length} change{swapLog.length !== 1 ? "s" : ""}
+              </span>
+            )}
+            <button
+              onClick={onClose}
+              className="p-1.5 rounded-lg hover:bg-secondary/60 text-muted-foreground hover:text-foreground transition-colors cursor-pointer border-0 bg-transparent"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+        </div>
+
+        <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+          {/* Swap log strip */}
+          {swapLog.length > 0 && (
+            <div className="shrink-0 px-4 py-2 border-b border-border/60 bg-emerald-400/5">
+              <p className="text-[10px] font-black uppercase tracking-wider text-emerald-400 m-0 mb-1.5">
+                Changes this session
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {swapLog.map((s, i) => (
+                  <div key={i} className="flex items-center gap-2 px-2 py-1 rounded-lg bg-emerald-400/10 border border-emerald-400/20 text-xs">
+                    <span className="text-red-400 font-medium truncate max-w-[8rem]">{s.outName}</span>
+                    <ArrowRightLeft className="w-3 h-3 text-emerald-400 shrink-0" />
+                    <span className="text-emerald-400 font-medium truncate max-w-[8rem]">{s.inName}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <p className="shrink-0 px-4 pt-2 pb-1 text-xs text-muted-foreground">
+            {selectedSlot !== null
+              ? "Choose a bench player on the right."
+              : "Tap a starter (left), then pick from the bench (right)."}
+          </p>
+
+          {/* 1v1 preview strip */}
+          {selectedOut && (
+            <div className="shrink-0 px-4 pb-2">
+              <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr] gap-2 items-stretch rounded-xl border border-primary/30 bg-primary/5 p-3">
+                <div className="flex flex-col gap-1 min-w-0 rounded-lg border border-border/60 bg-card/80 px-3 py-2">
+                  <span className="text-[9px] font-black uppercase tracking-widest text-muted-foreground">Out</span>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <SubRoleBadge role={selectedOut.role} />
+                    <span className={`text-sm font-bold truncate ${getPositionColor(selectedOut.role)}`}>
+                      {selectedOut.player.name}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-[10px] text-muted-foreground">
+                    <span className={ratingTextClass10(Player.weightedScore(selectedOut.player.stats, selectedOut.role))}>
+                      {Player.weightedScore(selectedOut.player.stats, selectedOut.role).toFixed(1)} rating
+                    </span>
+                    <span>Fitness {Math.round(selectedOut.player.seasonLog?.fitness ?? 100)}</span>
+                  </div>
+                </div>
+                <div className="flex items-center justify-center py-1 sm:py-0">
+                  <ArrowRightLeft className="w-6 h-6 text-primary shrink-0" aria-hidden />
+                </div>
+                <div className="flex flex-col gap-1 min-w-0 rounded-lg border border-dashed border-emerald-500/40 bg-emerald-500/5 px-3 py-2 justify-center">
+                  <span className="text-[9px] font-black uppercase tracking-widest text-emerald-600 dark:text-emerald-400">In</span>
+                  <p className="text-sm text-muted-foreground m-0">Tap a player on the bench →</p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Side by side: XI | Bench */}
+          <div className="flex-1 min-h-0 flex gap-3 px-4 pb-3">
+            {/* Starting XI */}
+            <div className="flex-1 min-w-0 flex flex-col border border-border/50 rounded-xl overflow-hidden bg-secondary/20">
+              <div className="shrink-0 px-3 py-2 border-b border-border/50">
+                <span className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Starting XI</span>
+              </div>
+              <div className="flex-1 min-h-0 overflow-y-auto p-2 space-y-1">
+                {starters.map(({ player, slotIndex, role }) => {
+                  const isSelected = slotIndex === selectedSlot;
+                  const avg = Player.weightedScore(player.stats, role);
+                  const lastName = player.name.split(" ").pop() ?? player.name;
+                  return (
+                    <button
+                      key={slotIndex}
+                      type="button"
+                      onClick={() => handleSelectOut(slotIndex)}
+                      className={`w-full flex items-center gap-2 px-2 py-2 rounded-lg border text-left transition-all cursor-pointer ${
+                        isSelected
+                          ? "bg-primary/20 border-primary/60 ring-1 ring-primary/40"
+                          : "border-border/60 hover:border-primary/40 hover:bg-secondary/40"
+                      }`}
+                    >
+                      <SubRoleBadge role={role} />
+                      <span className={`flex-1 min-w-0 text-sm font-semibold truncate ${getPositionColor(role)}`}>
+                        {lastName}
+                      </span>
+                      <span className={`text-xs font-black tabular-nums shrink-0 w-8 text-right ${ratingTextClass10(avg)}`}>
+                        {avg.toFixed(1)}
+                      </span>
+                      <div className="flex items-center gap-1 shrink-0 w-[4.5rem]">
+                        <div className="h-1.5 flex-1 rounded-full bg-muted/60 overflow-hidden min-w-0">
+                          <div
+                            className={`h-full rounded-full ${fitnessBarClass(player.seasonLog?.fitness ?? 100)}`}
+                            style={{ width: `${player.seasonLog?.fitness ?? 100}%` }}
+                          />
+                        </div>
+                        <span className="text-[10px] font-bold tabular-nums text-muted-foreground w-5 text-right">
+                          {Math.round(player.seasonLog?.fitness ?? 100)}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+              {selectedSlot !== null && (
+                <div className="shrink-0 px-2 py-1.5 border-t border-border/50">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedSlot(null)}
+                    className="text-xs text-muted-foreground hover:text-foreground w-full py-1 cursor-pointer bg-transparent border-0"
+                  >
+                    Cancel selection
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Bench */}
+            <div className="flex-1 min-w-0 flex flex-col border border-border/50 rounded-xl overflow-hidden bg-secondary/10">
+              <div className="shrink-0 px-3 py-2 border-b border-border/50">
+                <span className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Bench</span>
+              </div>
+              <div className="flex-1 min-h-0 overflow-y-auto p-2 space-y-1">
+                {bench.length === 0 ? (
+                  <p className="text-xs text-muted-foreground px-2 py-4 text-center">No bench players available.</p>
+                ) : (
+                  bench.map((p) => {
+                    const role = p.positions[0] ?? "CM";
+                    const avg = Player.weightedScore(p.stats, role);
+                    const canPick = selectedSlot !== null;
+                    const lastName = p.name.split(" ").pop() ?? p.name;
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => canPick && handleSelectIn(p)}
+                        disabled={!canPick}
+                        className={`w-full flex items-center gap-2 px-2 py-2 rounded-lg border text-left transition-all ${
+                          canPick
+                            ? "border-emerald-500/25 hover:border-emerald-500/60 hover:bg-emerald-500/10 cursor-pointer"
+                            : "border-border/40 opacity-70 cursor-default"
+                        }`}
+                      >
+                        <SubRoleBadge role={role} />
+                        <span className={`flex-1 min-w-0 text-sm font-semibold truncate ${getPositionColor(role)}`}>
+                          {lastName}
+                        </span>
+                        <span className={`text-xs font-black tabular-nums shrink-0 w-8 text-right ${ratingTextClass10(avg)}`}>
+                          {avg.toFixed(1)}
+                        </span>
+                        <div className="flex items-center gap-1 shrink-0 w-[4.5rem]">
+                          <div className="h-1.5 flex-1 rounded-full bg-muted/60 overflow-hidden min-w-0">
+                            <div
+                              className={`h-full rounded-full ${fitnessBarClass(p.seasonLog?.fitness ?? 100)}`}
+                              style={{ width: `${p.seasonLog?.fitness ?? 100}%` }}
+                            />
+                          </div>
+                          <span className="text-[10px] font-bold tabular-nums text-muted-foreground w-5 text-right">
+                            {Math.round(p.seasonLog?.fitness ?? 100)}
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ── Main Screen ───────────────────────────────────────────────────────────────
 
 interface MatchSetupData {
@@ -324,6 +586,8 @@ export function MatchPreviewScreen() {
   const [noMatchDay, setNoMatchDay] = useState(false);
   const [matchSetupError, setMatchSetupError] = useState<string | null>(null);
   const [commencing, setCommencing] = useState(false);
+  const [localLineup, setLocalLineup] = useState<string[]>([]);
+  const [showLastMinuteSubs, setShowLastMinuteSubs] = useState(false);
 
   useEffect(() => {
     if (saveLoading) return;
@@ -418,6 +682,24 @@ export function MatchPreviewScreen() {
     };
   }, [saveLoading, session?.saveId, session?.leagueSlug, session?.clubId, fixtures, simDate]);
 
+  useEffect(() => {
+    if (matchSetup?.myLineup) setLocalLineup(matchSetup.myLineup);
+  }, [matchSetup?.myLineup]);
+
+  async function handleLastMinuteSub(newLineup: string[]) {
+    if (!session) return;
+    setLocalLineup(newLineup);
+    try {
+      await fetch(`/api/saves/${session.saveId}/tactics`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ lineup: newLineup }),
+      });
+    } catch {
+      // local state already updated; backend failure is non-fatal
+    }
+  }
+
   async function handleSendAssistant() {
     if (!session || commencing) return;
     setCommencing(true);
@@ -493,7 +775,7 @@ export function MatchPreviewScreen() {
   const oppFormationId = matchSetup?.oppFormation?.id ?? "4-3-3";
   const myFormationSlots = matchSetup?.myFormation?.attacking ?? [];
   const oppFormationSlots = matchSetup?.oppFormation?.attacking ?? [];
-  const myLineup = matchSetup?.myLineup ?? [];
+  const myLineup = localLineup.length > 0 ? localLineup : (matchSetup?.myLineup ?? []);
 
   const myTactics: TacticsConfig = {
     pressing_style: session.pressing_style,
@@ -613,7 +895,7 @@ export function MatchPreviewScreen() {
       </div>
 
       {/* Action buttons */}
-      <div className="flex items-center gap-4 shrink-0 pb-2">
+      <div className="flex items-center gap-4 shrink-0 pb-2 flex-wrap justify-center">
         <a
           href="/formation"
           className="flex items-center gap-2 px-6 py-3 rounded-xl border border-border bg-card/60 text-foreground font-bold text-sm uppercase tracking-wider hover:bg-card hover:border-border/80 transition-all no-underline"
@@ -621,6 +903,15 @@ export function MatchPreviewScreen() {
           <Settings className="w-4 h-4" />
           Edit Tactics
         </a>
+
+        <button
+          type="button"
+          onClick={() => setShowLastMinuteSubs(true)}
+          className="flex items-center gap-2 px-6 py-3 rounded-xl border border-border bg-card/60 text-foreground font-bold text-sm uppercase tracking-wider hover:bg-card hover:border-border/80 transition-all cursor-pointer"
+        >
+          <ArrowRightLeft className="w-4 h-4" />
+          Last-minute subs
+        </button>
 
         <button
           type="button"
@@ -641,15 +932,17 @@ export function MatchPreviewScreen() {
           Start game
           <Play className="w-4 h-4" />
         </button>
-
-        <a
-          href="/scout"
-          className="flex items-center gap-2 px-6 py-3 rounded-xl border border-border bg-card/60 text-foreground font-bold text-sm uppercase tracking-wider hover:bg-card hover:border-border/80 transition-all no-underline"
-        >
-          <Search className="w-4 h-4" />
-          Scout Report
-        </a>
       </div>
+
+      {showLastMinuteSubs && matchSetup && (
+        <LastMinuteSubsModal
+          players={matchSetup.mySquad.players}
+          lineup={myLineup}
+          formationSlots={myFormationSlots}
+          onSwap={handleLastMinuteSub}
+          onClose={() => setShowLastMinuteSubs(false)}
+        />
+      )}
     </div>
   );
 }

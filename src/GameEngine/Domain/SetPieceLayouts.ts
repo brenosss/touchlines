@@ -36,6 +36,14 @@ export interface FormationSetPieces {
   throwIn_Defend:  SetPieceLayout;
   freeKick_Attack: SetPieceLayout;
   freeKick_Defend: SetPieceLayout;
+  /**
+   * Free-kick shape for the team AWARDED possession after an offside call.
+   * Restart typically happens in their own defensive third — back line pushed
+   * just past the offside location, midfield spread to receive the short pass.
+   * The actual taker is whichever defender is closest to the ball at the
+   * moment of the call; the `position` field on SetPiece overrides their slot.
+   */
+  offside_fk:      SetPieceLayout;
 }
 
 // ── 4-3-3 ────────────────────────────────────────────────────────────────────
@@ -167,6 +175,20 @@ const f433: FormationSetPieces = {
     { role: 'LW',  x: 35, y:  8 }, // counter threat
     { role: 'ST',  x: 55, y: 37 }, // halfway
     { role: 'RW',  x: 35, y: 66 }, // counter threat
+  ]},
+
+  offside_fk: { slots: [
+    { role: 'GK',  x:  8, y: 37 },
+    { role: 'LB',  x: 22, y: 13 }, // wide outlet
+    { role: 'CB',  x: 25, y: 28 }, // likely taker
+    { role: 'CB',  x: 25, y: 46 }, // likely taker
+    { role: 'RB',  x: 22, y: 61 }, // wide outlet
+    { role: 'CM',  x: 42, y: 26 }, // short support
+    { role: 'CM',  x: 42, y: 48 }, // short support
+    { role: 'CAM', x: 52, y: 37 }, // central receiver
+    { role: 'LW',  x: 62, y: 12 }, // stretch high
+    { role: 'ST',  x: 68, y: 37 }, // pinned high
+    { role: 'RW',  x: 62, y: 62 }, // stretch high
   ]},
 };
 
@@ -300,6 +322,20 @@ const f442: FormationSetPieces = {
     { role: 'ST',  x: 55, y: 28 },
     { role: 'ST',  x: 55, y: 46 },
   ]},
+
+  offside_fk: { slots: [
+    { role: 'GK',  x:  8, y: 37 },
+    { role: 'LB',  x: 22, y: 13 },
+    { role: 'CB',  x: 25, y: 28 }, // likely taker
+    { role: 'CB',  x: 25, y: 46 }, // likely taker
+    { role: 'RB',  x: 22, y: 61 },
+    { role: 'LM',  x: 50, y: 11 }, // wide outlet
+    { role: 'CM',  x: 42, y: 26 },
+    { role: 'CM',  x: 42, y: 48 },
+    { role: 'RM',  x: 50, y: 63 }, // wide outlet
+    { role: 'ST',  x: 66, y: 30 }, // pinned high
+    { role: 'ST',  x: 66, y: 44 }, // pinned high
+  ]},
 };
 
 // ── 3-5-2 ────────────────────────────────────────────────────────────────────
@@ -431,6 +467,20 @@ const f352: FormationSetPieces = {
     { role: 'RWB', x: 10, y: 66 },
     { role: 'ST',  x: 55, y: 28 },
     { role: 'ST',  x: 55, y: 46 },
+  ]},
+
+  offside_fk: { slots: [
+    { role: 'GK',  x:  8, y: 37 },
+    { role: 'CB',  x: 25, y: 18 }, // likely taker
+    { role: 'CB',  x: 25, y: 37 }, // likely taker
+    { role: 'CB',  x: 25, y: 56 }, // likely taker
+    { role: 'LWB', x: 48, y: 10 }, // wide outlet
+    { role: 'CM',  x: 42, y: 26 },
+    { role: 'CDM', x: 38, y: 37 }, // short support
+    { role: 'CM',  x: 42, y: 48 },
+    { role: 'RWB', x: 48, y: 64 }, // wide outlet
+    { role: 'ST',  x: 66, y: 30 }, // pinned high
+    { role: 'ST',  x: 66, y: 44 }, // pinned high
   ]},
 };
 
