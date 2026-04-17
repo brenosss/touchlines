@@ -91,8 +91,7 @@ export interface ClubFinances {
   broadcasting: number;
   commercial: number;
   total: number;
-  wagesBudget: number;
-  transferBudget: number;
+  budget: number;
   followers: number;
 }
 

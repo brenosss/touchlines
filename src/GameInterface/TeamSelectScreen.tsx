@@ -77,7 +77,7 @@ export function TeamSelectScreen() {
         clubId: selectedTeam.squadId,
         clubName: selectedTeam.name,
         clubColors: selectedTeam.colors,
-        clubMoney: 0,
+        budget: 0,
       });
       window.location.href = "/dashboard";
     } catch {

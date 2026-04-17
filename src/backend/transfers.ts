@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import { saveService } from "@/backend/SaveService";
-import { executeTransferFee, getPlayerClubBalance } from "@/backend/FinancialService";
+import { executeTransferFee } from "@/backend/FinancialService";
 import { isPlayerSquadId } from "@/Domain/clubLookup";
 import type { TransferRecord, TransfersSplitResponse } from "@/types/transferTypes";
 import type { TransferRef } from "@/types/dayLogTypes";
@@ -109,15 +109,10 @@ export const transferRoutes = {
       if (!sellerSquad) return Response.json({ error: "selling squad not found" }, { status: 404 });
       if (!buyerSquad) return Response.json({ error: "buying squad not found" }, { status: 404 });
 
-      // ── Budget check (player's club balance) ──────────────────────────────
-      const playerBalance = getPlayerClubBalance(meta);
-      if (playerBalance < fee) {
+      // ── Budget check ──────────────────────────────
+      const budget = buyerSquad.finances?.budget ?? 0;
+      if (budget < fee) {
         return Response.json({ error: "Insufficient funds" }, { status: 400 });
-      }
-      // Also check the transfer budget allocation
-      const transferBudget = buyerSquad.finances?.transferBudget ?? 0;
-      if (transferBudget < fee) {
-        return Response.json({ error: "Exceeds transfer budget" }, { status: 400 });
       }
 
       const player = sellerSquad.players.find((p) => p.id === playerId);
@@ -198,7 +193,8 @@ export const transferRoutes = {
       const ref: TransferRef = { kind: "transfer_ref", transferId };
       await saveService.appendDayEvent(saveId, date, ref);
 
-      return Response.json({ record, newClubMoney: updatedMeta.clubMoney });
+      const newBudget = accepted ? (buyerSquad.finances?.budget ?? 0) : (meta.budget ?? 0);
+      return Response.json({ record, newBudget });
     }
 
     return Response.json({ error: "method not allowed" }, { status: 405 });

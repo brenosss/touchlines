@@ -75,7 +75,7 @@ describe("generateTransferNeeds", () => {
         basePlayer({ id: `p${i}`, name: `P${i}`, positions: ["CM"] }),
       ),
     ];
-    const squad = makeSquad("t1", players, { transferBudget: 60_000_000 } as Squad["finances"]);
+    const squad = makeSquad("t1", players, { budget: 60_000_000 } as Squad["finances"]);
     const profile = generateTransferNeeds(squad, "2025-01-01", rng);
     const gkNeed = profile.needs.find((n) => n.position === "GK");
     expect(gkNeed).toBeDefined();
@@ -92,12 +92,12 @@ describe("generateTransferNeeds", () => {
       ),
     ];
     const low = generateTransferNeeds(
-      makeSquad("a", players, { transferBudget: 5_000_000 } as Squad["finances"]),
+      makeSquad("a", players, { budget: 5_000_000 } as Squad["finances"]),
       "2025-01-01",
       rng,
     );
     const high = generateTransferNeeds(
-      makeSquad("b", players, { transferBudget: 60_000_000 } as Squad["finances"]),
+      makeSquad("b", players, { budget: 60_000_000 } as Squad["finances"]),
       "2025-01-01",
       rng,
     );
@@ -113,7 +113,7 @@ describe("generateTransferNeeds", () => {
         basePlayer({ id: `p${i}`, name: `P${i}`, positions: ["CM"] }),
       ),
     ];
-    const squad = makeSquad("t", players, { transferBudget: 60_000_000 } as Squad["finances"]);
+    const squad = makeSquad("t", players, { budget: 60_000_000 } as Squad["finances"]);
     const p1 = generateTransferNeeds(squad, "2025-01-01", () => 0.1);
     const p2 = generateTransferNeeds(squad, "2025-01-01", () => 0.99);
     const u1 = p1.needs.find((n) => n.position === "GK")?.urgency ?? 0;
@@ -241,8 +241,7 @@ describe("processTeamTransferAttempt", () => {
         broadcasting: 0,
         commercial: 0,
         total: 0,
-        wagesBudget: 0,
-        transferBudget: 200_000_000,
+        budget: 200_000_000,
         followers: 0,
       },
     );
@@ -287,8 +286,7 @@ describe("processTeamTransferAttempt", () => {
         broadcasting: 0,
         commercial: 0,
         total: 0,
-        wagesBudget: 0,
-        transferBudget: 1_000,
+        budget: 1_000,
         followers: 0,
       },
     );
@@ -310,8 +308,7 @@ describe("processTeamTransferAttempt", () => {
         broadcasting: 0,
         commercial: 0,
         total: 0,
-        wagesBudget: 0,
-        transferBudget: 200_000_000,
+        budget: 200_000_000,
         followers: 0,
       },
     );

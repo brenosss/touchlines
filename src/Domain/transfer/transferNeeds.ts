@@ -36,9 +36,9 @@ export function teamAvgRating(squad: Squad): number {
   return sum / squad.players.length;
 }
 
-export function budgetTierFromTransferBudget(transferBudget: number): TransferBudgetTier {
-  if (transferBudget >= BUDGET_HIGH) return "high";
-  if (transferBudget >= BUDGET_MID) return "mid";
+export function budgetTierFromBudget(budget: number): TransferBudgetTier {
+  if (budget >= BUDGET_HIGH) return "high";
+  if (budget >= BUDGET_MID) return "mid";
   return "low";
 }
 
@@ -96,8 +96,8 @@ export function generateTransferNeeds(
   rng: () => number = defaultRng,
 ): SquadMarketProfile {
   const teamAvg = teamAvgRating(squad);
-  const transferBudget = squad.finances?.transferBudget ?? 0;
-  const tier = budgetTierFromTransferBudget(transferBudget);
+  const budget = squad.finances?.budget ?? 0;
+  const tier = budgetTierFromBudget(budget);
 
   type NeedCandidate = TransferNeed & { _bandUrgency: number };
   const coverCandidates: NeedCandidate[] = [];
@@ -391,7 +391,7 @@ export function processTeamTransferAttempt(
 ): TransferAttemptResult | null {
   if (!profile?.needs.length) return null;
 
-  const buyerBudget = buyerSquad.finances?.transferBudget ?? 0;
+  const buyerBudget = buyerSquad.finances?.budget ?? 0;
   const buyerAvg = teamAvgRating(buyerSquad);
   const need = [...profile.needs].sort((a, b) => b.urgency - a.urgency)[0]!;
   const candidates = findCandidates(need, allSquads, buyerSquad.id, excludePlayerClubSquadId);

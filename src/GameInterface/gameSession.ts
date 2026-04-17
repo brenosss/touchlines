@@ -13,7 +13,7 @@ export interface GameSession extends TacticsConfig {
   clubId: string;
   clubName: string;
   clubColors: [string, string];
-  clubMoney: number;
+  budget: number;
   /** Formation id (e.g. "4-3-3"). Persisted in save file. */
   formation: string;
   /** Current in-game date "YYYY-MM-DD". */
@@ -30,7 +30,7 @@ function sessionFromSave(save: Record<string, unknown>): GameSession {
     clubId: save.clubId as string,
     clubName: save.clubName as string,
     clubColors: save.clubColors as [string, string],
-    clubMoney: (save.clubMoney as number) ?? 0,
+    budget: (save.budget as number) ?? 0,
     formation: (save.formation as string) ?? "4-3-3",
     currentDate: save.currentDate as string | undefined,
     pressing_style: (save.pressing_style as TacticsConfig["pressing_style"]) ?? DEFAULT_TACTICS.pressing_style,
@@ -65,6 +65,8 @@ export function loadSession(): GameSession | null {
     if (parsed.offside_trap == null) parsed.offside_trap = DEFAULT_TACTICS.offside_trap;
     if (parsed.min_energy_to_train == null) parsed.min_energy_to_train = DEFAULT_MIN_ENERGY_TO_TRAIN;
     if (parsed.training_intensity == null) parsed.training_intensity = DEFAULT_TRAINING_INTENSITY;
+    // Migrate old sessions that stored clubMoney instead of budget
+    if (parsed.budget == null) parsed.budget = (parsed as Record<string, unknown>).clubMoney ?? 0;
     localStorage.setItem(STORAGE_KEY, JSON.stringify(parsed));
     return parsed as unknown as GameSession;
   } catch {
@@ -78,10 +80,10 @@ export function updateSessionCurrentDate(currentDate: string) {
   saveSession({ ...session, currentDate });
 }
 
-export function updateSessionMoney(clubMoney: number) {
+export function updateSessionBudget(budget: number) {
   const session = loadSession();
   if (!session) return;
-  saveSession({ ...session, clubMoney });
+  saveSession({ ...session, budget });
 }
 
 export function clearSession() {
@@ -103,7 +105,7 @@ export async function createGameSave(data: {
   clubId: string;
   clubName: string;
   clubColors: [string, string];
-  clubMoney: number;
+  budget: number;
 }): Promise<GameSession> {
   const res = await fetch("/api/saves", {
     method: "POST",

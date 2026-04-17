@@ -36,8 +36,7 @@ function withDefaultFinances(s: Squad): Squad {
       broadcasting: 0,
       commercial: 0,
       total: 0,
-      wagesBudget: 0,
-      transferBudget: 0,
+      budget: 0,
       followers: 0,
     },
   };
@@ -422,7 +421,12 @@ export const advanceDayRoutes = {
       playerSquadId,
       playerSquad,
     });
-    const baseClubMoney = (workingMeta.clubMoney ?? 0) + moneyDelta;
+
+    // Apply money delta to player squad's budget
+    if (moneyDelta !== 0 && playerSquad && playerSquad.finances) {
+      playerSquad.finances.budget = Math.max(0, (playerSquad.finances.budget ?? 0) + moneyDelta);
+      await saveService.saveSquad(saveId, meta.leagueSlug, playerSquadId ?? meta.clubId, playerSquad);
+    }
 
     // ── Season transition check for all active leagues ───────────────────────
     let seasonEnded = false;
@@ -556,6 +560,12 @@ export const advanceDayRoutes = {
       }
     }
 
+    // Apply broadcasting credit to player squad's budget
+    if (playerBroadcastingCredit > 0 && playerSquad?.finances) {
+      playerSquad.finances.budget = (playerSquad.finances.budget ?? 0) + playerBroadcastingCredit;
+      await saveService.saveSquad(saveId, meta.leagueSlug, playerSquadId ?? meta.clubId, playerSquad);
+    }
+
     // Only clear transfers after all leagues that transitioned have archived them
     if (seasonEnded && activeLeagues.length > 0) {
       await saveService.writeTransfers(saveId, []);
@@ -567,7 +577,6 @@ export const advanceDayRoutes = {
 
     const updatedMeta = await saveService.updateMeta(saveId, {
       currentDate: newCurrentDate,
-      clubMoney: baseClubMoney + playerBroadcastingCredit,
       activeLeagues: updatedActiveLeagues.length > 0 ? updatedActiveLeagues : undefined,
     });
 

@@ -88,7 +88,6 @@ export const saveRoutes = {
       if (body.build_up       !== undefined) patch.build_up       = body.build_up       as SaveMeta["build_up"];
       if (body.offside_trap   !== undefined) patch.offside_trap   = body.offside_trap   as boolean;
       if (body.currentDate    !== undefined) patch.currentDate    = body.currentDate    as string;
-      if (body.clubMoney      !== undefined) patch.clubMoney      = body.clubMoney      as number;
       if (body.min_energy_to_train !== undefined) {
         const n = Number(body.min_energy_to_train);
         if (!Number.isFinite(n)) return Response.json({ error: "invalid min_energy_to_train" }, { status: 400 });

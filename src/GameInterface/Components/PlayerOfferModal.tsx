@@ -19,11 +19,11 @@ export function formatTransferFee(fee: number): string {
   return `£${(fee / 1000).toFixed(0)}K`;
 }
 
-function offerSliderConfig(transferBudget: number, avg: number, age: number) {
+function offerSliderConfig(budget: number, avg: number, age: number) {
   const suggested = rawTransferOfferValue(avg, age);
   const cap = Math.max(suggested * 3, 10_000_000);
-  const max = Math.min(transferBudget, cap);
-  if (transferBudget <= 0 || max <= 0) {
+  const max = Math.min(budget, cap);
+  if (budget <= 0 || max <= 0) {
     return { min: 0, max: 0, step: 500_000, canOffer: false as const };
   }
   if (max >= 1_000_000) {
@@ -43,7 +43,7 @@ interface Props {
 
 export function PlayerOfferModal({ player, onClose, onTransferComplete }: Props) {
   const { squad } = useGameSave();
-  const transferBudget = squad?.finances?.transferBudget ?? 0;
+  const budget = squad?.finances?.budget ?? 0;
   const [offerFee, setOfferFee] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<TransferRecord | null>(null);
@@ -51,9 +51,9 @@ export function PlayerOfferModal({ player, onClose, onTransferComplete }: Props)
   const slider = useMemo(
     () =>
       player
-        ? offerSliderConfig(transferBudget, player.avg, player.age)
+        ? offerSliderConfig(budget, player.avg, player.age)
         : { min: 0, max: 0, step: 500_000, canOffer: false as const },
-    [player, transferBudget],
+    [player, budget],
   );
 
   // Reset result only when switching to a different player, not when budget changes after refresh()
@@ -73,7 +73,7 @@ export function PlayerOfferModal({ player, onClose, onTransferComplete }: Props)
       const clamped = Math.min(slider.max, Math.max(slider.min, suggested));
       setOfferFee(clamped);
     }
-  }, [player, transferBudget, slider.canOffer, slider.min, slider.max]);
+  }, [player, budget, slider.canOffer, slider.min, slider.max]);
 
   if (!player) return null;
 
@@ -139,12 +139,12 @@ export function PlayerOfferModal({ player, onClose, onTransferComplete }: Props)
                   Transfer Fee
                 </label>
                 <p className="text-[11px] text-muted-foreground mb-2 m-0">
-                  Available transfer budget:{" "}
-                  <span className="text-yellow-400 font-semibold">{formatTransferFee(transferBudget)}</span>
+                  Available budget:{" "}
+                  <span className="text-primary font-semibold">{formatTransferFee(budget)}</span>
                 </p>
                 {!slider.canOffer ? (
                   <p className="text-sm text-red-400 m-0">
-                    You have no transfer budget allocated. Adjust allocation on the Finances page.
+                    You have insufficient budget to make an offer. Sell players or increase revenue.
                   </p>
                 ) : (
                   <div className="flex items-center gap-3">

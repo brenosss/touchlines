@@ -28,7 +28,7 @@ function makePlayer(
   };
 }
 
-function makeSquad(players: RosterPlayer[], transferBudget = 0): Squad {
+function makeSquad(players: RosterPlayer[], budget = 0): Squad {
   return {
     id: "s",
     name: "Club",
@@ -37,7 +37,7 @@ function makeSquad(players: RosterPlayer[], transferBudget = 0): Squad {
     players,
     finances: {
       broadcasting: 0, commercial: 0, total: 0,
-      wagesBudget: 0, transferBudget, followers: 0,
+      budget, followers: 0,
     },
   };
 }

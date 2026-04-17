@@ -18,7 +18,7 @@ function formatSimDate(dateStr: string): string {
 export function StatusBar() {
   const { session, squad, currentDate } = useGameSave();
 
-  const budgetLabel = session != null ? `€${formatBudgetShort(session.clubMoney)}` : "—";
+  const budgetLabel = session != null ? `€${formatBudgetShort(session.budget)}` : "—";
   const playersLabel = squad != null ? String(squad.players.length) : "—";
   const dateLabel = formatSimDate(currentDate);
 

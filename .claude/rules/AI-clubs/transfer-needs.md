@@ -56,9 +56,9 @@ interface MarketState {
 ## Budget Tiers
 
 ```
-transferBudget >= €50M → "high"
-transferBudget >= €15M → "mid"
-otherwise             → "low"
+budget >= €50M → "high"
+budget >= €15M → "mid"
+otherwise      → "low"
 ```
 
 Price caps per tier when buying:

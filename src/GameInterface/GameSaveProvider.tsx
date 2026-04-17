@@ -27,7 +27,7 @@ export interface GameSaveContextValue {
   restDays: string[];
   /** Best-known sim date from save or session. */
   currentDate: string;
-  /** Refetch save JSON + club squad; syncs `clubMoney`, tactics fields, and session storage. */
+  /** Refetch save JSON + club squad; syncs budget, tactics fields, and session storage. */
   refresh: () => Promise<void>;
   /** Persist and broadcast session updates (e.g. after tactics APIs that already wrote to disk). */
   mergeSession: (patch: Partial<GameSession>) => void;
@@ -40,7 +40,7 @@ const GameSaveContext = createContext<GameSaveContextValue | null>(null);
 function sessionFromSaveJson(s: GameSession, raw: GameSaveApiResponse): GameSession {
   return {
     ...s,
-    clubMoney: raw.clubMoney ?? s.clubMoney,
+    budget: raw.budget ?? s.budget,
     currentDate: raw.currentDate ?? s.currentDate,
     formation: raw.formation ?? s.formation,
     pressing_style: raw.pressing_style ?? s.pressing_style,

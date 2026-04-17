@@ -52,7 +52,7 @@ export function ClubSidebar({
   mySquadId,
   leagues,
 }: Props) {
-  const money = `€${(session.clubMoney / 1_000_000).toFixed(1)}M`;
+  const money = `€${(session.budget / 1_000_000).toFixed(1)}M`;
   const playerCount = squad?.players.length ?? 0;
   const nextFixture = getNextFixture(fixtures, mySquadId, currentDate);
   const isHome = nextFixture ? nextFixture.home === mySquadId : false;

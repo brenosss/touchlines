@@ -29,7 +29,7 @@ export interface SeasonTransitionResult {
   newLeagueCalendar: LeagueCalendarResult;  // use this for writing round files
   /** Squads to write after transition (same league as input). */
   squadsToSave: SquadSaveRef[];
-  /** Credit to SaveMeta.clubMoney for the human club (annual broadcasting). */
+  /** Credit to squad budget for the human club (annual broadcasting). */
   playerBroadcastingCredit: number;
 }
 
@@ -86,13 +86,12 @@ function resetSquadForNewSeason(squad: Squad, isPlayerClub: boolean): { squad: S
     broadcasting: 0,
     commercial: 0,
     total: 0,
-    wagesBudget: 0,
-    transferBudget: 0,
+    budget: 0,
     followers: 0,
   };
   const finances = {
     ...baseFin,
-    transferBudget: baseFin.transferBudget + broadcasting,
+    budget: baseFin.budget + broadcasting,
   };
 
   return {

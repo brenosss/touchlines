@@ -73,7 +73,7 @@ describe("runSeasonTransition", () => {
       calendar: fixtures,
     };
     const squads: Squad[] = [
-      minimalSquad("a", "alpha", "Alpha", { coach: { id: 26675, name: "Coach A" }, finances: { broadcasting: 10_000_000, commercial: 0, total: 0, wagesBudget: 0, transferBudget: 5_000_000, followers: 0 } }),
+      minimalSquad("a", "alpha", "Alpha", { coach: { id: 26675, name: "Coach A" }, finances: { broadcasting: 10_000_000, commercial: 0, total: 0, budget: 5_000_000, followers: 0 } }),
       minimalSquad("b", "beta", "Beta", { coach: { id: 1, name: "Coach B" } }),
     ];
 
@@ -98,10 +98,10 @@ describe("runSeasonTransition", () => {
     const alphaOut = result.squadsToSave.find((r) => r.clubSlug === "alpha")!;
     expect(alphaOut.squad.players[0]!.age).toBe(25);
     expect(alphaOut.squad.players[0]!.seasonLog!.goals).toBe(0);
-    expect(alphaOut.squad.finances?.transferBudget).toBe(5_000_000);
+    expect(alphaOut.squad.finances?.budget).toBe(5_000_000);
 
     const betaOut = result.squadsToSave.find((r) => r.clubSlug === "beta")!;
-    expect(betaOut.squad.finances?.transferBudget ?? 0).toBe(0);
+    expect(betaOut.squad.finances?.budget ?? 0).toBe(0);
   });
 
   test("AI club receives broadcasting into transfer budget", () => {
@@ -129,10 +129,10 @@ describe("runSeasonTransition", () => {
     };
     const squads: Squad[] = [
       minimalSquad("a", "a", "A", {
-        finances: { broadcasting: 0, commercial: 0, total: 0, wagesBudget: 0, transferBudget: 0, followers: 0 },
+        finances: { broadcasting: 0, commercial: 0, total: 0, budget: 0, followers: 0 },
       }),
       minimalSquad("b", "b", "B", {
-        finances: { broadcasting: 2_000_000, commercial: 0, total: 0, wagesBudget: 0, transferBudget: 1_000_000, followers: 0 },
+        finances: { broadcasting: 2_000_000, commercial: 0, total: 0, budget: 1_000_000, followers: 0 },
       }),
     ];
 
@@ -145,7 +145,7 @@ describe("runSeasonTransition", () => {
     });
 
     const bOut = result.squadsToSave.find((r) => r.squad.id === "b")!;
-    expect(bOut.squad.finances!.transferBudget).toBe(3_000_000);
+    expect(bOut.squad.finances!.budget).toBe(3_000_000);
     expect(result.playerBroadcastingCredit).toBe(0);
   });
 });

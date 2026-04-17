@@ -39,7 +39,7 @@ export function evaluateTransferOffer(
   const expectedValue = new Player(pRating, player.age).price;
   const offerScore = fee / expectedValue;
 
-  const aiBalance = fromSquad.finances?.transferBudget ?? 0;
+  const aiBalance = fromSquad.finances?.budget ?? 0;
   const financialPressure =
     aiBalance < 10_000_000 ? 1.0 : aiBalance < 50_000_000 ? 0.5 : 0.1;
 

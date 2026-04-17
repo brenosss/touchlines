@@ -52,7 +52,6 @@ export interface SaveMeta {
   clubId:     string;
   clubName:   string;
   clubColors: [string, string];
-  clubMoney:  number;
   formation?: string;
   pressing_style?: TacticsConfig["pressing_style"];
   defensive_line?: TacticsConfig["defensive_line"];
@@ -399,7 +398,7 @@ export class SaveService {
     clubId:     string;
     clubName:   string;
     clubColors: [string, string];
-    clubMoney:  number;
+    budget:  number;
     formation?:      string;
     pressing_style?: TacticsConfig["pressing_style"];
     defensive_line?: TacticsConfig["defensive_line"];
@@ -492,7 +491,6 @@ export class SaveService {
       clubId:      body.clubId,
       clubName:    body.clubName,
       clubColors:  body.clubColors,
-      clubMoney:   body.clubMoney ?? 0,
       formation:      body.formation      ?? "4-3-3",
       pressing_style: body.pressing_style ?? DEFAULT_TACTICS.pressing_style,
       defensive_line: body.defensive_line ?? DEFAULT_TACTICS.defensive_line,
@@ -520,14 +518,31 @@ export class SaveService {
       const srcDir = `${squadsRootSrc}/${league}`;
       for await (const p of squadGlob.scan(srcDir)) {
         const raw   = (await Bun.file(`${srcDir}/${p}`).json()) as Squad;
-        const squad: Squad = {
+        const clubSlug = p.replace(".json", "");
+
+        let squad: Squad = {
           ...raw,
           players: raw.players.map((pl) => ({
             ...pl,
             seasonLog: pl.seasonLog ?? emptySeasonLog(),
           })),
         };
-        const clubSlug = p.replace(".json", "");
+
+        // If this is the player's club, set their budget
+        if (league === body.leagueSlug && clubSlug === body.clubId) {
+          squad = {
+            ...squad,
+            finances: {
+              ...squad.finances,
+              broadcasting: squad.finances?.broadcasting ?? 0,
+              commercial: squad.finances?.commercial ?? 0,
+              total: squad.finances?.total ?? 0,
+              budget: body.budget ?? 0,
+              followers: squad.finances?.followers ?? 0,
+            },
+          };
+        }
+
         await this.dal.writeSquad(id, league, clubSlug, squad);
         copied++;
       }

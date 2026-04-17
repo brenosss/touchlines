@@ -26,7 +26,7 @@ function makeSquad(players: RosterPlayer[], budget = 5_000_000): Squad {
     id: "s", name: "Club", colors: ["#fff", "#000"], money: 0, players,
     finances: {
       broadcasting: 0, commercial: 0, total: 0,
-      wagesBudget: 0, transferBudget: budget, followers: 0,
+      budget: budget, followers: 0,
     },
   };
 }

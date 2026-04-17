@@ -401,7 +401,12 @@ export function MatchPreviewScreen() {
         }
       } catch (e) {
         if (!cancelled) {
-          setMatchSetupError(e instanceof Error ? e.message : String(e));
+          const msg = e instanceof Error ? e.message : String(e);
+          if (msg.includes("starting lineup must have 11")) {
+            window.location.href = "/formation";
+            return;
+          }
+          setMatchSetupError(msg);
         }
       } finally {
         if (!cancelled) setLoading(false);
