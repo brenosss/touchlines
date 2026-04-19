@@ -55,7 +55,7 @@ export function toDisplayPlayer(
   clubName: string,
   options?: { squadCountry?: string | null },
 ): DisplayPlayer {
-  const avg = Player.weightedScore(player.stats, player.positions[0] ?? "CM");
+  const avg = Player.overallAvg(player);
   const domain = new Player(avg, player.age);
   const log = player.seasonLog;
   const nat =

@@ -1,12 +1,16 @@
-import type { PlayerStatsRecord } from "@/types/playerTypes";
+import type { PlayerStatsRecord, RosterPlayer } from "@/types/playerTypes";
 import ROLES from "@/Data/roles.json";
+import { getMainRole, type MainRole } from "@/GameInterface/positionHelpers";
 
-/** Map main roles to a representative detailed role for stat-weight lookup. */
-const MAIN_ROLE_TO_SPECIFIC: Record<string, string> = {
-  Defender:   "CB",
-  Midfielder: "CM",
-  Forward:    "ST",
+/** All detailed roles mapped to their main role band — used to find a player's best fit. */
+export const MAIN_ROLE_TO_SPECIFICS: Record<MainRole, string[]> = {
+  GK:         ["GK"],
+  Defender:   ["CB", "LB", "RB", "LWB", "RWB"],
+  Midfielder: ["CDM", "CM", "CAM", "LM", "RM"],
+  Forward:    ["LW", "RW", "ST"],
 };
+
+type RolesWithAttrWeights = Record<string, { attrWeights?: Record<string, number> }>;
 
 export type StatusLevel = 1 | 2 | 3 | 4 | 5;
 
@@ -19,22 +23,58 @@ export class Player {
     readonly age: number,
   ) {}
 
-  static weightedScore(stats: PlayerStatsRecord, position: string): number {
-    const lookupPos = MAIN_ROLE_TO_SPECIFIC[position] ?? position;
-    const weights =
-      (ROLES as Record<string, { attrWeights?: Record<string, number> }>)[lookupPos]
-        ?.attrWeights ??
-      (ROLES as Record<string, { attrWeights?: Record<string, number> }>)["CM"]
-        ?.attrWeights ??
-      {};
+  /**
+   * Weighted score for a single specific role (e.g. "CB", "CM").
+   * Uses a quadratic mean (power mean, p=2) so high-end attributes outweigh
+   * mid-range ones — e.g. acc 9 + speed 5 scores higher than acc 8 + speed 6,
+   * because a point at the top of the scale is harder to get than one in the middle.
+   */
+  private static scoreForRole(stats: PlayerStatsRecord, role: string): number {
+    const R = ROLES as RolesWithAttrWeights;
+    const weights = R[role]?.attrWeights ?? R["CM"]?.attrWeights ?? {};
     let wSum = 0;
     let wTotal = 0;
     for (const [attr, val] of Object.entries(stats)) {
       const w = weights[attr] ?? 0;
-      wSum += val * w;
+      wSum += val * val * w;
       wTotal += w;
     }
-    return wTotal > 0 ? wSum / wTotal : 5.0;
+    return wTotal > 0 ? Math.sqrt(wSum / wTotal) : 5.0;
+  }
+
+  /**
+   * Weighted score for a role. If a main role (GK / Defender / Midfielder / Forward) is
+   * passed, returns the best score across every specific role in that band. Specific roles
+   * are scored directly.
+   */
+  static weightedScore(stats: PlayerStatsRecord, position: string): number {
+    const specifics = MAIN_ROLE_TO_SPECIFICS[position as MainRole];
+    if (specifics) {
+      let best = 0;
+      for (const role of specifics) {
+        const s = Player.scoreForRole(stats, role);
+        if (s > best) best = s;
+      }
+      return best;
+    }
+    return Player.scoreForRole(stats, position);
+  }
+
+  /** Computes a player's overall AVG — best weighted score across their main role's specifics. */
+  static computeOverallAvg(player: RosterPlayer): number {
+    const main = getMainRole(player.positions[0] ?? "CM");
+    return Player.weightedScore(player.stats, main);
+  }
+
+  /**
+   * Returns the player's cached overall AVG, computing and storing it on first access.
+   * The cache is invalidated whenever stats change (see `PlayerDevelopment.applyDevelopment`).
+   */
+  static overallAvg(player: RosterPlayer): number {
+    if (typeof player.overallAvg === "number") return player.overallAvg;
+    const v = Player.computeOverallAvg(player);
+    player.overallAvg = v;
+    return v;
   }
 
   /** Form band from last 5 ratings average; empty list uses 6.0 baseline. */
@@ -67,11 +107,26 @@ export class Player {
     return 1;
   }
 
-  /** Estimated value in millions of £ (float), before rounding to whole pounds. */
+  /**
+   * Estimated value in millions of £ (float), before rounding to whole pounds.
+   *
+   * Age curve is biased toward youth: a 19-year-old with decent ability commands
+   * a steep premium over the same rating at peak, reflecting years of expected
+   * growth. Veterans decline sharply after 30.
+   */
   get valueMillions(): number {
     const base = this.overallRating * this.overallRating * 0.8;
+    const a = this.age;
     const ageFactor =
-      this.age <= 24 ? 1.3 : this.age <= 28 ? 1.0 : this.age <= 32 ? 0.7 : 0.4;
+      a <= 19 ? 2.4 :
+      a <= 21 ? 2.0 :
+      a <= 23 ? 1.6 :
+      a <= 25 ? 1.3 :
+      a <= 28 ? 1.0 :
+      a <= 30 ? 0.75 :
+      a <= 32 ? 0.50 :
+      a <= 34 ? 0.30 :
+      0.15;
     return base * ageFactor;
   }
 

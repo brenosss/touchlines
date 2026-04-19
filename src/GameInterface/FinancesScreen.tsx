@@ -17,7 +17,7 @@ import { computeStandings } from "@/Domain/season";
 // ── Salary estimation ────────────────────────────────────────────────────────
 
 function estimateWeeklyWage(p: RosterPlayer): number {
-  const rating = Player.weightedScore(p.stats, p.positions[0] ?? "CM");
+  const rating = Player.overallAvg(p);
   return Math.round(Math.pow(rating, 2.2) * 50);
 }
 

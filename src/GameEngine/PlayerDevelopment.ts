@@ -12,6 +12,7 @@
 import type { RosterPlayer, DevelopmentProgress, PlayerStatsRecord } from "@/types/playerTypes";
 import { emptyDevelopmentProgress } from "@/types/playerTypes";
 import type { PlayerDevelopmentChange, StatLevelChange } from "@/types/dayLogTypes";
+import { Player } from "@/Domain/Player";
 
 // ── Constants ───────────────────────────────────────────────────────────────
 
@@ -148,6 +149,7 @@ export function applyDevelopment(
   }
 
   const updatedPlayer: RosterPlayer = { ...player, stats, progress };
+  updatedPlayer.overallAvg = Player.computeOverallAvg(updatedPlayer);
 
   const levelChanges: PlayerDevelopmentChange | null =
     statChanges.length > 0

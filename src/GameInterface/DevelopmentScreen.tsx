@@ -37,7 +37,7 @@ function getDevStatus(age: number, progress: DevelopmentProgress | undefined): D
 const ALL_ATTR_IDS: AttributeId[] = [
   "passing", "vision", "finishing", "dribbling",
   "speed", "acceleration", "tackling", "pressing",
-  "stamina", "heading", "strength",
+  "stamina", "strength",
   "reflex", "jump",
 ];
 

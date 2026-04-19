@@ -12,6 +12,7 @@ import type {
 } from "@/types/dayLogTypes";
 import type { LeagueData, RosterPlayer } from "@/types/playerTypes";
 import { Modal } from "@/GameInterface/Components/Modal";
+import { ClubLogo, squadLogoUrl } from "@/GameInterface/Components/ClubLogo";
 import { teamDisplayNameFromLeagues } from "@/GameInterface/teamDisplayName";
 import { useGameSave } from "@/GameInterface/GameSaveProvider";
 import { getMainRole } from "@/GameInterface/positionHelpers";
@@ -199,9 +200,23 @@ function SquadTrainingRestCard({
   );
 }
 
+function lookupTeam(squadId: string, leagues: LeagueData[]) {
+  for (const league of leagues) {
+    const row = league.standings.find((s) => s.squadId === squadId);
+    if (row) return { row, leagueSlug: league.slug };
+  }
+  return null;
+}
+
 function MatchCard({ event, leagues }: { event: MatchEvent; leagues: LeagueData[] }) {
   const homeName = teamDisplayNameFromLeagues(event.home, leagues);
   const awayName = teamDisplayNameFromLeagues(event.away, leagues);
+  const homeTeam = lookupTeam(event.home, leagues);
+  const awayTeam = lookupTeam(event.away, leagues);
+  const homeLogoUrl = squadLogoUrl(event.home, homeTeam?.leagueSlug ?? event.competition, homeTeam?.row.slug);
+  const awayLogoUrl = squadLogoUrl(event.away, awayTeam?.leagueSlug ?? event.competition, awayTeam?.row.slug);
+  const homeColors = homeTeam?.row.colors ?? ["#555", "#888"];
+  const awayColors = awayTeam?.row.colors ?? ["#555", "#888"];
 
   return (
     <div className="card-arcade rounded-xl overflow-hidden">
@@ -214,8 +229,14 @@ function MatchCard({ event, leagues }: { event: MatchEvent; leagues: LeagueData[
 
       <div className="px-4 py-4">
         <div className="flex items-center justify-center gap-6">
-          <div className="flex-1 text-right">
-            <span className="text-sm font-semibold text-foreground">{homeName}</span>
+          <div className="flex-1 flex items-center justify-end gap-2 min-w-0">
+            <span className="text-sm font-semibold text-foreground truncate">{homeName}</span>
+            <ClubLogo
+              logoUrl={homeLogoUrl}
+              primaryColor={homeColors[0]}
+              secondaryColor={homeColors[1]}
+              className="w-8 h-8 rounded shrink-0"
+            />
           </div>
           <div className="flex items-center gap-3">
             <span className="text-3xl font-black text-foreground tabular-nums font-display">
@@ -226,8 +247,14 @@ function MatchCard({ event, leagues }: { event: MatchEvent; leagues: LeagueData[
               {event.score.away}
             </span>
           </div>
-          <div className="flex-1 text-left">
-            <span className="text-sm font-semibold text-foreground">{awayName}</span>
+          <div className="flex-1 flex items-center justify-start gap-2 min-w-0">
+            <ClubLogo
+              logoUrl={awayLogoUrl}
+              primaryColor={awayColors[0]}
+              secondaryColor={awayColors[1]}
+              className="w-8 h-8 rounded shrink-0"
+            />
+            <span className="text-sm font-semibold text-foreground truncate">{awayName}</span>
           </div>
         </div>
 

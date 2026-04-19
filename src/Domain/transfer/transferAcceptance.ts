@@ -2,7 +2,7 @@ import type { Squad, RosterPlayer } from "@/types/playerTypes";
 import { Player } from "@/Domain/Player";
 
 function playerOverallRating(player: RosterPlayer): number {
-  return Player.weightedScore(player.stats, player.positions[0] ?? "CM");
+  return Player.overallAvg(player);
 }
 
 function teamAvgRating(squad: Squad): number {

@@ -8,10 +8,11 @@ import { ratingBarFillClass10, ratingRingStrokeHex10, ratingTextClass10 } from "
 
 const STAT_ABBR: Partial<Record<keyof PlayerStatsRecord, string>> = {
   finishing:    "FIN",
-  strength:     "PWR",
+  strength:     "STR",
   dribbling:    "DRB",
   speed:        "SPD",
   acceleration: "ACC",
+  stamina:      "STA",
   passing:      "PAS",
   vision:       "VIS",
   pressing:     "PRS",
@@ -22,7 +23,7 @@ const STAT_ABBR: Partial<Record<keyof PlayerStatsRecord, string>> = {
 
 const STAT_GROUPS: { label: string; keys: (keyof PlayerStatsRecord)[] }[] = [
   { label: "Attack",  keys: ["finishing", "strength", "dribbling"] },
-  { label: "Speed",   keys: ["speed", "acceleration"] },
+  { label: "Speed",   keys: ["speed", "acceleration", "stamina"] },
   { label: "Passing", keys: ["passing", "vision"] },
   { label: "Defense", keys: ["pressing", "tackling"] },
 ];

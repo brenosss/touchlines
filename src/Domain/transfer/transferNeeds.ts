@@ -27,7 +27,7 @@ export function defaultRng(): number {
 }
 
 export function playerOverallRating(player: RosterPlayer): number {
-  return Player.weightedScore(player.stats, player.positions[0] ?? "CM");
+  return Player.overallAvg(player);
 }
 
 export function teamAvgRating(squad: Squad): number {
