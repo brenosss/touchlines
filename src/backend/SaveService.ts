@@ -14,6 +14,7 @@ import type { TrainingIntensity } from "@/types/developmentTypes";
 import type { MarketState } from "@/types/transferMarketTypes";
 import { DEFAULT_MIN_ENERGY_TO_TRAIN, DEFAULT_TRAINING_INTENSITY } from "@/types/developmentTypes";
 import type { StoredDayEvent, StoredDayLog, DayLog, TransferEvent } from "@/types/dayLogTypes";
+import type { InboxMessage } from "@/types/inboxTypes";
 import { squadFileStemFromClubParam } from "@/backend/squadIdResolve";
 
 const DATA_DIR = new URL("../Data", import.meta.url).pathname;
@@ -194,6 +195,35 @@ export class SaveService {
 
   writeTransfersArchive(saveId: string, year: number, transfers: TransferRecord[]): Promise<void> {
     return this.dal.writeTransfersArchive(saveId, year, transfers);
+  }
+
+  // ── Inbox ──────────────────────────────────────────────────────────────────
+
+  getInbox(saveId: string): Promise<InboxMessage[]> {
+    return this.dal.readInbox(saveId);
+  }
+
+  appendInbox(saveId: string, message: InboxMessage): Promise<void> {
+    return this.dal.appendInboxMessage(saveId, message);
+  }
+
+  async markInboxRead(saveId: string, ids: string[]): Promise<InboxMessage[]> {
+    const set = new Set(ids);
+    const current = await this.dal.readInbox(saveId);
+    const updated = current.map((m) => (set.has(m.id) ? { ...m, read: true } : m));
+    await this.dal.writeInbox(saveId, updated);
+    return updated;
+  }
+
+  async markAllInboxRead(saveId: string): Promise<InboxMessage[]> {
+    const current = await this.dal.readInbox(saveId);
+    const updated = current.map((m) => (m.read ? m : { ...m, read: true }));
+    await this.dal.writeInbox(saveId, updated);
+    return updated;
+  }
+
+  clearInbox(saveId: string): Promise<void> {
+    return this.dal.writeInbox(saveId, []);
   }
 
   // ── Squads ─────────────────────────────────────────────────────────────────

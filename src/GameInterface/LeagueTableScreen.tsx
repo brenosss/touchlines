@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight, Trophy, X, Star, ArrowRightLeft } from "luci
 import { Modal } from "@/GameInterface/Components/Modal";
 import { PageHeadline } from "@/GameInterface/Components/PageHeadline";
 import { SelectCombobox } from "@/GameInterface/Components/SelectCombobox";
-import type { LeagueData, LeagueTeam, StandingRow } from "@/types/playerTypes";
+import type { LeagueData, LeagueTeam, LeagueZone, LeagueZoneColor, StandingRow } from "@/types/playerTypes";
 import type { Fixture } from "@/types/calendarTypes";
 import type { DayLog, MatchEvent } from "@/types/dayLogTypes";
 import { useGameSave } from "@/GameInterface/GameSaveProvider";
@@ -18,26 +18,45 @@ const resultColors: Record<string, string> = {
   L: "bg-red-500 text-white",
 };
 
-const zoneColors: Record<string, string> = {
-  ucl: "border-l-blue-500",
-  uel: "border-l-orange-500",
-  rel: "border-l-red-500",
+const ZONE_BORDER: Record<LeagueZoneColor, string> = {
+  blue: "border-l-blue-500",
+  orange: "border-l-orange-500",
+  cyan: "border-l-cyan-500",
+  green: "border-l-green-500",
+  red: "border-l-red-500",
+  purple: "border-l-purple-500",
 };
 
-function getZone(rank: number, total: number): string | null {
-  if (rank <= 4) return "ucl";
-  if (rank <= 6) return "uel";
-  if (rank > total - 3) return "rel";
+const ZONE_DOT: Record<LeagueZoneColor, string> = {
+  blue: "bg-blue-500",
+  orange: "bg-orange-500",
+  cyan: "bg-cyan-500",
+  green: "bg-green-500",
+  red: "bg-red-500",
+  purple: "bg-purple-500",
+};
+
+function getZone(rank: number, total: number, zones: LeagueZone[]): LeagueZone | null {
+  for (const z of zones) {
+    if (z.fromEnd != null) {
+      if (rank > total - z.fromEnd) return z;
+    } else if (z.from != null) {
+      const to = z.to ?? z.from;
+      if (rank >= z.from && rank <= to) return z;
+    }
+  }
   return null;
 }
 
 function StandingsTable({
   standings,
   leagueSlug,
+  zones,
   onClickSquad,
 }: {
   standings: StandingRow[];
   leagueSlug: string;
+  zones: LeagueZone[];
   onClickSquad: (row: StandingRow) => void;
 }) {
   return (
@@ -59,14 +78,14 @@ function StandingsTable({
       <div className="divide-y divide-border/50">
         {standings.map((row, idx) => {
           const rank = idx + 1;
-          const zone = getZone(rank, standings.length);
+          const zone = getZone(rank, standings.length, zones);
 
           return (
             <div
               key={row.squadId}
               onClick={() => onClickSquad(row)}
               className={`grid grid-cols-[40px_1fr_50px_40px_40px_40px_40px_40px_50px_60px_120px] gap-2 px-4 py-2.5 hover:bg-secondary/30 transition-colors cursor-pointer border-l-4 ${
-                zone ? zoneColors[zone] : "border-l-transparent"
+                zone ? ZONE_BORDER[zone.color] : "border-l-transparent"
               }`}
             >
               <div className="text-center font-bold text-muted-foreground">{rank}</div>
@@ -609,22 +628,23 @@ export function LeagueTableScreen({ leagueSlug }: { leagueSlug?: string }) {
 
             {tab === "table" ? (
               <>
-                <StandingsTable standings={standings} leagueSlug={activeSlug} onClickSquad={handleClickSquad} />
+                <StandingsTable
+                  standings={standings}
+                  leagueSlug={activeSlug}
+                  zones={active?.zones ?? []}
+                  onClickSquad={handleClickSquad}
+                />
 
-                <div className="flex items-center gap-6 text-xs text-muted-foreground">
-                  <div className="flex items-center gap-2">
-                    <div className="w-3 h-3 rounded-full bg-blue-500" />
-                    <span>Champions League</span>
+                {(active?.zones?.length ?? 0) > 0 && (
+                  <div className="flex items-center gap-6 text-xs text-muted-foreground flex-wrap">
+                    {active!.zones!.map(z => (
+                      <div key={z.id} className="flex items-center gap-2">
+                        <div className={`w-3 h-3 rounded-full ${ZONE_DOT[z.color]}`} />
+                        <span>{z.label}</span>
+                      </div>
+                    ))}
                   </div>
-                  <div className="flex items-center gap-2">
-                    <div className="w-3 h-3 rounded-full bg-orange-500" />
-                    <span>Europa League</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <div className="w-3 h-3 rounded-full bg-red-500" />
-                    <span>Relegation</span>
-                  </div>
-                </div>
+                )}
               </>
             ) : (
               <FixturesPanel

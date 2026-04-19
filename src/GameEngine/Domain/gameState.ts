@@ -810,10 +810,10 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
     }),
   };
 
-  // GK fake-stop: flush pending subs when GK holds the ball
+  // GK fake-stop: flush pending subs when GK holds the ball (not while a pass/shot is in flight)
   if (s.pendingSubsA.length > 0 || s.pendingSubsB.length > 0) {
     const currentHolder = s.players.find(p => p.id === s.ballHolderId);
-    if (currentHolder?.role === 'GK') {
+    if (currentHolder?.role === 'GK' && s.pass === null && s.shot === null) {
       s = flushPendingSubs(s, 'A');
       s = flushPendingSubs(s, 'B');
     }

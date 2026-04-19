@@ -5,6 +5,7 @@ import type { TransferRecord } from "@/types/transferTypes";
 import type { StoredDayLog } from "@/types/dayLogTypes";
 import type { TacticsSave } from "@/types/tacticsTypes";
 import type { MarketState } from "@/types/transferMarketTypes";
+import type { InboxMessage } from "@/types/inboxTypes";
 
 export interface ISaveDAL {
   // ── Save meta ─────────────────────────────────────────────────────────────
@@ -40,6 +41,11 @@ export interface ISaveDAL {
   // ── Transfer market (AI needs + rotation) ─────────────────────────────────
   readMarket(saveId: string): Promise<MarketState | null>;
   writeMarket(saveId: string, market: MarketState): Promise<void>;
+
+  // ── Inbox ─────────────────────────────────────────────────────────────────
+  readInbox(saveId: string): Promise<InboxMessage[]>;
+  writeInbox(saveId: string, messages: InboxMessage[]): Promise<void>;
+  appendInboxMessage(saveId: string, message: InboxMessage): Promise<void>;
 
   // ── Day logs ──────────────────────────────────────────────────────────────
   readDayLog(saveId: string, date: string): Promise<StoredDayLog | null>;

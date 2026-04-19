@@ -150,12 +150,30 @@ export interface StandingRow extends LeagueTeam {
   form: ("W" | "D" | "L")[];
 }
 
+export type LeagueZoneColor =
+  | "blue"
+  | "orange"
+  | "cyan"
+  | "green"
+  | "red"
+  | "purple";
+
+export interface LeagueZone {
+  id: string;
+  label: string;
+  color: LeagueZoneColor;
+  from?: number;
+  to?: number;
+  fromEnd?: number;
+}
+
 export interface LeagueData {
   slug: string;
   name: string;
   country: string;
   season: string;
   standings: LeagueTeam[];
+  zones?: LeagueZone[];
 }
 
 export function isAttributeId(key: string): key is AttributeId {

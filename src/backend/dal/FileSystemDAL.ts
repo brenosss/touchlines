@@ -6,6 +6,7 @@ import type { TransferRecord } from "@/types/transferTypes";
 import type { StoredDayLog } from "@/types/dayLogTypes";
 import type { TacticsSave } from "@/types/tacticsTypes";
 import type { MarketState } from "@/types/transferMarketTypes";
+import type { InboxMessage } from "@/types/inboxTypes";
 import { mkdir, readdir, rm, unlink } from "fs/promises";
 
 const SAVES_DIR = new URL("../../Data/saves", import.meta.url).pathname;
@@ -24,6 +25,7 @@ function squadPath(saveId: string, league: string, club: string) {
 }
 function tacticsPath(saveId: string)    { return `${SAVES_DIR}/${saveId}/tactics.json`; }
 function marketPath(saveId: string)      { return `${SAVES_DIR}/${saveId}/market.json`; }
+function inboxPath(saveId: string)       { return `${SAVES_DIR}/${saveId}/inbox.json`; }
 function dayLogPath(saveId: string, date: string) {
   const [yyyy, mm] = date.split("-");
   return `${SAVES_DIR}/${saveId}/days/${yyyy}/${mm}/${date}.json`;
@@ -211,6 +213,25 @@ export class FileSystemDAL implements ISaveDAL {
   async writeMarket(saveId: string, market: MarketState): Promise<void> {
     await mkdir(`${SAVES_DIR}/${saveId}`, { recursive: true });
     await Bun.write(marketPath(saveId), JSON.stringify(market, null, 2));
+  }
+
+  // ── Inbox ─────────────────────────────────────────────────────────────────
+
+  async readInbox(saveId: string): Promise<InboxMessage[]> {
+    const file = Bun.file(inboxPath(saveId));
+    if (!(await file.exists())) return [];
+    return file.json() as Promise<InboxMessage[]>;
+  }
+
+  async writeInbox(saveId: string, messages: InboxMessage[]): Promise<void> {
+    await mkdir(`${SAVES_DIR}/${saveId}`, { recursive: true });
+    await Bun.write(inboxPath(saveId), JSON.stringify(messages, null, 2));
+  }
+
+  async appendInboxMessage(saveId: string, message: InboxMessage): Promise<void> {
+    const existing = await this.readInbox(saveId);
+    existing.push(message);
+    await this.writeInbox(saveId, existing);
   }
 
   // ── Day logs ──────────────────────────────────────────────────────────────

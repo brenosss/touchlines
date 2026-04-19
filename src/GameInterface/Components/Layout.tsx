@@ -2,6 +2,8 @@ import { useEffect, useState, type ReactNode } from "react";
 import { TopNavigation } from "@/GameInterface/Components/TopNavigation";
 import { StatusBar } from "@/GameInterface/Components/StatusBar";
 import { DaySummaryModal } from "@/GameInterface/Components/DaySummaryModal";
+import { Modal } from "@/GameInterface/Components/Modal";
+import { InboxScreen } from "@/GameInterface/InboxScreen";
 import { useAdvanceDay } from "@/GameInterface/useAdvanceDay";
 import { useGameSave } from "@/GameInterface/GameSaveProvider";
 import type { LeagueData } from "@/types/playerTypes";
@@ -10,6 +12,7 @@ export function Layout({ children }: { children: ReactNode }) {
   const { session, squad } = useGameSave();
   const { handleAdvanceDay, advancing, dayLog, dismissDayLog } = useAdvanceDay();
   const [leagues, setLeagues] = useState<LeagueData[]>([]);
+  const [isInboxOpen, setIsInboxOpen] = useState(false);
 
   useEffect(() => {
     void fetch("/api/leagues")
@@ -32,7 +35,16 @@ export function Layout({ children }: { children: ReactNode }) {
         {children}
       </main>
 
-      <StatusBar />
+      <StatusBar onOpenInbox={() => setIsInboxOpen(true)} />
+
+      <Modal
+        open={isInboxOpen}
+        onClose={() => setIsInboxOpen(false)}
+        size="xl"
+        panelClassName="h-[80vh] flex flex-col overflow-hidden"
+      >
+        <InboxScreen onClose={() => setIsInboxOpen(false)} />
+      </Modal>
 
       {dayLog && (
         <DaySummaryModal

@@ -31,6 +31,7 @@ import type { TacticsConfig, TacticsSave } from "@/types/tacticsTypes";
 import { getMainRole, MAIN_ROLE_ABBR, getPositionColor, MAIN_ROLE_BADGE_CLASSES } from "@/GameInterface/positionHelpers";
 import { ClubLogo } from "@/GameInterface/Components/ClubLogo";
 import { ratingTextClassDisplay100, ratingTextClass10 } from "@/GameInterface/scoreColors";
+import { autoFillLineup } from "@/Domain/lineupHelpers";
 import {
   FALLBACK_AWAY_ACCENT,
   FALLBACK_HOME_ACCENT,
@@ -225,6 +226,7 @@ function TeamCard({
   tactics,
   logoUrl,
   accentHex,
+  squadUrl,
 }: {
   side: "home" | "away";
   squadName: string;
@@ -235,6 +237,7 @@ function TeamCard({
   tactics: TacticsConfig;
   logoUrl?: string;
   accentHex: string;
+  squadUrl?: string;
 }) {
   const allOrdered = squad ? getOrderedPlayers(squad.players, lineup) : [];
   const starting = allOrdered.slice(0, 11);
@@ -253,15 +256,33 @@ function TeamCard({
     >
       {/* Club header */}
       <div className={`flex items-center gap-3 ${isHome ? "" : "flex-row-reverse"}`}>
-        <ClubLogo
-          logoUrl={logoUrl}
-          className="w-10 h-10 rounded-full shrink-0"
-          imgClassName="w-full h-full object-contain p-1"
-        />
+        {squadUrl ? (
+          <a href={squadUrl} className="shrink-0 rounded-full hover:opacity-80 transition-opacity">
+            <ClubLogo
+              logoUrl={logoUrl}
+              className="w-10 h-10 rounded-full"
+              imgClassName="w-full h-full object-contain p-1"
+            />
+          </a>
+        ) : (
+          <ClubLogo
+            logoUrl={logoUrl}
+            className="w-10 h-10 rounded-full shrink-0"
+            imgClassName="w-full h-full object-contain p-1"
+          />
+        )}
         <div className={`min-w-0 ${isHome ? "" : "text-right"}`}>
-          <h2 className="text-base font-black font-display text-foreground uppercase tracking-wider m-0 leading-tight truncate">
-            {squadName}
-          </h2>
+          {squadUrl ? (
+            <a href={squadUrl} className="no-underline hover:opacity-70 transition-opacity">
+              <h2 className="text-base font-black font-display text-foreground uppercase tracking-wider m-0 leading-tight truncate">
+                {squadName}
+              </h2>
+            </a>
+          ) : (
+            <h2 className="text-base font-black font-display text-foreground uppercase tracking-wider m-0 leading-tight truncate">
+              {squadName}
+            </h2>
+          )}
           <p className="text-[10px] font-bold uppercase tracking-widest m-0" style={{ color: accentHex }}>
             {formation}
           </p>
@@ -801,8 +822,11 @@ export function MatchPreviewScreen() {
   const awaySquadName    = isHome ? opponentName           : session.clubName;
   const homeSquad        = isHome ? matchSetup?.mySquad ?? null : opponentSquad;
   const awaySquad        = isHome ? opponentSquad          : matchSetup?.mySquad ?? null;
-  const homeLineup       = isHome ? myLineup               : [];
-  const awayLineup       = isHome ? []                     : myLineup;
+  const oppAutoLineup = opponentSquad
+    ? autoFillLineup(oppFormationSlots as { role: string; x?: number; y?: number }[], opponentSquad.players)
+    : [];
+  const homeLineup       = isHome ? myLineup               : oppAutoLineup;
+  const awayLineup       = isHome ? oppAutoLineup           : myLineup;
   const homeFormationId  = isHome ? myFormationId          : oppFormationId;
   const awayFormationId  = isHome ? oppFormationId         : myFormationId;
   const homeSlots        = isHome ? myFormationSlots       : oppFormationSlots;
@@ -856,6 +880,7 @@ export function MatchPreviewScreen() {
           tactics={homeTactics}
           logoUrl={homeLogoUrl}
           accentHex={homeHex}
+          squadUrl={isHome ? `/squad/${session.leagueSlug}/${session.clubId}` : (opponentFileSlug ? `/squad/${session.leagueSlug}/${opponentFileSlug}` : undefined)}
         />
 
         {/* VS separator */}
@@ -879,6 +904,7 @@ export function MatchPreviewScreen() {
           tactics={awayTactics}
           logoUrl={awayLogoUrl}
           accentHex={awayHex}
+          squadUrl={isHome ? (opponentFileSlug ? `/squad/${session.leagueSlug}/${opponentFileSlug}` : undefined) : `/squad/${session.leagueSlug}/${session.clubId}`}
         />
       </div>
 

@@ -8,6 +8,12 @@ import type { Fixture, LeagueSeasonState } from "@/types/calendarTypes";
 import { clubSlugFromSquadId, squadIdToClubSlugMap } from "@/backend/squadIdResolve";
 import { findPlayerSquad, isPlayerSquadId } from "@/Domain/clubLookup";
 import {
+  emitInboxMessage,
+  buildDevelopmentMessage,
+  buildTransferInMessage,
+  buildTransferOutMessage,
+} from "@/Domain/inbox/inboxEvents";
+import {
   addOneDay,
   buildMatchEvent,
   buildMatchEventFromRecording,
@@ -208,6 +214,59 @@ export const advanceDayRoutes = {
       );
     }
 
+    // ── Aggregate development messages for user's club ────────────────────────
+    // One message per player per day, merging stat changes across multiple matches.
+    if (playerSquadId) {
+      const aggregated = new Map<
+        string,
+        { playerName: string; changes: Map<string, { from: number; to: number }> }
+      >();
+
+      for (const event of dayEvents) {
+        if (event.kind !== "match") continue;
+        const userSide =
+          event.home === playerSquadId ? "home" :
+          event.away === playerSquadId ? "away" : null;
+        if (!userSide) continue;
+
+        for (const dc of event.developmentChanges) {
+          if (event.playerTeams[dc.playerId] !== userSide) continue;
+
+          let entry = aggregated.get(dc.playerId);
+          if (!entry) {
+            entry = { playerName: dc.playerName, changes: new Map() };
+            aggregated.set(dc.playerId, entry);
+          }
+
+          for (const ch of dc.changes) {
+            const existing = entry.changes.get(ch.stat);
+            if (existing) {
+              existing.to = ch.newValue;
+            } else {
+              entry.changes.set(ch.stat, { from: ch.newValue - ch.delta, to: ch.newValue });
+            }
+          }
+        }
+      }
+
+      for (const [playerId, { playerName, changes }] of aggregated) {
+        const net = Array.from(changes.entries())
+          .map(([attribute, v]) => ({ attribute, from: v.from, to: v.to }))
+          .filter((c) => c.from !== c.to);
+        if (net.length === 0) continue;
+
+        await emitInboxMessage(
+          saveId,
+          buildDevelopmentMessage({
+            date: currentDate,
+            playerId,
+            playerName,
+            changes: net,
+          }),
+        );
+      }
+    }
+
     // ── Training / rest for non-playing teams in ALL active leagues ──────────
     // Determine if it's a rest day for the player's league
     const playerLeagueState = activeLeagues.find((l) => l.leagueSlug === meta.leagueSlug);
@@ -392,6 +451,32 @@ export const advanceDayRoutes = {
         kind: "transfer_ref",
         transferId,
       });
+
+      if (isBuyerPlayer) {
+        await emitInboxMessage(
+          saveId,
+          buildTransferInMessage({
+            date:       currentDate,
+            transferId,
+            playerId:   tx.player.id,
+            playerName: tx.player.name,
+            fromClub:   tx.sellerSquad.name,
+            feeEuros:   tx.fee,
+          }),
+        );
+      } else if (isSellerPlayer) {
+        await emitInboxMessage(
+          saveId,
+          buildTransferOutMessage({
+            date:       currentDate,
+            transferId,
+            playerId:   tx.player.id,
+            playerName: tx.player.name,
+            toClub:     tx.buyerSquad.name,
+            feeEuros:   tx.fee,
+          }),
+        );
+      }
     }
 
     await saveService.saveMarket(saveId, updatedMarket);
@@ -562,6 +647,7 @@ export const advanceDayRoutes = {
             await saveService.saveSquad(saveId, lg, clubSlug, squad);
           }
           await saveService.writeTransfers(saveId, []);
+          await saveService.clearInbox(saveId);
 
           playerBroadcastingCredit += transition.playerBroadcastingCredit;
           seasonEnded = true;
@@ -579,6 +665,7 @@ export const advanceDayRoutes = {
     // Only clear transfers after all leagues that transitioned have archived them
     if (seasonEnded && activeLeagues.length > 0) {
       await saveService.writeTransfers(saveId, []);
+      await saveService.clearInbox(saveId);
     }
 
     // ── Determine next currentDate ─────────────────────────────────────────────

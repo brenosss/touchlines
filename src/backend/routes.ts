@@ -1,6 +1,7 @@
 import { saveRoutes } from "@/backend/saves";
 import { advanceDayRoutes } from "@/backend/advanceDay";
 import { transferRoutes } from "@/backend/transfers";
+import { inboxRoutes } from "@/backend/inbox";
 import { saveService } from "@/backend/SaveService";
 import type { SaveMeta } from "@/backend/SaveService";
 import { readdir } from "fs/promises";
@@ -20,6 +21,7 @@ export const apiRoutes = {
   ...saveRoutes,
   ...advanceDayRoutes,
   ...transferRoutes,
+  ...inboxRoutes,
 
   "/api/logos/:league/:club": async (req: Request & { params: Record<string, string> }) => {
     const { league } = req.params;

@@ -13,6 +13,7 @@ import { DEFAULT_MIN_ENERGY_TO_TRAIN, DEFAULT_TRAINING_INTENSITY } from "@/types
 import { loadSession, saveSession, type GameSession } from "@/GameInterface/gameSession";
 import type { Fixture, SeasonData } from "@/types/calendarTypes";
 import type { Squad } from "@/types/playerTypes";
+import type { InboxMessage } from "@/types/inboxTypes";
 
 export type GameSaveApiResponse = SaveMeta & { season?: SeasonData };
 
@@ -27,12 +28,20 @@ export interface GameSaveContextValue {
   restDays: string[];
   /** Best-known sim date from save or session. */
   currentDate: string;
+  /** Inbox messages for the active save (newest first). Null until first fetch completes. */
+  inboxMessages: InboxMessage[] | null;
+  /** Cached unread count derived from inboxMessages. */
+  unreadInboxCount: number;
   /** Refetch save JSON + club squad; syncs budget, tactics fields, and session storage. */
   refresh: () => Promise<void>;
+  /** Refetch inbox messages only. */
+  refreshInbox: () => Promise<void>;
   /** Persist and broadcast session updates (e.g. after tactics APIs that already wrote to disk). */
   mergeSession: (patch: Partial<GameSession>) => void;
   /** Toggle a future non-game day between "training" and "rest". Optimistically updates local state. */
   toggleDayType: (date: string, type: "training" | "rest") => Promise<void>;
+  /** Update inbox messages locally (after mark-read calls) without refetching. */
+  setInboxMessages: (updater: (prev: InboxMessage[] | null) => InboxMessage[] | null) => void;
 }
 
 const GameSaveContext = createContext<GameSaveContextValue | null>(null);
@@ -64,6 +73,7 @@ export function GameSaveProvider({ children }: { children: ReactNode }) {
   const [save, setSave] = useState<GameSaveApiResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [restDaysOverride, setRestDaysOverride] = useState<string[] | null>(null);
+  const [inboxMessages, setInboxMessagesState] = useState<InboxMessage[] | null>(null);
 
   const mergeSession = useCallback((patch: Partial<GameSession>) => {
     setSession((prev) => {
@@ -100,25 +110,54 @@ export function GameSaveProvider({ children }: { children: ReactNode }) {
     }
   }, [save?.season?.restDays]);
 
+  const refreshInbox = useCallback(async () => {
+    const s = loadSession();
+    if (!s) {
+      setInboxMessagesState(null);
+      return;
+    }
+    try {
+      const res = await fetch(`/api/saves/${s.saveId}/inbox`);
+      if (!res.ok) {
+        setInboxMessagesState(null);
+        return;
+      }
+      const data = (await res.json()) as InboxMessage[];
+      setInboxMessagesState(Array.isArray(data) ? data : []);
+    } catch {
+      setInboxMessagesState(null);
+    }
+  }, []);
+
+  const setInboxMessages = useCallback(
+    (updater: (prev: InboxMessage[] | null) => InboxMessage[] | null) => {
+      setInboxMessagesState((prev) => updater(prev));
+    },
+    [],
+  );
+
   const refresh = useCallback(async () => {
     const s = loadSession();
     if (!s) {
       setSession(null);
       setSquad(null);
       setSave(null);
+      setInboxMessagesState(null);
       setLoading(false);
       return;
     }
 
     setLoading(true);
     try {
-      const [saveRes, squadRes] = await Promise.all([
+      const [saveRes, squadRes, inboxRes] = await Promise.all([
         fetch(`/api/saves/${s.saveId}`),
         fetch(`/api/saves/${s.saveId}/squad/${s.leagueSlug}/${s.clubId}`),
+        fetch(`/api/saves/${s.saveId}/inbox`),
       ]);
 
       const saveJson = saveRes.ok ? ((await saveRes.json()) as GameSaveApiResponse) : null;
       const squadJson = squadRes.ok ? ((await squadRes.json()) as Squad) : null;
+      const inboxJson = inboxRes.ok ? ((await inboxRes.json()) as InboxMessage[]) : null;
 
       let nextSession = s;
       if (saveJson) {
@@ -133,6 +172,7 @@ export function GameSaveProvider({ children }: { children: ReactNode }) {
       setSession(nextSession);
       setSave(saveJson);
       setSquad(squadJson);
+      setInboxMessagesState(Array.isArray(inboxJson) ? inboxJson : null);
       setRestDaysOverride(null);
     } finally {
       setLoading(false);
@@ -152,6 +192,10 @@ export function GameSaveProvider({ children }: { children: ReactNode }) {
     () => save?.currentDate ?? session?.currentDate ?? "",
     [save?.currentDate, session?.currentDate],
   );
+  const unreadInboxCount = useMemo(
+    () => (inboxMessages ?? []).reduce((acc, m) => (m.read ? acc : acc + 1), 0),
+    [inboxMessages],
+  );
 
   const value = useMemo(
     (): GameSaveContextValue => ({
@@ -162,11 +206,30 @@ export function GameSaveProvider({ children }: { children: ReactNode }) {
       fixtures,
       restDays,
       currentDate,
+      inboxMessages,
+      unreadInboxCount,
       refresh,
+      refreshInbox,
       mergeSession,
       toggleDayType,
+      setInboxMessages,
     }),
-    [session, squad, save, loading, fixtures, restDays, currentDate, refresh, mergeSession, toggleDayType],
+    [
+      session,
+      squad,
+      save,
+      loading,
+      fixtures,
+      restDays,
+      currentDate,
+      inboxMessages,
+      unreadInboxCount,
+      refresh,
+      refreshInbox,
+      mergeSession,
+      toggleDayType,
+      setInboxMessages,
+    ],
   );
 
   return <GameSaveContext.Provider value={value}>{children}</GameSaveContext.Provider>;

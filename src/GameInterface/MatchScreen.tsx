@@ -16,6 +16,9 @@ import type { TacticsSave } from "@/types/tacticsTypes";
 import { DEFAULT_TACTICS } from "@/types/tacticsTypes";
 import { loadSession } from "@/GameInterface/gameSession";
 import { formationForSimId } from "@/Domain/matchFormations";
+import { autoFillLineup } from "@/Domain/lineupHelpers";
+import { getFormationSlots } from "@/types/formationSlots";
+import type { FormationShape } from "@/types/formationSlots";
 import { SubstitutionPanel } from "@/GameInterface/SubstitutionPanel";
 
 const MATCH_END_TO_RESULT_MS = 3500;
@@ -140,12 +143,15 @@ export function MatchScreen() {
         applyTeamAttackConfig("B", DEFAULT_TACTICS);
 
         const opponentPlayers = data.opponentSquad?.players ?? data.mySquad.players;
+        const oppSlots = getFormationSlots(data.oppFormation as unknown as FormationShape, "attacking");
+        const oppLineup = autoFillLineup(oppSlots, opponentPlayers);
         const state = createMatchState(
           data.mySquad.players,
           data.myFormation,
           opponentPlayers,
           data.oppFormation,
           data.myLineup,
+          oppLineup,
         );
         initRatings(state.players.map(p => p.id));
         initStats(state.players.map(p => ({ id: p.id, team: p.team })));
