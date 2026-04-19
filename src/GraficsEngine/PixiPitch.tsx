@@ -346,6 +346,7 @@ export function PixiPitch({
       passLabelsCtr.addChild(shotLbl);
 
       const world = new Container();
+      world.sortableChildren = true;
       app.stage.addChild(world);
 
       // ── Game state ──
@@ -411,6 +412,7 @@ export function PixiPitch({
       const ball = new Graphics();
       ball.circle(0, 0, 6).fill(0xffffff);
       ball.circle(0, 0, 6).stroke({ width: 2, color: 0x000000, alpha: 0.25 });
+      ball.zIndex = 10; // always render on top of player sprites
       world.addChild(ball);
 
       // ── Player click handler ──

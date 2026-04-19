@@ -358,12 +358,11 @@ export function MatchScreen() {
   const score = gameState.score ?? { A: 0, B: 0 };
   const decisions = gameState.decisions;
 
-  // Build set of engine IDs that were subbed in (their current engine ID is the outgoing player's ID)
   const subbedInA = new Set(
-    gameState.substitutions.filter((s) => s.team === "A").map((s) => s.playerOutId),
+    gameState.substitutions.filter((s) => s.team === "A").map((s) => s.playerInId),
   );
   const subbedInB = new Set(
-    gameState.substitutions.filter((s) => s.team === "B").map((s) => s.playerOutId),
+    gameState.substitutions.filter((s) => s.team === "B").map((s) => s.playerInId),
   );
 
   return (

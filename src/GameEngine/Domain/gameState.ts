@@ -258,7 +258,7 @@ export function createMatchState(
   lineupB?:   string[],
 ): GameState {
   const teamAResult = buildTeam(playersA, formationA, 'A', 0, lineupA);
-  const teamBResult = buildTeam(playersB, formationB, 'B', 11, lineupB);
+  const teamBResult = buildTeam(playersB, formationB, 'B', 200, lineupB);
   const teamA = teamAResult.starters;
   const teamB = teamBResult.starters;
 
