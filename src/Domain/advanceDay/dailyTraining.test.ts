@@ -211,7 +211,7 @@ describe("buildTrainingEvent", () => {
         intensity: "normal",
       });
 
-      expect(event.effects).toHaveLength(1);
+      expect(event.effects).toHaveLength(2); // all players get an effect entry now
       expect(event.effects[0]!.playerId).toBe("p1");
 
       const p1 = updatedSquad.players.find((p) => p.id === "p1");
@@ -222,9 +222,9 @@ describe("buildTrainingEvent", () => {
       expect(p1?.seasonLog?.fitness).toBe(65.2); // 70 + (-4.8)
       expect(p1?.seasonLog?.morale).toBe(70);    // morale not touched
 
-      // p2 skipped entirely
+      // p2 gets partial rest recovery (40%), not full training
       expect(p2?.seasonLog?.trainingSessions).toBe(0);
-      expect(p2?.seasonLog?.fitness).toBe(50);
+      expect(p2?.seasonLog?.fitness).toBeGreaterThanOrEqual(50); // recovered slightly
     });
   });
 

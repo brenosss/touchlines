@@ -3,12 +3,14 @@ import {
   Wallet, TrendingUp, TrendingDown, Users as UsersIcon,
   Tv, Handshake, Building2,
   AlertTriangle, CreditCard, MapPin, Users, Expand,
+  ArrowDownLeft, ArrowUpRight,
 } from "lucide-react";
 import { PageHeadline } from "@/GameInterface/Components/PageHeadline";
 import { useGameSave } from "@/GameInterface/GameSaveProvider";
 import type { GameSession } from "@/GameInterface/gameSession";
 import type { Squad, RosterPlayer, LeagueData } from "@/types/playerTypes";
 import type { Fixture } from "@/types/calendarTypes";
+import type { TransferRecord } from "@/types/transferTypes";
 import { Player } from "@/Domain/Player";
 import { computeStandings } from "@/Domain/season";
 
@@ -170,6 +172,8 @@ export function FinancesScreen() {
   const { session, squad, loading: saveLoading, refresh, fixtures } = useGameSave();
 
   const [leagues, setLeagues] = useState<LeagueData[]>([]);
+  const [transferIn, setTransferIn] = useState(0);
+  const [transferOut, setTransferOut] = useState(0);
 
   useEffect(() => {
     if (!saveLoading && !session) window.location.href = "/new-game";
@@ -181,6 +185,18 @@ export function FinancesScreen() {
       .then((d: LeagueData[]) => setLeagues(d))
       .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (!session?.saveId) return;
+    fetch(`/api/saves/${session.saveId}/transfers`)
+      .then((r) => r.json())
+      .then((d: { club: TransferRecord[] }) => {
+        const accepted = d.club.filter((t) => t.status === "accepted");
+        setTransferIn(accepted.filter((t) => t.direction === "out").reduce((s, t) => s + t.fee, 0));
+        setTransferOut(accepted.filter((t) => t.direction === "in").reduce((s, t) => s + t.fee, 0));
+      })
+      .catch(() => {});
+  }, [session?.saveId]);
 
   const data = useMemo(
     () => (session ? buildFinanceData(session, squad) : null),
@@ -233,8 +249,8 @@ export function FinancesScreen() {
   const warnings = generateWarnings({ budget: data.budget, weeklyProfitLoss: weeklyPL, wageRatio });
 
   const annualStadiumRevenue = attendance ? attendance.total * TICKET_PRICE * homeGames : 0;
-  const annualSeasonRevenue = data.broadcasting + data.annualCommercial + annualStadiumRevenue;
-  const annualSeasonExpenses = data.annualPlayerSalary + data.annualOperational;
+  const annualSeasonRevenue = data.broadcasting + data.annualCommercial + annualStadiumRevenue + transferIn;
+  const annualSeasonExpenses = data.annualPlayerSalary + data.annualOperational + transferOut;
 
   return (
     <main className="flex-1 p-4 lg:p-6 overflow-auto">
@@ -288,6 +304,7 @@ export function FinancesScreen() {
               annualStadium={annualStadiumRevenue}
               homeGames={homeGames}
               weeklyCommercial={data.weeklyCommercial}
+              transferIn={transferIn}
               seasonTotal={annualSeasonRevenue}
             />
             <ExpensesBreakdown
@@ -295,6 +312,7 @@ export function FinancesScreen() {
               weeklyOperational={data.weeklyOperational}
               annualPlayerSalary={data.annualPlayerSalary}
               annualOperational={data.annualOperational}
+              transferOut={transferOut}
               seasonTotal={annualSeasonExpenses}
             />
           </div>
@@ -335,23 +353,23 @@ function OverviewCard({
 }
 
 function RevenueBreakdown({
-  broadcasting, annualCommercial, annualStadium, homeGames, weeklyCommercial, seasonTotal,
+  broadcasting, annualCommercial, annualStadium, homeGames, weeklyCommercial, transferIn, seasonTotal,
 }: {
   broadcasting: number;
   annualCommercial: number;
   annualStadium: number;
   homeGames: number;
   weeklyCommercial: number;
+  transferIn: number;
   seasonTotal: number;
 }) {
   // All bars on the same annual scale
-  const maxBar = Math.max(broadcasting, annualCommercial, annualStadium, 1);
+  const maxBar = Math.max(broadcasting, annualCommercial, annualStadium, transferIn, 1);
   const items = [
     {
       label: "Broadcasting",
       sub: "season payment",
       annual: broadcasting,
-      weekly: null as number | null,
       icon: Tv,
       iconBg: "bg-blue-500/20",
       iconColor: "text-blue-400",
@@ -361,7 +379,6 @@ function RevenueBreakdown({
       label: "Commercial",
       sub: `${formatCurrency(weeklyCommercial)}/wk × 52`,
       annual: annualCommercial,
-      weekly: weeklyCommercial,
       icon: Handshake,
       iconBg: "bg-purple-500/20",
       iconColor: "text-purple-400",
@@ -371,11 +388,19 @@ function RevenueBreakdown({
       label: "Stadium",
       sub: `~${homeGames} home games`,
       annual: annualStadium,
-      weekly: null,
       icon: Building2,
       iconBg: "bg-emerald-500/20",
       iconColor: "text-emerald-400",
       barColor: "bg-emerald-500",
+    },
+    {
+      label: "Transfers In",
+      sub: transferIn > 0 ? "player sales" : "no sales",
+      annual: transferIn,
+      icon: ArrowDownLeft,
+      iconBg: "bg-teal-500/20",
+      iconColor: "text-teal-400",
+      barColor: "bg-teal-500",
     },
   ];
 
@@ -419,31 +444,39 @@ function RevenueBreakdown({
 }
 
 function ExpensesBreakdown({
-  weeklyPlayerSalary, weeklyOperational, annualPlayerSalary, annualOperational, seasonTotal,
+  weeklyPlayerSalary, weeklyOperational, annualPlayerSalary, annualOperational, transferOut, seasonTotal,
 }: {
   weeklyPlayerSalary: number;
   weeklyOperational: number;
   annualPlayerSalary: number;
   annualOperational: number;
+  transferOut: number;
   seasonTotal: number;
 }) {
   const weeklyTotal = weeklyPlayerSalary + weeklyOperational;
   // All bars on annual scale
-  const maxBar = Math.max(annualPlayerSalary, annualOperational, 1);
+  const maxBar = Math.max(annualPlayerSalary, annualOperational, transferOut, 1);
   const items = [
     {
       label: "Player Salaries",
-      weekly: weeklyPlayerSalary,
+      sub: `${formatCurrency(weeklyPlayerSalary)}/wk`,
       annual: annualPlayerSalary,
       icon: Users,
       color: "bg-red-500",
     },
     {
       label: "Operational (10%)",
-      weekly: weeklyOperational,
+      sub: `${formatCurrency(weeklyOperational)}/wk`,
       annual: annualOperational,
       icon: Building2,
       color: "bg-orange-500",
+    },
+    {
+      label: "Transfers Out",
+      sub: transferOut > 0 ? "player purchases" : "no purchases",
+      annual: transferOut,
+      icon: ArrowUpRight,
+      color: "bg-amber-500",
     },
   ];
 
@@ -466,7 +499,7 @@ function ExpensesBreakdown({
                   </div>
                   <div>
                     <span className="text-xs text-muted-foreground">{item.label}</span>
-                    <span className="text-[10px] text-muted-foreground/50 ml-1.5">{formatCurrency(item.weekly)}/wk</span>
+                    <span className="text-[10px] text-muted-foreground/50 ml-1.5">{item.sub}</span>
                   </div>
                 </div>
                 <span className="text-sm font-semibold text-foreground">{formatCurrency(item.annual)}</span>

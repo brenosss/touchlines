@@ -12,6 +12,9 @@ import {
 } from "@/types/developmentTypes";
 import { ensureSeasonLog } from "@/Domain/advanceDay/seasonLog";
 import { isPlayerSquadId } from "@/Domain/clubLookup";
+import { rollRestOutcome } from "@/Domain/advanceDay/dailyRest";
+
+const INELIGIBLE_RECOVERY_FRACTION = 0.4;
 
 export const MAX_TRAINING_POINTS = 5;
 
@@ -93,23 +96,29 @@ export function buildTrainingEvent(
   squad: Squad,
   policy: { minEnergyToTrain: number; intensity: TrainingIntensity },
 ): TrainingResult {
-  const eligible = squad.players.filter((p) => {
-    const pl = ensureSeasonLog(p);
-    return (pl.seasonLog?.fitness ?? 0) >= policy.minEnergyToTrain;
-  });
+  const eligibleIds = new Set(
+    squad.players
+      .filter((p) => (ensureSeasonLog(p).seasonLog?.fitness ?? 0) >= policy.minEnergyToTrain)
+      .map((p) => String(p.id)),
+  );
 
-  const effects = eligible.map((p) => {
-    const { fitnessDelta, trainingPoints } = rollTrainingOutcome(
-      policy.intensity,
-      p.age,
-      Math.random,
-      isGoalkeeperPlayer(p.positions),
-    );
+  const effects = squad.players.map((p) => {
+    if (eligibleIds.has(String(p.id))) {
+      const { fitnessDelta, trainingPoints } = rollTrainingOutcome(
+        policy.intensity,
+        p.age,
+        Math.random,
+        isGoalkeeperPlayer(p.positions),
+      );
+      return { playerId: String(p.id), name: p.name, fitnessDelta, trainingPoints };
+    }
+    // Ineligible players get partial rest recovery instead of training.
+    const { fitnessDelta: restDelta } = rollRestOutcome(p.age);
     return {
       playerId: String(p.id),
       name: p.name,
-      fitnessDelta,
-      trainingPoints,
+      fitnessDelta: +(restDelta * INELIGIBLE_RECOVERY_FRACTION).toFixed(1),
+      trainingPoints: 0,
     };
   });
 
@@ -122,10 +131,12 @@ export function buildTrainingEvent(
       const log = { ...pl.seasonLog! };
       const eff = effectMap.get(String(p.id));
       if (eff) {
-        log.trainingSessions = Math.min(
-          MAX_TRAINING_POINTS,
-          +(log.trainingSessions + eff.trainingPoints).toFixed(2),
-        );
+        if (eff.trainingPoints > 0) {
+          log.trainingSessions = Math.min(
+            MAX_TRAINING_POINTS,
+            +(log.trainingSessions + eff.trainingPoints).toFixed(2),
+          );
+        }
         log.fitness = Math.min(100, Math.max(0, +(log.fitness + eff.fitnessDelta).toFixed(1)));
       }
       return { ...pl, seasonLog: log };

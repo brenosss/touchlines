@@ -17,10 +17,10 @@ import { useGameSave } from "@/GameInterface/GameSaveProvider";
 import { getMainRole } from "@/GameInterface/positionHelpers";
 
 interface Props {
-  dayLog: DayLog;
+  dayLog:    DayLog;
   onDismiss: () => void;
   mySquadId: string;
-  leagues: LeagueData[];
+  leagues:   LeagueData[];
 }
 
 function formatDate(dateStr: string): string {
@@ -42,97 +42,6 @@ function seasonLabel(year: number | undefined): string {
   if (year == null || !Number.isFinite(year)) return "SEASON —";
   const yy = String(year).slice(-2).padStart(2, "0");
   return `SEASON ${yy}`;
-}
-
-function primaryRoleLabel(positions: string[]): string {
-  const p = positions[0] ?? "CM";
-  if (positions.includes("GK") || p === "GK") return "Goalkeeper";
-  if (p === "ST" || p === "CF") return "Striker";
-  const main = getMainRole(p);
-  switch (main) {
-    case "Defender":
-      return "Defender";
-    case "Midfielder":
-      return "Midfielder";
-    case "Forward":
-      return "Forward";
-    default:
-      return "Goalkeeper";
-  }
-}
-
-function playerInitials(name: string): string {
-  const parts = name.trim().split(/\s+/u).filter(Boolean);
-  if (parts.length === 0) return "?";
-  if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase();
-  return (parts[0]![0]! + parts[parts.length - 1]![0]!).toUpperCase();
-}
-
-/** Training: fitness cost is always ≤ 0. */
-function trainingFitnessLabel(delta: number): { text: string; tone: "neg" | "neu" } {
-  const a = Math.abs(delta);
-  if (a < 0.05) return { text: "No change", tone: "neu" };
-  if (a < 4) return { text: "Light fatigue", tone: "neg" };
-  if (a < 8) return { text: "Fatigued", tone: "neg" };
-  return { text: "Drained", tone: "neg" };
-}
-
-/** Training: points gained (session form). */
-function trainingPointsLabel(points: number): { text: string; tone: "pos" | "neu" } {
-  if (points < 0.05) return { text: "Flat", tone: "neu" };
-  if (points < 1) return { text: "Small improvement", tone: "pos" };
-  if (points < 1.75) return { text: "Good progress", tone: "pos" };
-  if (points < 2.5) return { text: "Great progress", tone: "pos" };
-  return { text: "Huge improvement", tone: "pos" };
-}
-
-/** Rest: fitness recovery is always ≥ 0. */
-function restFitnessLabel(delta: number): { text: string; tone: "pos" | "neu" } {
-  if (delta < 0.05) return { text: "No change", tone: "neu" };
-  if (delta < 6) return { text: "Refreshed", tone: "pos" };
-  if (delta < 11) return { text: "Recovery", tone: "pos" };
-  return { text: "Strong recovery", tone: "pos" };
-}
-
-/** Rest: training points lost (always ≤ 0). */
-function restReadinessLabel(pointsDelta: number): { text: string; tone: "neg" | "neu" } {
-  const a = Math.abs(pointsDelta);
-  if (a < 0.05) return { text: "Sharpness held", tone: "neu" };
-  if (a < 1) return { text: "Minor rust", tone: "neg" };
-  return { text: "Sharpness faded", tone: "neg" };
-}
-
-type OutcomeTone = "pos" | "neg" | "neu";
-
-function toneClass(tone: OutcomeTone): string {
-  switch (tone) {
-    case "pos":
-      return "text-emerald-400";
-    case "neg":
-      return "text-red-400";
-    default:
-      return "text-muted-foreground";
-  }
-}
-
-function OutcomePhrase({
-  text,
-  tone,
-  className = "",
-}: {
-  text: string;
-  tone: OutcomeTone;
-  className?: string;
-}) {
-  const Icon = tone === "pos" ? TrendingUp : tone === "neg" ? TrendingDown : Minus;
-  return (
-    <span
-      className={`inline-flex items-center justify-end gap-1 font-bold text-[10px] leading-tight text-right ${toneClass(tone)} ${className}`}
-    >
-      <Icon className="w-3 h-3 shrink-0 opacity-90" />
-      <span className="break-words">{text}</span>
-    </span>
-  );
 }
 
 /** Single badge for the active day type only (no inactive option shown). */
@@ -160,11 +69,78 @@ function DayModeBadge({ mode }: { mode: "training" | "rest" }) {
   );
 }
 
+function primaryRoleLabel(positions: string[]): string {
+  const p = positions[0] ?? "CM";
+  if (positions.includes("GK") || p === "GK") return "Goalkeeper";
+  if (p === "ST" || p === "CF") return "Striker";
+  const main = getMainRole(p);
+  switch (main) {
+    case "Defender":   return "Defender";
+    case "Midfielder": return "Midfielder";
+    case "Forward":    return "Forward";
+    default:           return "Goalkeeper";
+  }
+}
+
+function playerInitials(name: string): string {
+  const parts = name.trim().split(/\s+/u).filter(Boolean);
+  if (parts.length === 0) return "?";
+  if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase();
+  return (parts[0]![0]! + parts[parts.length - 1]![0]!).toUpperCase();
+}
+
+function trainingFitnessLabel(delta: number): { text: string; tone: "neg" | "neu" } {
+  const a = Math.abs(delta);
+  if (a < 0.05) return { text: "No change", tone: "neu" };
+  if (a < 4)    return { text: "Light fatigue", tone: "neg" };
+  if (a < 8)    return { text: "Fatigued", tone: "neg" };
+  return { text: "Drained", tone: "neg" };
+}
+
+function trainingPointsLabel(points: number): { text: string; tone: "pos" | "neu" } {
+  if (points < 0.05) return { text: "Flat", tone: "neu" };
+  if (points < 1)    return { text: "Small improvement", tone: "pos" };
+  if (points < 1.75) return { text: "Good progress", tone: "pos" };
+  if (points < 2.5)  return { text: "Great progress", tone: "pos" };
+  return { text: "Huge improvement", tone: "pos" };
+}
+
+function restFitnessLabel(delta: number): { text: string; tone: "pos" | "neu" } {
+  if (delta < 0.05) return { text: "No change", tone: "neu" };
+  if (delta < 6)    return { text: "Refreshed", tone: "pos" };
+  if (delta < 11)   return { text: "Recovery", tone: "pos" };
+  return { text: "Strong recovery", tone: "pos" };
+}
+
+function restReadinessLabel(pointsDelta: number): { text: string; tone: "neg" | "neu" } {
+  const a = Math.abs(pointsDelta);
+  if (a < 0.05) return { text: "Sharpness held", tone: "neu" };
+  if (a < 1)    return { text: "Minor rust", tone: "neg" };
+  return { text: "Sharpness faded", tone: "neg" };
+}
+
+type OutcomeTone = "pos" | "neg" | "neu";
+
+function toneClass(tone: OutcomeTone): string {
+  switch (tone) {
+    case "pos": return "text-emerald-400";
+    case "neg": return "text-red-400";
+    default:    return "text-muted-foreground";
+  }
+}
+
+function OutcomePhrase({ text, tone, className = "" }: { text: string; tone: OutcomeTone; className?: string }) {
+  const Icon = tone === "pos" ? TrendingUp : tone === "neg" ? TrendingDown : Minus;
+  return (
+    <span className={`inline-flex items-center justify-end gap-1 font-bold text-[10px] leading-tight text-right ${toneClass(tone)} ${className}`}>
+      <Icon className="w-3 h-3 shrink-0 opacity-90" />
+      <span className="break-words">{text}</span>
+    </span>
+  );
+}
+
 function SquadTrainingRestCard({
-  mode,
-  teamName,
-  effects,
-  playerById,
+  mode, teamName, effects, playerById,
 }: {
   mode: "training" | "rest";
   teamName: string;
@@ -172,23 +148,14 @@ function SquadTrainingRestCard({
   playerById: Map<string, RosterPlayer>;
 }) {
   const squadTitle = teamName.trim().toUpperCase() || "YOUR SQUAD";
-  const col2 = "Training";
-
   return (
     <div className="rounded-2xl overflow-hidden border border-border/80 bg-gradient-to-b from-secondary/25 to-background/80 shadow-[inset_0_1px_0_oklch(1_0_0/0.06)]">
       <div className="grid grid-cols-[2.5rem_minmax(0,1fr)_minmax(4.75rem,1fr)_minmax(4.75rem,1fr)] gap-x-2 items-center px-3 sm:px-4 py-3 border-b border-border/60 bg-black/20">
         <div aria-hidden />
-        <span className="text-[10px] font-black tracking-[0.2em] text-foreground min-w-0 truncate">
-          {squadTitle}
-        </span>
-        <span className="text-[9px] font-bold uppercase tracking-widest text-muted-foreground/70 text-right">
-          Fitness
-        </span>
-        <span className="text-[9px] font-bold uppercase tracking-widest text-muted-foreground/70 text-right">
-          {col2}
-        </span>
+        <span className="text-[10px] font-black tracking-[0.2em] text-foreground min-w-0 truncate">{squadTitle}</span>
+        <span className="text-[9px] font-bold uppercase tracking-widest text-muted-foreground/70 text-right">Fitness</span>
+        <span className="text-[9px] font-bold uppercase tracking-widest text-muted-foreground/70 text-right">Training</span>
       </div>
-
       <div className="divide-y divide-border/40">
         {effects.length === 0 ? (
           <div className="px-4 py-6 text-center text-xs text-muted-foreground">No players in this session.</div>
@@ -197,33 +164,24 @@ function SquadTrainingRestCard({
             const p = playerById.get(String(e.playerId));
             const role = p ? primaryRoleLabel(p.positions) : "—";
             const initials = playerInitials(e.name);
-
             let fit: { text: string; tone: OutcomeTone };
             let second: { text: string; tone: OutcomeTone };
-
             if (mode === "training") {
               const te = e as TrainingEffect;
               const f = trainingFitnessLabel(te.fitnessDelta);
               const t = trainingPointsLabel(te.trainingPoints);
-              fit = { text: f.text, tone: f.tone === "neu" ? "neu" : "neg" };
+              fit    = { text: f.text, tone: f.tone === "neu" ? "neu" : "neg" };
               second = { text: t.text, tone: t.tone === "neu" ? "neu" : "pos" };
             } else {
               const re = e as RestEffect;
               const f = restFitnessLabel(re.fitnessDelta);
               const r = restReadinessLabel(re.pointsDelta);
-              fit = { text: f.text, tone: f.tone === "neu" ? "neu" : "pos" };
+              fit    = { text: f.text, tone: f.tone === "neu" ? "neu" : "pos" };
               second = { text: r.text, tone: r.tone === "neu" ? "neu" : "neg" };
             }
-
             return (
-              <div
-                key={`${e.playerId}-${i}`}
-                className="grid grid-cols-[2.5rem_minmax(0,1fr)_minmax(4.75rem,1fr)_minmax(4.75rem,1fr)] gap-x-2 items-center px-3 sm:px-4 py-3"
-              >
-                <div
-                  className="w-10 h-10 rounded-full shrink-0 flex items-center justify-center text-[11px] font-black text-primary-foreground bg-gradient-to-br from-primary/80 to-primary/40 border border-primary/50 shadow-sm"
-                  aria-hidden
-                >
+              <div key={`${e.playerId}-${i}`} className="grid grid-cols-[2.5rem_minmax(0,1fr)_minmax(4.75rem,1fr)_minmax(4.75rem,1fr)] gap-x-2 items-center px-3 sm:px-4 py-3">
+                <div className="w-10 h-10 rounded-full shrink-0 flex items-center justify-center text-[11px] font-black text-primary-foreground bg-gradient-to-br from-primary/80 to-primary/40 border border-primary/50 shadow-sm" aria-hidden>
                   {initials}
                 </div>
                 <div className="min-w-0">
@@ -373,9 +331,7 @@ export function DaySummaryModal({ dayLog, onDismiss, mySquadId, leagues }: Props
   const playerById = useMemo(() => {
     const m = new Map<string, RosterPlayer>();
     if (squad?.players) {
-      for (const p of squad.players) {
-        m.set(String(p.id), p);
-      }
+      for (const p of squad.players) m.set(String(p.id), p);
     }
     return m;
   }, [squad]);
@@ -462,7 +418,7 @@ export function DaySummaryModal({ dayLog, onDismiss, mySquadId, leagues }: Props
                   key={`training-${e.squadId}`}
                   mode="training"
                   teamName={teamDisplayNameFromLeagues(e.squadId, leagues)}
-                  effects={e.effects}
+                  effects={e.effects ?? []}
                   playerById={playerById}
                 />
               ))}
@@ -477,7 +433,7 @@ export function DaySummaryModal({ dayLog, onDismiss, mySquadId, leagues }: Props
                   key={`rest-${e.squadId}`}
                   mode="rest"
                   teamName={teamDisplayNameFromLeagues(e.squadId, leagues)}
-                  effects={e.effects}
+                  effects={e.effects ?? []}
                   playerById={playerById}
                 />
               ))}

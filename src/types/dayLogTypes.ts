@@ -73,9 +73,9 @@ export interface MatchEvent {
 // ── Training event ─────────────────────────────────────────────────────────
 
 export interface TrainingEffect {
-  playerId:      string;
-  name:          string;
-  fitnessDelta:  number;
+  playerId:       string;
+  name:           string;
+  fitnessDelta:   number;
   trainingPoints: number;
 }
 
@@ -100,6 +100,11 @@ export interface RestEvent {
   effects: RestEffect[];
 }
 
+// ── Stored variants (disk only — no per-player deltas) ──────────────────────
+
+export type StoredTrainingEvent = Omit<TrainingEvent, "effects">;
+export type StoredRestEvent     = Omit<RestEvent, "effects">;
+
 // ── Transfer event (resolved / API-facing) ──────────────────────────────────
 
 export interface TransferEvent {
@@ -123,7 +128,7 @@ export interface TransferRef {
 
 // ── Stored on disk: TransferRef instead of full TransferEvent ───────────────
 
-export type StoredDayEvent = MatchEvent | TrainingEvent | RestEvent | TransferRef;
+export type StoredDayEvent = MatchEvent | StoredTrainingEvent | StoredRestEvent | TransferRef;
 
 export interface StoredDayLog {
   saveId: string;

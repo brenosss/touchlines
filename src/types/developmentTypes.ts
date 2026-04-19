@@ -2,7 +2,7 @@
 
 export type TrainingIntensity = "light" | "normal" | "heavy";
 
-export const DEFAULT_MIN_ENERGY_TO_TRAIN = 60;
+export const DEFAULT_MIN_ENERGY_TO_TRAIN = 85;
 
 export const DEFAULT_TRAINING_INTENSITY: TrainingIntensity = "normal";
 

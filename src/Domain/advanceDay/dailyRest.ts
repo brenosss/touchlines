@@ -48,12 +48,7 @@ export function rollRestOutcome(
 export function buildRestEvent(squadId: string, squad: Squad): RestResult {
   const effects = squad.players.map((p) => {
     const { fitnessDelta, pointsDelta } = rollRestOutcome(p.age);
-    return {
-      playerId: String(p.id),
-      name: p.name,
-      fitnessDelta,
-      pointsDelta,
-    };
+    return { playerId: String(p.id), name: p.name, fitnessDelta, pointsDelta };
   });
 
   const effectMap = new Map(effects.map((e) => [e.playerId, e]));

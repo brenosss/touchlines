@@ -12,14 +12,14 @@ import type { GamePlayer, GameState, PlayerStats } from '@/GameEngine/types';
  * Reference: move was 0.004/tick ÷ 0.3 game-s/tick ≈ 0.0133/game-s.
  */
 export const STAMINA_COST = {
-  move:         0.0133,
-  pass:         0.0333,
-  shot:         0.1667,
-  tackle:       0.1667,
-  interception: 0.1667,
-  gkSave:       0.3333,
-  carry:        0.1667,
-  press:        0.2000,
+  move:         0.0106,
+  pass:         0.0267,
+  shot:         0.1334,
+  tackle:       0.1334,
+  interception: 0.1334,
+  gkSave:       0.2666,
+  carry:        0.1334,
+  press:        0.1600,
 } as const;
 
 export type StaminaAction = keyof typeof STAMINA_COST;

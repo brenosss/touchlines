@@ -2,7 +2,7 @@ import { randomUUID } from "crypto";
 import { saveService } from "@/backend/SaveService";
 import { executeTransferFee } from "@/backend/FinancialService";
 import type { LeagueTeam, Squad } from "@/types/playerTypes";
-import type { StoredDayLog } from "@/types/dayLogTypes";
+import type { StoredDayLog, TrainingEvent, RestEvent } from "@/types/dayLogTypes";
 import type { TransferRecord } from "@/types/transferTypes";
 import type { Fixture, LeagueSeasonState } from "@/types/calendarTypes";
 import { clubSlugFromSquadId, squadIdToClubSlugMap } from "@/backend/squadIdResolve";
@@ -118,7 +118,7 @@ export const advanceDayRoutes = {
     const leagueData = await getLeagueData();
     const activeLeagues = meta.activeLeagues ?? [];
 
-    const dayEvents: StoredDayLog["events"] = [];
+    const dayEvents: Array<StoredDayLog["events"][number] | TrainingEvent | RestEvent> = [];
     const squadWrites: Array<{ league: string; club: string; squad: Squad }> = [];
     const teamsPlayingToday = new Set<string>(); // squadIds that have a match today
 
@@ -306,8 +306,18 @@ export const advanceDayRoutes = {
     }
 
     // ── Write day log ────────────────────────────────────────────────────────
-    const dayLog: StoredDayLog = { saveId, date: currentDate, events: dayEvents };
-    await saveService.writeDayLog(saveId, currentDate, dayLog);
+    // Strip per-player effects from training/rest events before persisting — effects
+    // are only needed for the immediate API response, not stored on disk.
+    const storedEvents: StoredDayLog["events"] = dayEvents.map((e) => {
+      if (e.kind === "training" || e.kind === "rest") {
+        // eslint-disable-next-line @typescript-eslint/no-unused-vars
+        const { effects: _drop, ...stored } = e as (TrainingEvent | RestEvent);
+        return stored;
+      }
+      return e as StoredDayLog["events"][number];
+    });
+    const dayLog = { saveId, date: currentDate, events: dayEvents };
+    await saveService.writeDayLog(saveId, currentDate, { saveId, date: currentDate, events: storedEvents });
 
     // ── Transfer market tick ─────────────────────────────────────────────────
     let workingMeta = meta;
@@ -581,8 +591,10 @@ export const advanceDayRoutes = {
     });
 
     const resolved = await saveService.resolveDayLog(saveId, currentDate);
+    const transferEvents = (resolved?.events ?? []).filter((e) => e.kind === "transfer");
     return Response.json({
-      ...(resolved ?? dayLog),
+      ...dayLog,
+      events: [...dayLog.events, ...transferEvents],
       newDate: updatedMeta.currentDate,
       ...(seasonEnded ? { seasonEnded: true as const, archiveYear } : {}),
     });

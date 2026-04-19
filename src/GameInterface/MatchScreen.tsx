@@ -30,6 +30,7 @@ import { GoalOverlay } from "@/GameInterface/GoalOverlay";
 import { MatchOverlay } from "@/GameInterface/MatchOverlay";
 import { buildPlayedMatchRecording } from "@/GameInterface/buildPlayedMatchRecording";
 import { resolveMatchTeamKitColors } from "@/GameInterface/matchTeamColors";
+import { getBroadcastLine, onBroadcastLine } from "@/GameInterface/Broadcast/BroadcastLog";
 
 const PITCH_W = 640;
 const PITCH_H = 400;
@@ -77,6 +78,7 @@ export function MatchScreen() {
   const [matchOverlay, setMatchOverlay] = useState<"halfTime" | "matchEnd" | null>(null);
   const [ratings, setRatings] = useState<Record<number, number>>(() => getAllRatings());
   const [selectedPlayerId, setSelectedPlayerId] = useState<number | null>(null);
+  const [broadcastLine, setBroadcastLine] = useState(() => getBroadcastLine());
   const goalTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const overlayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const matchEndFinalizeRef = useRef(false);
@@ -288,6 +290,10 @@ export function MatchScreen() {
   }, []);
 
   useEffect(() => {
+    return onBroadcastLine(setBroadcastLine);
+  }, []);
+
+  useEffect(() => {
     setDebugMode(debug);
   }, [debug]);
 
@@ -483,6 +489,14 @@ export function MatchScreen() {
               teamBColor={matchKitColors.teamB}
             />
           </div>
+          {/* Broadcast ticker */}
+          <div className="px-4 py-2 border-t border-border bg-card/40">
+            <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest mr-2">Broadcast</span>
+            <span className="text-sm text-foreground">
+              {broadcastLine || <span className="text-muted-foreground italic">Waiting for action…</span>}
+            </span>
+          </div>
+
           {showStats && (
             <StatsPanel
               players={gameState.players}
