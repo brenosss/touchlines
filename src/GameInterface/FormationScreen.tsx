@@ -1,19 +1,13 @@
-import { useState, useEffect, useRef, useCallback } from "react";
-import { Gauge, Shield, ArrowLeftRight, TrendingUp, Save, Users, UserPlus, Star, Zap, AlertTriangle } from "lucide-react";
+import { useState, useEffect } from "react";
+import { Save, Users, UserPlus, Star, Zap, AlertTriangle, CheckCircle2, XCircle } from "lucide-react";
 import { PageHeadline } from "@/GameInterface/Components/PageHeadline";
-import { updateSaveFormation, updateSaveTactics, saveFormationAndTactics } from "@/GameInterface/gameSession";
+import { updateSaveFormation, updateSaveTacticalStyle, saveFormationAndTactics } from "@/GameInterface/gameSession";
 import { useGameSave } from "@/GameInterface/GameSaveProvider";
-import type { GameSession } from "@/GameInterface/gameSession";
 import { getFormationSlots } from "@/types/formationSlots";
 import type { FormationSlot } from "@/types/formationSlots";
 import { SUPPORTED_FORMATIONS } from "@/GameEngine/Domain/SetPieceLayouts";
-import {
-  PRESSING_OPTIONS,
-  DEFENSIVE_LINE_OPTIONS,
-  WIDTH_OPTIONS,
-  BUILD_UP_OPTIONS,
-} from "@/types/tacticsTypes";
-import type { PressingStyle, DefensiveLine, TeamWidth, BuildUpStyle, TacticsSave } from "@/types/tacticsTypes";
+import { TACTICAL_STYLE_OPTIONS, DEFAULT_TACTICAL_STYLE } from "@/types/tacticsTypes";
+import type { TacticalStyle, TacticsSave } from "@/types/tacticsTypes";
 import type { Squad, RosterPlayer } from "@/types/playerTypes";
 import { Player } from "@/Domain/Player";
 import { getMainRole, MAIN_ROLE_ABBR } from "@/GameInterface/positionHelpers";
@@ -36,17 +30,6 @@ const FORMATION_BLURBS: Record<string, string> = {
   "4-4-2": "Paired strikers backed by a balanced flat four across midfield.",
   "3-5-2": "Five midfielders dominate possession with wing-backs providing width.",
 };
-
-const TACTIC_META: {
-  key: string;
-  title: string;
-  icon: typeof Gauge;
-}[] = [
-  { key: "pressing_style", title: "Pressing Style", icon: Gauge },
-  { key: "defensive_line", title: "Defensive Line", icon: Shield },
-  { key: "width", title: "Team Width", icon: ArrowLeftRight },
-  { key: "build_up", title: "Build-up Style", icon: TrendingUp },
-];
 
 function getEnergyColor(energy: number) {
   if (energy >= 80) return "bg-emerald-500";
@@ -90,11 +73,7 @@ export function FormationScreen() {
         if (t.lineup?.length) setLineup(t.lineup);
         mergeSession({
           formation: t.formation,
-          pressing_style: t.pressing_style,
-          defensive_line: t.defensive_line,
-          width: t.width,
-          build_up: t.build_up,
-          offside_trap: t.offside_trap,
+          tactical_style: t.tactical_style,
         });
         setLineupReady(true);
       })
@@ -147,11 +126,11 @@ export function FormationScreen() {
     }
   }
 
-  async function handleTacticsChange(patch: Partial<GameSession>) {
-    if (!session || tacticsUpdating) return;
+  async function handleStyleChange(style: TacticalStyle) {
+    if (!session || tacticsUpdating || session.tactical_style === style) return;
     setTacticsUpdating(true);
     try {
-      const updated = await updateSaveTactics(session.saveId, patch);
+      const updated = await updateSaveTacticalStyle(session.saveId, style);
       mergeSession(updated);
     } finally {
       setTacticsUpdating(false);
@@ -173,11 +152,7 @@ export function FormationScreen() {
       const toSave = starting11Ids.slice(0, 11);
       const updated = await saveFormationAndTactics(session.saveId, {
         formation:      formationId,
-        pressing_style: session.pressing_style,
-        defensive_line: session.defensive_line,
-        width:          session.width,
-        build_up:       session.build_up,
-        offside_trap:   session.offside_trap,
+        tactical_style: session.tactical_style ?? DEFAULT_TACTICAL_STYLE,
         lineup:         toSave,
       });
       mergeSession(updated);
@@ -222,12 +197,7 @@ export function FormationScreen() {
     setBenchTab("starting");
   }
 
-  const tacticConfigs = [
-    { meta: TACTIC_META[0]!, options: PRESSING_OPTIONS, value: session?.pressing_style, onChange: (v: string) => handleTacticsChange({ pressing_style: v as PressingStyle }) },
-    { meta: TACTIC_META[1]!, options: DEFENSIVE_LINE_OPTIONS, value: session?.defensive_line, onChange: (v: string) => handleTacticsChange({ defensive_line: v as DefensiveLine }) },
-    { meta: TACTIC_META[2]!, options: WIDTH_OPTIONS, value: session?.width, onChange: (v: string) => handleTacticsChange({ width: v as TeamWidth }) },
-    { meta: TACTIC_META[3]!, options: BUILD_UP_OPTIONS, value: session?.build_up, onChange: (v: string) => handleTacticsChange({ build_up: v as BuildUpStyle }) },
-  ];
+  const activeStyle: TacticalStyle = session?.tactical_style ?? DEFAULT_TACTICAL_STYLE;
 
   const parts = formationId.split("-").map(Number);
   const defenders = parts[0] ?? 0;
@@ -469,23 +439,56 @@ export function FormationScreen() {
             </div>
           </div>
 
-          {/* Tactical Settings */}
+          {/* Tactical Style */}
           <div className="card-arcade rounded-xl p-5">
             <h3 className="font-display font-bold text-sm uppercase tracking-wider text-primary mb-6">
-              Tactical Settings
+              Tactical Style
             </h3>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-              {tacticConfigs.map(({ meta, options, value, onChange }) => (
-                <TacticSlider
-                  key={meta.key}
-                  icon={meta.icon}
-                  title={meta.title}
-                  options={options}
-                  value={value ?? options[1]?.value ?? ""}
-                  onChange={onChange}
-                  disabled={tacticsUpdating}
-                />
-              ))}
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+              {TACTICAL_STYLE_OPTIONS.map((opt) => {
+                const isActive = activeStyle === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => handleStyleChange(opt.value)}
+                    disabled={tacticsUpdating}
+                    className={`text-left p-4 rounded-xl border-2 transition-all duration-200 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                      isActive
+                        ? "bg-primary/10 border-primary glow-primary-sm"
+                        : "bg-secondary/30 border-border/50 hover:border-primary/40 hover:bg-primary/5"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between mb-2">
+                      <span className={`font-bold text-sm uppercase tracking-wider ${isActive ? "text-primary" : "text-foreground"}`}>
+                        {opt.label}
+                      </span>
+                      {isActive && (
+                        <span className="text-[10px] px-2 py-0.5 rounded bg-primary text-primary-foreground font-bold uppercase tracking-wider">
+                          Active
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-muted-foreground leading-relaxed mb-3 m-0">
+                      {opt.description}
+                    </p>
+                    <div className="space-y-1.5">
+                      {opt.strengths.map((s) => (
+                        <div key={s} className="flex items-start gap-1.5 text-[11px] text-emerald-400/90">
+                          <CheckCircle2 className="w-3 h-3 shrink-0 mt-0.5" />
+                          <span>{s}</span>
+                        </div>
+                      ))}
+                      {opt.weaknesses.map((w) => (
+                        <div key={w} className="flex items-start gap-1.5 text-[11px] text-red-400/80">
+                          <XCircle className="w-3 h-3 shrink-0 mt-0.5" />
+                          <span>{w}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>
@@ -579,103 +582,6 @@ function SquadPlayerRow({
               style={{ width: `${energy}%` }}
             />
           </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function TacticSlider<T extends string>({
-  icon: Icon,
-  title,
-  options,
-  value,
-  onChange,
-  disabled,
-}: {
-  icon: typeof Gauge;
-  title: string;
-  options: { value: T; label: string }[];
-  value: T;
-  onChange: (v: T) => void;
-  disabled?: boolean;
-}) {
-  const trackRef = useRef<HTMLDivElement>(null);
-  const currentIndex = options.findIndex((o) => o.value === value);
-  const step = Math.max(0, currentIndex < 0 ? 1 : currentIndex);
-  const totalOptions = options.length;
-  const currentLabel = options[step]?.label ?? "";
-  const pct = (step / Math.max(totalOptions - 1, 1)) * 100;
-
-  const resolveFromX = useCallback(
-    (clientX: number) => {
-      const el = trackRef.current;
-      if (!el || disabled) return;
-      const rect = el.getBoundingClientRect();
-      const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-      const nearest = Math.round(ratio * (totalOptions - 1));
-      const opt = options[nearest];
-      if (opt && opt.value !== value) onChange(opt.value);
-    },
-    [disabled, totalOptions, options, value, onChange],
-  );
-
-  const handleTrackClick = (e: React.MouseEvent) => resolveFromX(e.clientX);
-
-  return (
-    <div className="space-y-3">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <Icon className="w-4 h-4 text-muted-foreground" />
-          <h4 className="font-bold text-sm text-foreground">{title}</h4>
-        </div>
-        <span className="text-sm text-foreground font-semibold">{currentLabel}</span>
-      </div>
-
-      <div className="relative pt-1 pb-6">
-        {/* Clickable track area — tall hit target */}
-        <div
-          ref={trackRef}
-          className="relative h-6 flex items-center cursor-pointer"
-          onClick={handleTrackClick}
-        >
-          <div className="h-1.5 w-full bg-muted rounded-full relative">
-            <div
-              className="absolute left-0 top-0 h-full bg-primary rounded-full transition-all duration-200"
-              style={{ width: `${pct}%` }}
-            />
-          </div>
-
-          {/* Thumb */}
-          <div
-            className="absolute top-1/2 w-5 h-5 bg-white rounded-full shadow-lg border-2 border-primary -translate-x-1/2 -translate-y-1/2 transition-all duration-200 hover:scale-110 pointer-events-none"
-            style={{ left: `${pct}%` }}
-          />
-        </div>
-
-        {/* Tick marks & labels */}
-        <div className="relative w-full mt-1" style={{ height: 20 }}>
-          {options.map((option, index) => (
-            <button
-              key={option.value}
-              type="button"
-              disabled={disabled}
-              onClick={() => onChange(option.value)}
-              className="flex flex-col items-center transition-all duration-200 cursor-pointer bg-transparent border-0 disabled:opacity-50"
-              style={{
-                position: "absolute",
-                left: `${(index / Math.max(totalOptions - 1, 1)) * 100}%`,
-                transform: index === 0 ? "translateX(0)" : index === totalOptions - 1 ? "translateX(-100%)" : "translateX(-50%)",
-              }}
-            >
-              <div className={`w-0.5 h-2 rounded-full mb-1 transition-colors duration-200 ${step === index ? "bg-primary" : "bg-muted-foreground/30"}`} />
-              <span className={`text-[10px] uppercase tracking-wider whitespace-nowrap transition-colors duration-200 ${
-                step === index ? "text-foreground font-semibold" : "text-muted-foreground hover:text-foreground/70"
-              }`}>
-                {option.label}
-              </span>
-            </button>
-          ))}
         </div>
       </div>
     </div>

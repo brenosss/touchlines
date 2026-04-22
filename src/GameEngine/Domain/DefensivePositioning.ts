@@ -196,11 +196,22 @@ export function assignMarkTargets(
 
   // Swap-improve: if swapping any two defenders' marks reduces total distance, do it.
   // Converges in one pass for most real situations (rarely needs more than one).
+  //
+  // Hard pass cap: 2-opt on n=10 defenders converges in O(n²) ≈ 100 swaps in the
+  // worst case. A cap of MAX_SWAP_PASSES=20 is ample — if we hit it, we accept the
+  // current assignment (still valid, just sub-optimal). This prevents any chance
+  // of an infinite loop from floating-point pathology or NaN propagation.
   const playerById = new Map(allPlayers.map(p => [p.id, p]));
   const defIds = [...assignments.keys()];
+  const MAX_SWAP_PASSES = 20;
   let improved = true;
-  while (improved) {
+  let passCount = 0;
+  // Track best-so-far cost so improvements must actually strictly decrease
+  // total cost (not just pair cost). Robust against weird float edge cases.
+  let bestCost = computeAssignmentCost(assignments, playerById, defIds);
+  while (improved && passCount < MAX_SWAP_PASSES) {
     improved = false;
+    passCount++;
     for (let i = 0; i < defIds.length; i++) {
       for (let j = i + 1; j < defIds.length; j++) {
         const defA = playerById.get(defIds[i])!;
@@ -215,16 +226,39 @@ export function assignMarkTargets(
         const swappedCost = (defA.x - oppB.x) ** 2 + (defA.y - oppB.y) ** 2
                           + (defB.x - oppA.x) ** 2 + (defB.y - oppA.y) ** 2;
 
-        if (swappedCost < currentCost) {
+        // Require a minimum improvement to avoid oscillation from float noise.
+        // 1e-6 yards² is ~1 micrometer — orders of magnitude below gameplay scale.
+        if (swappedCost < currentCost - 1e-6) {
           assignments.set(defIds[i], oppBId);
           assignments.set(defIds[j], oppAId);
           improved = true;
         }
       }
     }
+    // Global invariant: total assignment cost must strictly decrease each pass.
+    // If it doesn't, bail out — something is off (NaN positions, degenerate input).
+    const newCost = computeAssignmentCost(assignments, playerById, defIds);
+    if (!(newCost < bestCost - 1e-6)) break;
+    bestCost = newCost;
   }
 
   return assignments;
+}
+
+/** Total sum-of-squared-distances cost of the current mark assignment. */
+function computeAssignmentCost(
+  assignments: Map<number, number>,
+  playerById:  Map<number, GamePlayer>,
+  defIds:      number[],
+): number {
+  let total = 0;
+  for (const defId of defIds) {
+    const def = playerById.get(defId);
+    const opp = playerById.get(assignments.get(defId)!);
+    if (!def || !opp) continue;
+    total += (def.x - opp.x) ** 2 + (def.y - opp.y) ** 2;
+  }
+  return total;
 }
 
 // ── Phase 1: Shape Anchor ──────────────────────────────────────────────────────

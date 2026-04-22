@@ -1,3 +1,17 @@
+/**
+ * Tactical styles (user-facing) + internal axis mapping.
+ *
+ * Players pick one of five predefined styles. Each style maps to a fixed
+ * combination of internal axes (pressing_style, defensive_line, width, build_up)
+ * via `STYLE_TO_AXES`. Illogical combinations are impossible by construction.
+ *
+ * Engine consumers (DefenseConfig, AttackConfig, PassLanes, DefensivePositioning,
+ * OffBallMovement, DefensiveIntentConfig) keep operating on the axis types —
+ * they are converted from the style at apply time.
+ */
+
+// ── Internal axis types (consumed by engine configs) ─────────────────────────
+
 /** When the team starts applying pressure. */
 export type PressingStyle = "low_block" | "mid_block" | "high_press";
 
@@ -10,50 +24,99 @@ export type TeamWidth = "narrow" | "normal" | "wide";
 /** How the team progresses the ball. */
 export type BuildUpStyle = "direct" | "balanced" | "possession";
 
-/** Tactical configuration (behavior, not formation). Stored in save file. */
-export interface TacticsConfig {
+/** Internal axis bundle — produced from a TacticalStyle, consumed by engine configs. */
+export interface TacticalAxes {
   pressing_style: PressingStyle;
   defensive_line: DefensiveLine;
   width: TeamWidth;
   build_up: BuildUpStyle;
-  offside_trap: boolean;
 }
 
-export const DEFAULT_TACTICS: TacticsConfig = {
-  pressing_style: "mid_block",
-  defensive_line: "normal",
-  width: "normal",
-  build_up: "balanced",
-  offside_trap: true,
-} as const;
+// ── User-facing tactical style ────────────────────────────────────────────────
 
-export const PRESSING_OPTIONS: { value: PressingStyle; label: string }[] = [
-  { value: "low_block", label: "Low block" },
-  { value: "mid_block", label: "Mid block" },
-  { value: "high_press", label: "High press" },
+export type TacticalStyle =
+  | "counter_attack"
+  | "high_press"
+  | "possession"
+  | "direct_play"
+  | "balanced";
+
+export interface TacticalStyleMeta {
+  value: TacticalStyle;
+  label: string;
+  description: string;
+  strengths: string[];
+  weaknesses: string[];
+}
+
+export const TACTICAL_STYLE_OPTIONS: TacticalStyleMeta[] = [
+  {
+    value: "counter_attack",
+    label: "Counter Attack",
+    description:
+      "Sit deep, absorb pressure, and break forward quickly the moment possession is won.",
+    strengths: ["Defensive solidity", "Dangerous on the break", "Low error risk"],
+    weaknesses: ["Low possession", "Cedes territory", "Needs pace up front"],
+  },
+  {
+    value: "high_press",
+    label: "High Press",
+    description:
+      "Hunt the ball high up the pitch. Win possession close to the opponent's goal.",
+    strengths: ["Wins ball in dangerous areas", "Disrupts build-up"],
+    weaknesses: ["Exposed to long balls", "Stamina intensive", "Risky defensive line"],
+  },
+  {
+    value: "possession",
+    label: "Possession",
+    description:
+      "Keep the ball, pass patiently, and probe for openings. Tight, narrow positional play.",
+    strengths: ["Ball retention", "Controls tempo", "Low-risk passing"],
+    weaknesses: ["Slow to create", "Vulnerable to counters when turnovers happen"],
+  },
+  {
+    value: "direct_play",
+    label: "Direct Play",
+    description:
+      "Move the ball forward quickly with long passes and wide attacks. Stretch the opposition.",
+    strengths: ["Fast transitions", "Exploits wide areas", "Hard to press"],
+    weaknesses: ["Lower pass completion", "Can isolate striker", "Concedes midfield"],
+  },
+  {
+    value: "balanced",
+    label: "Balanced",
+    description:
+      "No extreme. Solid defensive shape, measured build-up, steady attacking width.",
+    strengths: ["Few obvious weaknesses", "Adapts to any opponent"],
+    weaknesses: ["No standout phase", "Rarely dominates any area"],
+  },
 ];
 
-export const DEFENSIVE_LINE_OPTIONS: { value: DefensiveLine; label: string }[] = [
-  { value: "deep", label: "Deep" },
-  { value: "normal", label: "Normal" },
-  { value: "high", label: "High" },
-];
+/**
+ * Internal mapping from a tactical style to its axis bundle.
+ * Consumed by `applyTeamTacticsConfig` / `applyTeamAttackConfig`.
+ */
+export const STYLE_TO_AXES: Record<TacticalStyle, TacticalAxes> = {
+  counter_attack: { pressing_style: "low_block",  defensive_line: "deep",   width: "narrow", build_up: "direct"     },
+  high_press:     { pressing_style: "high_press", defensive_line: "high",   width: "normal", build_up: "direct"     },
+  possession:     { pressing_style: "mid_block",  defensive_line: "high",   width: "narrow", build_up: "possession" },
+  direct_play:    { pressing_style: "mid_block",  defensive_line: "normal", width: "wide",   build_up: "direct"     },
+  balanced:       { pressing_style: "mid_block",  defensive_line: "normal", width: "normal", build_up: "balanced"   },
+};
 
-export const WIDTH_OPTIONS: { value: TeamWidth; label: string }[] = [
-  { value: "narrow", label: "Narrow" },
-  { value: "normal", label: "Normal" },
-  { value: "wide", label: "Wide" },
-];
+/** Returns the axis bundle for a given tactical style. */
+export function axesFor(style: TacticalStyle): TacticalAxes {
+  return STYLE_TO_AXES[style];
+}
 
-export const BUILD_UP_OPTIONS: { value: BuildUpStyle; label: string }[] = [
-  { value: "direct", label: "Direct" },
-  { value: "balanced", label: "Balanced" },
-  { value: "possession", label: "Possession" },
-];
+// ── Save shape ────────────────────────────────────────────────────────────────
 
-/** Full tactics save: config + formation + explicit starting lineup (playerIds in slot order). */
-export interface TacticsSave extends TacticsConfig {
+/** Full tactics save: style + formation + explicit starting lineup (playerIds in slot order). */
+export interface TacticsSave {
+  tactical_style: TacticalStyle;
   formation: string;
   /** Ordered player IDs — index maps to formation slot index. May be shorter than 11 if not fully set. */
   lineup: string[];
 }
+
+export const DEFAULT_TACTICAL_STYLE: TacticalStyle = "balanced";

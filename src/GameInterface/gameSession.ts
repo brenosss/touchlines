@@ -1,12 +1,12 @@
-import { DEFAULT_TACTICS } from "@/types/tacticsTypes";
-import type { TacticsConfig, TacticsSave } from "@/types/tacticsTypes";
+import { DEFAULT_TACTICAL_STYLE } from "@/types/tacticsTypes";
+import type { TacticalStyle, TacticsSave } from "@/types/tacticsTypes";
 import type { TrainingIntensity } from "@/types/developmentTypes";
 import { DEFAULT_MIN_ENERGY_TO_TRAIN, DEFAULT_TRAINING_INTENSITY } from "@/types/developmentTypes";
 import type { SaveMeta } from "@/backend/SaveService";
 
 const STORAGE_KEY = "futsim:session";
 
-export interface GameSession extends TacticsConfig {
+export interface GameSession {
   saveId: string;
   leagueSlug: string;
   leagueName: string;
@@ -16,6 +16,8 @@ export interface GameSession extends TacticsConfig {
   budget: number;
   /** Formation id (e.g. "4-3-3"). Persisted in save file. */
   formation: string;
+  /** User-facing tactical style. */
+  tactical_style: TacticalStyle;
   /** Current in-game date "YYYY-MM-DD". */
   currentDate?: string;
   min_energy_to_train?: number;
@@ -33,11 +35,7 @@ function sessionFromSave(save: Record<string, unknown>): GameSession {
     budget: (save.budget as number) ?? 0,
     formation: (save.formation as string) ?? "4-3-3",
     currentDate: save.currentDate as string | undefined,
-    pressing_style: (save.pressing_style as TacticsConfig["pressing_style"]) ?? DEFAULT_TACTICS.pressing_style,
-    defensive_line: (save.defensive_line as TacticsConfig["defensive_line"]) ?? DEFAULT_TACTICS.defensive_line,
-    width: (save.width as TacticsConfig["width"]) ?? DEFAULT_TACTICS.width,
-    build_up: (save.build_up as TacticsConfig["build_up"]) ?? DEFAULT_TACTICS.build_up,
-    offside_trap: save.offside_trap !== undefined ? (save.offside_trap as boolean) : DEFAULT_TACTICS.offside_trap,
+    tactical_style: (save.tactical_style as TacticalStyle) ?? DEFAULT_TACTICAL_STYLE,
     min_energy_to_train:
       save.min_energy_to_train != null
         ? Math.min(100, Math.max(0, Number(save.min_energy_to_train)))
@@ -58,11 +56,7 @@ export function loadSession(): GameSession | null {
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     if (!parsed.saveId) return null;
     if (!parsed.formation) parsed.formation = "4-3-3";
-    if (parsed.pressing_style == null) parsed.pressing_style = DEFAULT_TACTICS.pressing_style;
-    if (parsed.defensive_line == null) parsed.defensive_line = DEFAULT_TACTICS.defensive_line;
-    if (parsed.width == null) parsed.width = DEFAULT_TACTICS.width;
-    if (parsed.build_up == null) parsed.build_up = DEFAULT_TACTICS.build_up;
-    if (parsed.offside_trap == null) parsed.offside_trap = DEFAULT_TACTICS.offside_trap;
+    if (parsed.tactical_style == null) parsed.tactical_style = DEFAULT_TACTICAL_STYLE;
     if (parsed.min_energy_to_train == null) parsed.min_energy_to_train = DEFAULT_MIN_ENERGY_TO_TRAIN;
     if (parsed.training_intensity == null) parsed.training_intensity = DEFAULT_TRAINING_INTENSITY;
     // Migrate old sessions that stored clubMoney instead of budget
@@ -143,15 +137,15 @@ export async function updateSaveFormation(saveId: string, formation: string): Pr
   return updated;
 }
 
-/** Update tactics in the tactics file and in the current session. */
-export async function updateSaveTactics(
+/** Update tactical style in the tactics file and in the current session. */
+export async function updateSaveTacticalStyle(
   saveId: string,
-  tactics: Partial<TacticsConfig>
+  tactical_style: TacticalStyle,
 ): Promise<GameSession> {
   const res = await fetch(`/api/saves/${saveId}/tactics`, {
     method: "PUT",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify(tactics),
+    body: JSON.stringify({ tactical_style }),
   });
   if (!res.ok) throw new Error("Failed to update tactics");
   const saved = await res.json() as TacticsSave;
@@ -159,20 +153,16 @@ export async function updateSaveTactics(
   if (!session) throw new Error("No session");
   const updated: GameSession = {
     ...session,
-    pressing_style: saved.pressing_style,
-    defensive_line: saved.defensive_line,
-    width:          saved.width,
-    build_up:       saved.build_up,
-    offside_trap:   saved.offside_trap,
+    tactical_style: saved.tactical_style,
   };
   saveSession(updated);
   return updated;
 }
 
-/** Persist formation + tactics + lineup to the tactics file and update session. */
+/** Persist formation + tactical style + lineup to the tactics file and update session. */
 export async function saveFormationAndTactics(
   saveId: string,
-  config: { formation: string; lineup?: string[] } & TacticsConfig
+  config: { formation: string; tactical_style: TacticalStyle; lineup?: string[] },
 ): Promise<GameSession> {
   const res = await fetch(`/api/saves/${saveId}/tactics`, {
     method: "PUT",
@@ -186,11 +176,7 @@ export async function saveFormationAndTactics(
   const updated: GameSession = {
     ...session,
     formation:      saved.formation,
-    pressing_style: saved.pressing_style,
-    defensive_line: saved.defensive_line,
-    width:          saved.width,
-    build_up:       saved.build_up,
-    offside_trap:   saved.offside_trap,
+    tactical_style: saved.tactical_style,
   };
   saveSession(updated);
   return updated;

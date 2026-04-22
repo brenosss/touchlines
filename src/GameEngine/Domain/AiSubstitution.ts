@@ -112,13 +112,18 @@ function sameMainRole(roleA: string, roleB: string): boolean {
 }
 
 /**
- * Returns the game-second timestamps (second-half clock) at which AI sub checks
- * should fire, so `tickState` can check without calling every tick.
+ * Returns true if a 300-game-second check boundary was crossed this tick.
  *
- * Checks happen at every AI_SUB_CHECK_INTERVAL seconds of the second half.
+ * `dt` is the game-time advance for this tick (already scaled by TIME_SCALE
+ * by the caller). Callers pass `realDt * TIME_SCALE`.
+ *
+ * Previously re-multiplied `dt` by TIME_SCALE internally, which looked back
+ * ~65 game-seconds instead of ~3.6, causing the check to fire ~18 consecutive
+ * ticks at every interval boundary. That bloated pendingSubsA/B because each
+ * firing re-queued the same recommended subs.
  */
 export function shouldCheckAiSubs(matchTime: number, dt: number): boolean {
-  const prev = matchTime - dt * (2700 / 150); // approximate TIME_SCALE
+  const prev = matchTime - dt;
   const cur  = matchTime;
   return Math.floor(prev / AI_SUB_CHECK_INTERVAL) !== Math.floor(cur / AI_SUB_CHECK_INTERVAL);
 }

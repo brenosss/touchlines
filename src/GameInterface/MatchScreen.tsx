@@ -13,7 +13,7 @@ import "@/GameInterface/Broadcast/BroadcastSubscriber";
 import "@/GameEngine/Domain/Statistics";
 import type { GameState, TeamId, Formation, PendingSub } from "@/GameEngine/types";
 import type { TacticsSave } from "@/types/tacticsTypes";
-import { DEFAULT_TACTICS } from "@/types/tacticsTypes";
+import { DEFAULT_TACTICAL_STYLE } from "@/types/tacticsTypes";
 import { loadSession } from "@/GameInterface/gameSession";
 import { formationForSimId } from "@/Domain/matchFormations";
 import { autoFillLineup } from "@/Domain/lineupHelpers";
@@ -43,13 +43,8 @@ function assertSavedMyClubTactics(t: TacticsSave): void {
   if (!t.formation || typeof t.formation !== "string") {
     throw new Error("my club: tactics.formation is missing");
   }
-  for (const key of ["pressing_style", "defensive_line", "width", "build_up"] as const) {
-    if (t[key] == null || typeof t[key] !== "string") {
-      throw new Error(`my club: tactics.${key} is missing`);
-    }
-  }
-  if (typeof t.offside_trap !== "boolean") {
-    throw new Error("my club: tactics.offside_trap must be a boolean");
+  if (t.tactical_style == null || typeof t.tactical_style !== "string") {
+    throw new Error("my club: tactics.tactical_style is missing");
   }
   if (!Array.isArray(t.lineup) || t.lineup.length !== 11) {
     throw new Error(
@@ -137,10 +132,10 @@ export function MatchScreen() {
         }
 
         const tactics = data.myTactics;
-        applyTeamTacticsConfig("A", tactics);
-        applyTeamAttackConfig("A", tactics);
-        applyTeamTacticsConfig("B", DEFAULT_TACTICS);
-        applyTeamAttackConfig("B", DEFAULT_TACTICS);
+        applyTeamTacticsConfig("A", tactics.tactical_style);
+        applyTeamAttackConfig("A", tactics.tactical_style);
+        applyTeamTacticsConfig("B", DEFAULT_TACTICAL_STYLE);
+        applyTeamAttackConfig("B", DEFAULT_TACTICAL_STYLE);
 
         const opponentPlayers = data.opponentSquad?.players ?? data.mySquad.players;
         const oppSlots = getFormationSlots(data.oppFormation as unknown as FormationShape, "attacking");

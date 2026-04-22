@@ -51,11 +51,7 @@ function sessionFromSaveJson(s: GameSession, raw: GameSaveApiResponse): GameSess
     ...s,
     currentDate: raw.currentDate ?? s.currentDate,
     formation: raw.formation ?? s.formation,
-    pressing_style: raw.pressing_style ?? s.pressing_style,
-    defensive_line: raw.defensive_line ?? s.defensive_line,
-    width: raw.width ?? s.width,
-    build_up: raw.build_up ?? s.build_up,
-    offside_trap: raw.offside_trap !== undefined ? raw.offside_trap : s.offside_trap,
+    tactical_style: raw.tactical_style ?? s.tactical_style,
     min_energy_to_train:
       raw.min_energy_to_train != null
         ? Math.min(100, Math.max(0, Number(raw.min_energy_to_train)))

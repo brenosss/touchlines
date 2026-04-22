@@ -9,7 +9,7 @@ import type { Squad, RosterPlayer } from "@/types/playerTypes";
 import { emptySeasonLog } from "@/types/playerTypes";
 import type { Formation } from "@/GameEngine/types";
 import { simulateMatch } from "@/GameEngine/Domain/SimulateMatch";
-import { DEFAULT_TACTICS } from "@/types/tacticsTypes";
+import { DEFAULT_TACTICAL_STYLE } from "@/types/tacticsTypes";
 import type { TacticsSave } from "@/types/tacticsTypes";
 import type { Fixture } from "@/types/calendarTypes";
 import { clubSlugFromSquadId, squadIdToClubSlugMap } from "@/backend/squadIdResolve";
@@ -258,11 +258,7 @@ export const apiRoutes = {
       const myFormationIdFallback = tacticsRaw?.formation ?? save.formation ?? "4-3-3";
       myTactics = tacticsRaw ?? {
         formation:      myFormationIdFallback,
-        pressing_style: save.pressing_style ?? DEFAULT_TACTICS.pressing_style,
-        defensive_line: save.defensive_line ?? DEFAULT_TACTICS.defensive_line,
-        width:          save.width          ?? DEFAULT_TACTICS.width,
-        build_up:       save.build_up       ?? DEFAULT_TACTICS.build_up,
-        offside_trap:   save.offside_trap   ?? DEFAULT_TACTICS.offside_trap,
+        tactical_style: save.tactical_style ?? DEFAULT_TACTICAL_STYLE,
         lineup:         [],
       };
     }
@@ -560,6 +556,83 @@ export const apiRoutes = {
       formations: formations.map(f => f.id),
       summary,
       matchups,
+    });
+  },
+
+  /**
+   * Run one formation pair batch and return RAW totals (no averaging).
+   * Designed to be called concurrently from scripts/formation-balance.ts —
+   * each request stays small (≤ ~50 matches) so it never hits the server's
+   * idle timeout. Concurrency is driven by how many HTTP calls the client
+   * fires in parallel, not by workers on the server.
+   *
+   * Query params:
+   *   fA       Formation id for team A (e.g. "4-3-3")
+   *   fB       Formation id for team B
+   *   matches  Number of games (default 25, max 100)
+   *
+   * Example: GET /api/debug/sim-batch?fA=4-3-3&fB=4-4-2&matches=25
+   */
+  "/api/debug/sim-batch": async (req: Request) => {
+    const url     = new URL(req.url);
+    const fAId    = url.searchParams.get("fA") ?? "";
+    const fBId    = url.searchParams.get("fB") ?? "";
+    const matches = Math.min(100, Math.max(1, parseInt(url.searchParams.get("matches") ?? "25", 10)));
+
+    if (!fAId || !fBId) return Response.json({ error: "fA and fB are required" }, { status: 400 });
+
+    const [fA, fB] = await Promise.all([
+      Bun.file(`${FORMATIONS_DIR}/${fAId}.json`).json() as Promise<Formation>,
+      Bun.file(`${FORMATIONS_DIR}/${fBId}.json`).json() as Promise<Formation>,
+    ]);
+
+    const maxStats = {
+      passing: 10, vision: 10, finishing: 10, dribbling: 10,
+      speed: 10, acceleration: 10, tackling: 10, pressing: 10,
+      stamina: 10, heading: 10, strength: 10, reflex: 10, jump: 10,
+    };
+    const roleSlots: Array<[string, string[]]> = [
+      ['GK1',  ['GK']],  ['LB1',  ['LB']],  ['RB1',  ['RB']],  ['LWB1', ['LWB']], ['RWB1', ['RWB']],
+      ['CB1',  ['CB']],  ['CB2',  ['CB']],  ['CB3',  ['CB']],
+      ['CDM1', ['CDM']], ['CDM2', ['CDM']],
+      ['CM1',  ['CM']],  ['CM2',  ['CM']],  ['CM3',  ['CM']],
+      ['LM1',  ['LM']],  ['RM1',  ['RM']],  ['CAM1', ['CAM']],
+      ['LW1',  ['LW']],  ['RW1',  ['RW']],  ['ST1',  ['ST']],  ['ST2',  ['ST']],
+    ];
+    const squad: Squad = {
+      id: 'perfect', name: 'Perfect XI', colors: ['#3b82f6', '#ffffff'], money: 0,
+      players: roleSlots.map(([name, positions], i): RosterPlayer => ({
+        id: `p${i}`, name, age: 25, squadId: 'perfect', preferredFoot: 'right',
+        positions, stats: { ...maxStats },
+        profile: { summary: '', archetype: '' }, seasonLog: emptySeasonLog(),
+      })),
+    };
+
+    const start = performance.now();
+    let goalsA = 0, goalsB = 0, winsA = 0, winsB = 0, draws = 0;
+    let shotsA = 0, shotsB = 0, xgA = 0, xgB = 0;
+    let passCompA = 0, passAttA = 0, passCompB = 0, passAttB = 0;
+    let tacklesA = 0, tacklesB = 0, interceptA = 0, interceptB = 0;
+
+    for (let m = 0; m < matches; m++) {
+      const r = simulateMatch(squad, squad, fA, fB);
+      goalsA += r.score.A;                       goalsB += r.score.B;
+      shotsA += r.teamStats.A.shots;             shotsB += r.teamStats.B.shots;
+      xgA    += r.teamStats.A.xg;                xgB    += r.teamStats.B.xg;
+      passCompA += r.teamStats.A.passesCompleted; passAttA  += r.teamStats.A.passesAttempted;
+      passCompB += r.teamStats.B.passesCompleted; passAttB  += r.teamStats.B.passesAttempted;
+      tacklesA  += r.teamStats.A.tackles;         tacklesB  += r.teamStats.B.tackles;
+      interceptA += r.teamStats.A.interceptions;  interceptB += r.teamStats.B.interceptions;
+      if      (r.score.A > r.score.B) winsA++;
+      else if (r.score.B > r.score.A) winsB++;
+      else                            draws++;
+    }
+
+    return Response.json({
+      formationA: fA.id, formationB: fB.id, matches, draws,
+      durationMs: Math.round(performance.now() - start),
+      teamA: { wins: winsA, goals: goalsA, shots: shotsA, xg: xgA, passComp: passCompA, passAtt: passAttA, tackles: tacklesA, interceptions: interceptA },
+      teamB: { wins: winsB, goals: goalsB, shots: shotsB, xg: xgB, passComp: passCompB, passAtt: passAttB, tackles: tacklesB, interceptions: interceptB },
     });
   },
 

@@ -1,8 +1,8 @@
 import { saveService } from "@/backend/SaveService";
 import type { SaveMeta } from "@/backend/SaveService";
 import { applyBroadcasting } from "@/backend/FinancialService";
-import { DEFAULT_TACTICS } from "@/types/tacticsTypes";
-import type { TacticsSave } from "@/types/tacticsTypes";
+import { DEFAULT_TACTICAL_STYLE } from "@/types/tacticsTypes";
+import type { TacticalStyle, TacticsSave } from "@/types/tacticsTypes";
 import type { TrainingIntensity } from "@/types/developmentTypes";
 
 // Re-export SaveMeta as SaveFile so existing imports keep working
@@ -82,11 +82,7 @@ export const saveRoutes = {
       // Build an explicit patch to prevent overwriting protected fields
       const patch: Partial<Omit<SaveMeta, "id" | "createdAt">> = {};
       if (body.formation      !== undefined) patch.formation      = body.formation      as string;
-      if (body.pressing_style !== undefined) patch.pressing_style = body.pressing_style as SaveMeta["pressing_style"];
-      if (body.defensive_line !== undefined) patch.defensive_line = body.defensive_line as SaveMeta["defensive_line"];
-      if (body.width          !== undefined) patch.width          = body.width          as SaveMeta["width"];
-      if (body.build_up       !== undefined) patch.build_up       = body.build_up       as SaveMeta["build_up"];
-      if (body.offside_trap   !== undefined) patch.offside_trap   = body.offside_trap   as boolean;
+      if (body.tactical_style !== undefined) patch.tactical_style = body.tactical_style as TacticalStyle;
       if (body.currentDate    !== undefined) patch.currentDate    = body.currentDate    as string;
       if (body.min_energy_to_train !== undefined) {
         const n = Number(body.min_energy_to_train);
@@ -102,12 +98,7 @@ export const saveRoutes = {
 
       // Apply defaults for tactical fields that weren't set yet on the existing meta
       if (!patch.formation      && !existing.formation)      patch.formation      = "4-3-3";
-      if (!patch.pressing_style && !existing.pressing_style) patch.pressing_style = DEFAULT_TACTICS.pressing_style;
-      if (!patch.defensive_line && !existing.defensive_line) patch.defensive_line = DEFAULT_TACTICS.defensive_line;
-      if (!patch.width          && !existing.width)          patch.width          = DEFAULT_TACTICS.width;
-      if (!patch.build_up       && !existing.build_up)       patch.build_up       = DEFAULT_TACTICS.build_up;
-      if (patch.offside_trap === undefined && existing.offside_trap === undefined)
-        patch.offside_trap = DEFAULT_TACTICS.offside_trap;
+      if (!patch.tactical_style && !existing.tactical_style) patch.tactical_style = DEFAULT_TACTICAL_STYLE;
 
       const updated = await saveService.updateMeta(id, patch);
       return Response.json(updated);
@@ -144,32 +135,20 @@ export const saveRoutes = {
 
       const existing = (await saveService.getTactics(id)) ?? {
         formation:      meta.formation      ?? "4-3-3",
-        pressing_style: meta.pressing_style ?? DEFAULT_TACTICS.pressing_style,
-        defensive_line: meta.defensive_line ?? DEFAULT_TACTICS.defensive_line,
-        width:          meta.width          ?? DEFAULT_TACTICS.width,
-        build_up:       meta.build_up       ?? DEFAULT_TACTICS.build_up,
-        offside_trap:   meta.offside_trap   ?? DEFAULT_TACTICS.offside_trap,
+        tactical_style: meta.tactical_style ?? DEFAULT_TACTICAL_STYLE,
         lineup:         [],
       } satisfies TacticsSave;
 
       const updated: TacticsSave = {
         formation:      body.formation      ?? existing.formation,
-        pressing_style: body.pressing_style ?? existing.pressing_style,
-        defensive_line: body.defensive_line ?? existing.defensive_line,
-        width:          body.width          ?? existing.width,
-        build_up:       body.build_up       ?? existing.build_up,
-        offside_trap:   body.offside_trap   !== undefined ? body.offside_trap : existing.offside_trap,
+        tactical_style: body.tactical_style ?? existing.tactical_style,
         lineup:         body.lineup         ?? existing.lineup,
       };
 
       await saveService.saveTactics(id, updated);
       await saveService.updateMeta(id, {
         formation:      updated.formation,
-        pressing_style: updated.pressing_style,
-        defensive_line: updated.defensive_line,
-        width:          updated.width,
-        build_up:       updated.build_up,
-        offside_trap:   updated.offside_trap,
+        tactical_style: updated.tactical_style,
       });
       return Response.json(updated);
     }

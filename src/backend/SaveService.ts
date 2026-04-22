@@ -4,8 +4,8 @@ import { FileSystemDAL } from "@/backend/dal/FileSystemDAL";
 import { generateRestDays, parseSeasonDates } from "@/Domain/season";
 import { generateLeagueCalendar } from "@/Domain/season/generateCalendar";
 import { LEAGUE_SCHEDULE_CONFIGS } from "@/Domain/season/leagueScheduleConfig";
-import { DEFAULT_TACTICS } from "@/types/tacticsTypes";
-import type { TacticsConfig, TacticsSave } from "@/types/tacticsTypes";
+import { DEFAULT_TACTICAL_STYLE } from "@/types/tacticsTypes";
+import type { TacticalStyle, TacticsSave } from "@/types/tacticsTypes";
 import type { SeasonArchive, SeasonData, LeagueDateIndex, LeagueSeasonMeta, RoundFixtures, LeagueSeasonState, Fixture } from "@/types/calendarTypes";
 import type { Squad, StandingRow } from "@/types/playerTypes";
 import { emptySeasonLog } from "@/types/playerTypes";
@@ -54,11 +54,7 @@ export interface SaveMeta {
   clubName:   string;
   clubColors: [string, string];
   formation?: string;
-  pressing_style?: TacticsConfig["pressing_style"];
-  defensive_line?: TacticsConfig["defensive_line"];
-  width?:          TacticsConfig["width"];
-  build_up?:       TacticsConfig["build_up"];
-  offside_trap?:   boolean;
+  tactical_style?: TacticalStyle;
   /** Current in-game date "YYYY-MM-DD". Advances as matches are played. */
   currentDate?: string;
   /** Minimum fitness (0–100) for a player to participate in a training day. */
@@ -140,23 +136,7 @@ export class SaveService {
   // ── Tactics ────────────────────────────────────────────────────────────────
 
   async getTactics(saveId: string): Promise<TacticsSave | null> {
-    const tactics = await this.dal.readTactics(saveId);
-    if (tactics) return tactics;
-
-    // Migration: build from SaveMeta tactic fields
-    const meta = await this.dal.readMeta(saveId);
-    if (!meta) return null;
-    const migrated: TacticsSave = {
-      formation:      meta.formation      ?? "4-3-3",
-      pressing_style: meta.pressing_style ?? DEFAULT_TACTICS.pressing_style,
-      defensive_line: meta.defensive_line ?? DEFAULT_TACTICS.defensive_line,
-      width:          meta.width          ?? DEFAULT_TACTICS.width,
-      build_up:       meta.build_up       ?? DEFAULT_TACTICS.build_up,
-      offside_trap:   meta.offside_trap   ?? DEFAULT_TACTICS.offside_trap,
-      lineup:         [],
-    };
-    await this.dal.writeTactics(saveId, migrated);
-    return migrated;
+    return this.dal.readTactics(saveId);
   }
 
   saveTactics(saveId: string, tactics: TacticsSave): Promise<void> {
@@ -430,11 +410,7 @@ export class SaveService {
     clubColors: [string, string];
     budget:  number;
     formation?:      string;
-    pressing_style?: TacticsConfig["pressing_style"];
-    defensive_line?: TacticsConfig["defensive_line"];
-    width?:          TacticsConfig["width"];
-    build_up?:       TacticsConfig["build_up"];
-    offside_trap?:   boolean;
+    tactical_style?: TacticalStyle;
   }): Promise<SaveMeta> {
     const id  = randomUUID();
     const now = new Date().toISOString();
@@ -522,11 +498,7 @@ export class SaveService {
       clubName:    body.clubName,
       clubColors:  body.clubColors,
       formation:      body.formation      ?? "4-3-3",
-      pressing_style: body.pressing_style ?? DEFAULT_TACTICS.pressing_style,
-      defensive_line: body.defensive_line ?? DEFAULT_TACTICS.defensive_line,
-      width:          body.width          ?? DEFAULT_TACTICS.width,
-      build_up:       body.build_up       ?? DEFAULT_TACTICS.build_up,
-      offside_trap:   body.offside_trap   ?? DEFAULT_TACTICS.offside_trap,
+      tactical_style: body.tactical_style ?? DEFAULT_TACTICAL_STYLE,
       currentDate: playerLeagueStart,
       min_energy_to_train: DEFAULT_MIN_ENERGY_TO_TRAIN,
       training_intensity: DEFAULT_TRAINING_INTENSITY,

@@ -2,18 +2,18 @@
  * DefensiveIntentConfig — static constants for scored defensive intent selection.
  * Analogous to OffBallConfig.ts for the attacking side.
  */
-import type { TacticsConfig } from '@/types/tacticsTypes';
+import type { PressingStyle, DefensiveLine } from '@/types/tacticsTypes';
 
 type DefIntentKey = 'hold_shape' | 'track_mark' | 'press_holder' | 'step_into_carry_lane';
 type DefIntentMultMap = Record<DefIntentKey, number>;
 
-export const INTENT_PRESSING_STYLE: Record<TacticsConfig['pressing_style'], DefIntentMultMap> = {
+export const INTENT_PRESSING_STYLE: Record<PressingStyle, DefIntentMultMap> = {
   low_block:  { hold_shape: 1.4, track_mark: 1.2, press_holder: 0.3, step_into_carry_lane: 0.6 },
   mid_block:  { hold_shape: 1.0, track_mark: 1.0, press_holder: 1.0, step_into_carry_lane: 1.0 },
   high_press: { hold_shape: 0.5, track_mark: 0.8, press_holder: 1.8, step_into_carry_lane: 1.2 },
 };
 
-export const INTENT_DEFENSIVE_LINE: Record<TacticsConfig['defensive_line'], DefIntentMultMap> = {
+export const INTENT_DEFENSIVE_LINE: Record<DefensiveLine, DefIntentMultMap> = {
   deep:   { hold_shape: 1.3, track_mark: 1.2, press_holder: 0.6, step_into_carry_lane: 1.1 },
   normal: { hold_shape: 1.0, track_mark: 1.0, press_holder: 1.0, step_into_carry_lane: 1.0 },
   high:   { hold_shape: 0.7, track_mark: 0.9, press_holder: 1.4, step_into_carry_lane: 0.9 },

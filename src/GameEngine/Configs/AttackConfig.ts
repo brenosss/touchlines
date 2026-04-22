@@ -15,7 +15,8 @@
  */
 
 import type { TeamId } from '@/GameEngine/types';
-import type { TacticsConfig } from '@/types/tacticsTypes';
+import type { TacticalStyle, BuildUpStyle, TeamWidth } from '@/types/tacticsTypes';
+import { axesFor } from '@/types/tacticsTypes';
 import { PASS_CONFIG } from '@/GameEngine/Configs/PassConfig';
 import { CARRY_CONFIG } from '@/GameEngine/Configs/CarryConfig';
 
@@ -76,7 +77,7 @@ const PASS_WEIGHT_DEFAULTS: TeamPassWeights = {
  * direct     — progressive: forward progress dominates; long balls and
  *              tighter lanes are acceptable; lower threshold to pass.
  */
-const BUILD_UP_PASS: Record<TacticsConfig['build_up'], TeamPassWeights> = {
+const BUILD_UP_PASS: Record<BuildUpStyle, TeamPassWeights> = {
   // All positive weights (PROGRESS + LANE + SPACE + GOAL) sum to 1.0 per style.
   // Ratios preserved; DISTANCE_PENALTY and MIN_PASS_SCORE scaled by the same factor.
   possession: {
@@ -144,7 +145,7 @@ const CARRY_WEIGHT_DEFAULTS: TeamCarryWeights = {
  * possession — safety first; clearance and crowd avoidance dominate.
  *              Higher MIN_TOTAL_SCORE = only carry when clearly safe.
  */
-const BUILD_UP_CARRY: Record<TacticsConfig['build_up'], TeamCarryWeights> = {
+const BUILD_UP_CARRY: Record<BuildUpStyle, TeamCarryWeights> = {
   direct: {
     CLEARANCE_WEIGHT:     0.25,
     PROGRESS_WEIGHT:      0.50,
@@ -178,7 +179,7 @@ export function getTeamCarryConfig(team: TeamId): { [K in keyof typeof CARRY_CON
 
 // ── Per-team attacking width (driven by width tactic) ────────────────────────
 
-const WIDTH_ATTACK_WIDTH: Record<TacticsConfig['width'], number> = {
+const WIDTH_ATTACK_WIDTH: Record<TeamWidth, number> = {
   narrow: 0.3,
   normal: 0.6,
   wide:   0.9,
@@ -196,31 +197,32 @@ export function getTeamAttackWidth(team: TeamId): number {
 
 // ── Per-team tactic name storage (for off-ball intent selection) ──────────────
 
-const TEAM_BUILD_UP: Record<TeamId, TacticsConfig['build_up']> = {
+const TEAM_BUILD_UP: Record<TeamId, BuildUpStyle> = {
   A: 'balanced',
   B: 'balanced',
 };
 
-const TEAM_WIDTH: Record<TeamId, TacticsConfig['width']> = {
+const TEAM_WIDTH: Record<TeamId, TeamWidth> = {
   A: 'normal',
   B: 'normal',
 };
 
 /** Returns the current build_up tactic name for the given team. */
-export function getTeamBuildUp(team: TeamId): TacticsConfig['build_up'] {
+export function getTeamBuildUp(team: TeamId): BuildUpStyle {
   return TEAM_BUILD_UP[team];
 }
 
 /** Returns the current width tactic name for the given team. */
-export function getTeamWidth(team: TeamId): TacticsConfig['width'] {
+export function getTeamWidth(team: TeamId): TeamWidth {
   return TEAM_WIDTH[team];
 }
 
-/** Apply attack-side tactics (build_up, width) to the given team. */
-export function applyTeamAttackConfig(team: TeamId, tactics: TacticsConfig): void {
-  Object.assign(TEAM_PASS_WEIGHTS[team], BUILD_UP_PASS[tactics.build_up]);
-  Object.assign(TEAM_CARRY_WEIGHTS[team], BUILD_UP_CARRY[tactics.build_up]);
-  TEAM_ATTACK_WIDTH[team] = WIDTH_ATTACK_WIDTH[tactics.width];
-  TEAM_BUILD_UP[team]     = tactics.build_up;
-  TEAM_WIDTH[team]        = tactics.width;
+/** Apply attack-side tactics (derived from a TacticalStyle) to the given team. */
+export function applyTeamAttackConfig(team: TeamId, style: TacticalStyle): void {
+  const axes = axesFor(style);
+  Object.assign(TEAM_PASS_WEIGHTS[team], BUILD_UP_PASS[axes.build_up]);
+  Object.assign(TEAM_CARRY_WEIGHTS[team], BUILD_UP_CARRY[axes.build_up]);
+  TEAM_ATTACK_WIDTH[team] = WIDTH_ATTACK_WIDTH[axes.width];
+  TEAM_BUILD_UP[team]     = axes.build_up;
+  TEAM_WIDTH[team]        = axes.width;
 }

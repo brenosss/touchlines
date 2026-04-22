@@ -1,29 +1,34 @@
 /**
  * Formation Balance CLI
  *
- * Simulates every active formation pair with identical 10/10 squads
- * and writes the result JSON to stdout or a file.
+ * Runs every active formation pair with identical 10/10 squads and writes the
+ * result JSON to stdout or a file.
  *
- * Uses the same worker-based approach as /api/debug/formation-balance.
- * Workers are sized so each handles ≤ MAX_MATCHES_PER_WORKER matches,
- * matching the behaviour that works in the server endpoint.
+ * Architecture: spawns one Bun child process per formation pair, run
+ * SEQUENTIALLY (one at a time). Each child runs its share of matches via
+ * `simulateMatch` and prints raw totals as JSON to stdout. The parent reads
+ * stdout, parses JSON, and aggregates.
+ *
+ * Why sequential (not parallel):
+ *   - Running 3 children in parallel on macOS arm64 livelocks — the JIT
+ *     spins in user space without finishing (MAP_JIT contention). A solo
+ *     child does 100 matches in ~5s; 3 concurrent never finish 200.
+ *   - `new Worker()` hangs on macOS arm64 (Bun #23102/#26762) — can't use it.
+ *   - Sequentially, the full run is ~30s for 200 matches × 3 pairs, which
+ *     is faster than the parallel version that never completes.
  *
  * Usage:
  *   bun scripts/formation-balance.ts [options]
  *
  * Options:
- *   --matches <n>   Number of games per matchup (default: 10)
+ *   --matches <n>   Games per matchup (default: 10)
  *   --out <path>    Write JSON to this file instead of stdout
  *   --pretty        Pretty-print the JSON (default: compact)
  *
  * Examples:
  *   bun scripts/formation-balance.ts --matches 200
- *   bun scripts/formation-balance.ts --matches 200 --out results.json --pretty
+ *   bun scripts/formation-balance.ts --matches 500 --out results.json --pretty
  */
-
-import type { Formation } from "@/GameEngine/types";
-import type { Squad, RosterPlayer } from "@/types/playerTypes";
-import { emptySeasonLog } from "@/types/playerTypes";
 
 // ── CLI argument parsing ───────────────────────────────────────────────────────
 
@@ -38,11 +43,6 @@ const matchesPerPair = parseInt(getArg('--matches', '10'), 10);
 const outFile        = getArg('--out', '');
 const pretty         = args.includes('--pretty');
 
-/** Max matches a single worker processes before memory degrades (~50 is safe). */
-const MAX_MATCHES_PER_WORKER = 50;
-/** Max workers running in parallel. Bun 1.3 CLI caps out at 2 before workers starve. */
-const MAX_CONCURRENT_WORKERS = 2;
-
 if (isNaN(matchesPerPair) || matchesPerPair < 1) {
   console.error('Error: --matches must be a positive integer');
   process.exit(1);
@@ -50,147 +50,91 @@ if (isNaN(matchesPerPair) || matchesPerPair < 1) {
 
 // ── Setup ──────────────────────────────────────────────────────────────────────
 
-const FORMATIONS_DIR = new URL('../src/Data/formations', import.meta.url).pathname;
-const WORKER_URL     = new URL('../src/backend/formationBalanceWorker.ts', import.meta.url);
-
 const ACTIVE_FORMATIONS: Record<string, string> = {
   '4-3-3': 'Three forwards up top with midfield control and defensive stability.',
   '4-4-2': 'Paired strikers backed by a balanced flat four across midfield.',
   '3-5-2': 'Five midfielders dominate possession with wing-backs providing width.',
 };
 
-const maxStats = {
-  passing: 10, vision: 10, finishing: 10, dribbling: 10,
-  speed: 10, acceleration: 10, tackling: 10, pressing: 10,
-  stamina: 10, heading: 10, strength: 10, reflex: 10, jump: 10,
-};
-
-const roleSlots: Array<[string, string[]]> = [
-  ['GK1',  ['GK']],
-  ['LB1',  ['LB']],
-  ['RB1',  ['RB']],
-  ['LWB1', ['LWB']],
-  ['RWB1', ['RWB']],
-  ['CB1',  ['CB']],
-  ['CB2',  ['CB']],
-  ['CB3',  ['CB']],
-  ['CDM1', ['CDM']],
-  ['CDM2', ['CDM']],
-  ['CM1',  ['CM']],
-  ['CM2',  ['CM']],
-  ['CM3',  ['CM']],
-  ['LM1',  ['LM']],
-  ['RM1',  ['RM']],
-  ['CAM1', ['CAM']],
-  ['LW1',  ['LW']],
-  ['RW1',  ['RW']],
-  ['ST1',  ['ST']],
-  ['ST2',  ['ST']],
-];
-
-const perfectSquad: Squad = {
-  id: 'perfect',
-  name: 'Perfect XI',
-  colors: ['#3b82f6', '#ffffff'],
-  money: 0,
-  players: roleSlots.map(([name, positions], i): RosterPlayer => ({
-    id: `p${i}`,
-    name,
-    age: 25,
-    squadId: 'perfect',
-    preferredFoot: 'right',
-    positions,
-    stats: { ...maxStats },
-    profile: { summary: '', archetype: '' },
-    seasonLog: emptySeasonLog(),
-  })),
-};
-
-// ── Run ────────────────────────────────────────────────────────────────────────
-
-const formations: Formation[] = await Promise.all(
-  Object.keys(ACTIVE_FORMATIONS).map(
-    id => Bun.file(`${FORMATIONS_DIR}/${id}.json`).json() as Promise<Formation>,
-  ),
-);
-
-const pairs: [Formation, Formation][] = [];
-for (let i = 0; i < formations.length; i++) {
-  for (let j = i + 1; j < formations.length; j++) {
-    pairs.push([formations[i], formations[j]]);
+const formationIds = Object.keys(ACTIVE_FORMATIONS);
+const pairs: [string, string][] = [];
+for (let i = 0; i < formationIds.length; i++) {
+  for (let j = i + 1; j < formationIds.length; j++) {
+    pairs.push([formationIds[i], formationIds[j]]);
   }
 }
 
-// Each worker handles at most MAX_MATCHES_PER_WORKER matches.
-// This mirrors the /api/debug/formation-balance endpoint behaviour.
-const workersPerPair = Math.max(1, Math.ceil(matchesPerPair / MAX_MATCHES_PER_WORKER));
+// ── Spawn one child per pair ───────────────────────────────────────────────────
 
-console.error(`Formation balance: ${Object.keys(ACTIVE_FORMATIONS).join(' vs ')} — ${matchesPerPair} matches/pair (${workersPerPair} workers/pair)`);
-
-type WorkerRaw = {
-  formationA: string; formationB: string; matches: number; draws: number;
-  teamA: { wins: number; goals: number; shots: number; xg: number; passComp: number; passAtt: number };
-  teamB: { wins: number; goals: number; shots: number; xg: number; passComp: number; passAtt: number };
+type BatchRaw = {
+  formationA: string; formationB: string; matches: number; draws: number; durationMs: number;
+  teamA: { wins: number; goals: number; shots: number; xg: number; passComp: number; passAtt: number; tackles: number; interceptions: number };
+  teamB: { wins: number; goals: number; shots: number; xg: number; passComp: number; passAtt: number; tackles: number; interceptions: number };
 };
 
-function spawnWorker(fA: Formation, fB: Formation, count: number): Promise<WorkerRaw> {
-  return new Promise((resolve, reject) => {
-    const worker = new Worker(WORKER_URL);
-    worker.onmessage = (e) => { resolve(e.data as WorkerRaw); worker.terminate(); };
-    worker.onerror   = (e) => { reject(e);                    worker.terminate(); };
-    worker.postMessage({ squad: perfectSquad, formationA: fA, formationB: fB, matchCount: count });
-  });
+const CHILD_SCRIPT = new URL('./formation-balance-child.ts', import.meta.url).pathname;
+
+console.error(`Formation balance: ${formationIds.join(' vs ')} — ${matchesPerPair} matches/pair (${pairs.length} children, sequential)`);
+
+async function runPair([fA, fB]: [string, string]): Promise<BatchRaw> {
+  const proc = Bun.spawn(
+    ['bun', CHILD_SCRIPT, fA, fB, String(matchesPerPair)],
+    { stdout: 'pipe', stderr: 'inherit', cwd: process.cwd() },
+  );
+  const [stdoutText, exitCode] = await Promise.all([
+    new Response(proc.stdout).text(),
+    proc.exited,
+  ]);
+  if (exitCode !== 0) {
+    throw new Error(`Child for ${fA} vs ${fB} exited with code ${exitCode}`);
+  }
+  const trimmed = stdoutText.trim();
+  if (!trimmed) {
+    throw new Error(`Child for ${fA} vs ${fB} produced empty stdout`);
+  }
+  return JSON.parse(trimmed) as BatchRaw;
 }
 
 const totalStart = performance.now();
-
-// Run pairs one at a time so at most workersPerPair workers are active at once.
-const matchups = [];
-for (const [fA, fB] of pairs) {
-    const base      = Math.floor(matchesPerPair / workersPerPair);
-    const remainder = matchesPerPair % workersPerPair;
-    const counts    = Array.from({ length: workersPerPair }, (_, i) => base + (i < remainder ? 1 : 0));
-    // Run workers in serial batches of MAX_CONCURRENT_WORKERS to avoid Bun CLI starvation.
-    const parts: WorkerRaw[] = [];
-    for (let i = 0; i < counts.length; i += MAX_CONCURRENT_WORKERS) {
-      const batch = counts.slice(i, i + MAX_CONCURRENT_WORKERS);
-      const batchResults = await Promise.all(batch.map(n => spawnWorker(fA, fB, n)));
-      parts.push(...batchResults);
-    }
-
-    const r2 = (v: number) => Math.round(v * 100) / 100;
-    const n  = matchesPerPair;
-    const mA = { wins: 0, goals: 0, shots: 0, xg: 0, passComp: 0, passAtt: 0 };
-    const mB = { wins: 0, goals: 0, shots: 0, xg: 0, passComp: 0, passAtt: 0 };
-    let draws = 0;
-    for (const p of parts) {
-      draws += p.draws;
-      mA.wins += p.teamA.wins; mA.goals += p.teamA.goals; mA.shots += p.teamA.shots;
-      mA.xg   += p.teamA.xg;  mA.passComp += p.teamA.passComp; mA.passAtt += p.teamA.passAtt;
-      mB.wins += p.teamB.wins; mB.goals += p.teamB.goals; mB.shots += p.teamB.shots;
-      mB.xg   += p.teamB.xg;  mB.passComp += p.teamB.passComp; mB.passAtt += p.teamB.passAtt;
-    }
-
-    console.error(`  ${fA.id} vs ${fB.id}: ${mA.wins}W / ${draws}D / ${mB.wins}W`);
-    matchups.push({
-      formationA: fA.id,
-      formationB: fB.id,
-      matches: n,
-      draws,
-      teamA: { wins: mA.wins, avgGoals: r2(mA.goals / n), avgShots: r2(mA.shots / n), avgXg: r2(mA.xg / n), passAcc: mA.passAtt > 0 ? r2(mA.passComp / mA.passAtt * 100) : 0 },
-      teamB: { wins: mB.wins, avgGoals: r2(mB.goals / n), avgShots: r2(mB.shots / n), avgXg: r2(mB.xg / n), passAcc: mB.passAtt > 0 ? r2(mB.passComp / mB.passAtt * 100) : 0 },
-    });
+const results: BatchRaw[] = [];
+for (const pair of pairs) {
+  results.push(await runPair(pair));
 }
 
-// ── Aggregate ──────────────────────────────────────────────────────────────────
+// ── Aggregate per pair ─────────────────────────────────────────────────────────
+
+const r2 = (v: number) => Math.round(v * 100) / 100;
+const matchups = results.map((pt) => {
+  const n = pt.matches;
+  const fA = pt.formationA;
+  const fB = pt.formationB;
+  console.error(`  ${fA} vs ${fB}: ${pt.teamA.wins}W / ${pt.draws}D / ${pt.teamB.wins}W (${pt.durationMs}ms)`);
+  return {
+    formationA: fA, formationB: fB, matches: n, draws: pt.draws,
+    teamA: {
+      wins: pt.teamA.wins,
+      avgGoals: r2(pt.teamA.goals / n), avgShots: r2(pt.teamA.shots / n), avgXg: r2(pt.teamA.xg / n),
+      passAcc: pt.teamA.passAtt > 0 ? r2(pt.teamA.passComp / pt.teamA.passAtt * 100) : 0,
+      avgTackles: r2(pt.teamA.tackles / n), avgInterceptions: r2(pt.teamA.interceptions / n),
+    },
+    teamB: {
+      wins: pt.teamB.wins,
+      avgGoals: r2(pt.teamB.goals / n), avgShots: r2(pt.teamB.shots / n), avgXg: r2(pt.teamB.xg / n),
+      passAcc: pt.teamB.passAtt > 0 ? r2(pt.teamB.passComp / pt.teamB.passAtt * 100) : 0,
+      avgTackles: r2(pt.teamB.tackles / n), avgInterceptions: r2(pt.teamB.interceptions / n),
+    },
+  };
+});
+
+// ── Summary ────────────────────────────────────────────────────────────────────
 
 const formationSummary: Record<string, {
   totalWins: number; totalLosses: number; totalDraws: number; totalGames: number;
   totalGoals: number; totalShots: number; totalXg: number;
 }> = {};
 
-for (const f of formations) {
-  formationSummary[f.id] = { totalWins: 0, totalLosses: 0, totalDraws: 0, totalGames: 0, totalGoals: 0, totalShots: 0, totalXg: 0 };
+for (const id of formationIds) {
+  formationSummary[id] = { totalWins: 0, totalLosses: 0, totalDraws: 0, totalGames: 0, totalGoals: 0, totalShots: 0, totalXg: 0 };
 }
 
 for (const mu of matchups) {
@@ -205,7 +149,6 @@ for (const mu of matchups) {
   sa.totalXg     += mu.teamA.avgXg * n;      sb.totalXg     += mu.teamB.avgXg * n;
 }
 
-const r2 = (v: number) => Math.round(v * 100) / 100;
 const summary = Object.entries(formationSummary).map(([id, s]) => ({
   formation:   id,
   description: ACTIVE_FORMATIONS[id] ?? '',
@@ -220,7 +163,7 @@ const summary = Object.entries(formationSummary).map(([id, s]) => ({
 const result = {
   totalDurationMs: Math.round(performance.now() - totalStart),
   matchesPerPair,
-  formations: formations.map(f => f.id),
+  formations: formationIds,
   summary,
   matchups,
 };

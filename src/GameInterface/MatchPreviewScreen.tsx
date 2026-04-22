@@ -7,11 +7,8 @@ import {
   ChevronRight,
   Settings,
   Search,
-  Gauge,
-  Shield,
-  ArrowLeftRight,
+  Swords,
   ArrowRightLeft,
-  TrendingUp,
   Play,
   X,
 } from "lucide-react";
@@ -21,13 +18,10 @@ import { clubSlugFromSquadId, squadIdToClubSlugMap } from "@/backend/squadIdReso
 import { Player } from "@/Domain/Player";
 import type { Fixture } from "@/types/calendarTypes";
 import {
-  PRESSING_OPTIONS,
-  DEFENSIVE_LINE_OPTIONS,
-  WIDTH_OPTIONS,
-  BUILD_UP_OPTIONS,
-  DEFAULT_TACTICS,
+  DEFAULT_TACTICAL_STYLE,
+  TACTICAL_STYLE_OPTIONS,
 } from "@/types/tacticsTypes";
-import type { TacticsConfig, TacticsSave } from "@/types/tacticsTypes";
+import type { TacticalStyle, TacticsSave } from "@/types/tacticsTypes";
 import { getMainRole, MAIN_ROLE_ABBR, getPositionColor, MAIN_ROLE_BADGE_CLASSES } from "@/GameInterface/positionHelpers";
 import { ClubLogo } from "@/GameInterface/Components/ClubLogo";
 import { ratingTextClassDisplay100, ratingTextClass10 } from "@/GameInterface/scoreColors";
@@ -47,8 +41,8 @@ function toDisplayRating(avg: number): string {
   return avg.toFixed(1);
 }
 
-function getLabelFor(options: { value: string; label: string }[], value: string): string {
-  return options.find((o) => o.value === value)?.label ?? value;
+function tacticalStyleLabel(style: TacticalStyle): string {
+  return TACTICAL_STYLE_OPTIONS.find((o) => o.value === style)?.label ?? style;
 }
 
 function squadIdToName(squadId: string, leagueSlug: string): string {
@@ -176,19 +170,12 @@ function AwayPlayerRow({ player, slotRole }: { player: RosterPlayer; slotRole?: 
   );
 }
 
-const TACTIC_DEFS = [
-  { key: "pressing_style" as keyof TacticsConfig, label: "Pressing",   icon: Gauge,          options: PRESSING_OPTIONS },
-  { key: "defensive_line" as keyof TacticsConfig, label: "Def. Line",  icon: Shield,         options: DEFENSIVE_LINE_OPTIONS },
-  { key: "width"          as keyof TacticsConfig, label: "Width",      icon: ArrowLeftRight, options: WIDTH_OPTIONS },
-  { key: "build_up"       as keyof TacticsConfig, label: "Build-up",   icon: TrendingUp,     options: BUILD_UP_OPTIONS },
-] as const;
-
 function TacticsRow({
-  tactics,
+  tacticalStyle,
   side,
   accentHex,
 }: {
-  tactics: TacticsConfig;
+  tacticalStyle: TacticalStyle;
   side: "home" | "away";
   accentHex: string;
 }) {
@@ -196,22 +183,14 @@ function TacticsRow({
   const pillStyle = tacticPillStyle(accentHex);
 
   return (
-    <div className={`grid grid-cols-2 gap-x-4 gap-y-2 pt-3 border-t border-border/30 ${isHome ? "" : ""}`}>
-      {TACTIC_DEFS.map(({ key, label, icon: Icon, options }) => {
-        const value = tactics[key] as string;
-        const displayLabel = getLabelFor(options as { value: string; label: string }[], value);
-        return (
-          <div key={key} className={`flex items-center gap-2 ${isHome ? "" : "flex-row-reverse"}`}>
-            <Icon className="w-3 h-3 text-muted-foreground shrink-0" />
-            <div className={`flex-1 flex items-center gap-1.5 ${isHome ? "" : "justify-end"}`}>
-              <span className="text-[10px] text-muted-foreground">{label}</span>
-              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded border border-border" style={pillStyle}>
-                {displayLabel}
-              </span>
-            </div>
-          </div>
-        );
-      })}
+    <div className="flex items-center gap-2 pt-3 border-t border-border/30">
+      <div className={`flex-1 flex items-center gap-2 ${isHome ? "" : "flex-row-reverse"}`}>
+        <Swords className="w-3 h-3 text-muted-foreground shrink-0" />
+        <span className="text-[10px] text-muted-foreground">Style</span>
+        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded border border-border" style={pillStyle}>
+          {tacticalStyleLabel(tacticalStyle)}
+        </span>
+      </div>
     </div>
   );
 }
@@ -223,7 +202,7 @@ function TeamCard({
   lineup,
   formation,
   formationSlots,
-  tactics,
+  tacticalStyle,
   logoUrl,
   accentHex,
   squadUrl,
@@ -234,7 +213,7 @@ function TeamCard({
   lineup: string[];
   formation: string;
   formationSlots: FormationSlotDef[];
-  tactics: TacticsConfig;
+  tacticalStyle: TacticalStyle;
   logoUrl?: string;
   accentHex: string;
   squadUrl?: string;
@@ -320,7 +299,7 @@ function TeamCard({
       </div>
 
       {/* Tactics */}
-      <TacticsRow tactics={tactics} side={side} accentHex={accentHex} />
+      <TacticsRow tacticalStyle={tacticalStyle} side={side} accentHex={accentHex} />
     </div>
   );
 }
@@ -798,14 +777,8 @@ export function MatchPreviewScreen() {
   const oppFormationSlots = matchSetup?.oppFormation?.attacking ?? [];
   const myLineup = localLineup.length > 0 ? localLineup : (matchSetup?.myLineup ?? []);
 
-  const myTactics: TacticsConfig = {
-    pressing_style: session.pressing_style,
-    defensive_line: session.defensive_line,
-    width: session.width,
-    build_up: session.build_up,
-    offside_trap: session.offside_trap,
-  };
-  const oppTactics: TacticsConfig = DEFAULT_TACTICS;
+  const myTactics: TacticalStyle = session.tactical_style;
+  const oppTactics: TacticalStyle = DEFAULT_TACTICAL_STYLE;
 
   const currentDate = session.currentDate ?? "";
   const { weather, referee, venue } = getMatchMeta(currentDate, session.clubName, isHome);
@@ -877,7 +850,7 @@ export function MatchPreviewScreen() {
           lineup={homeLineup}
           formation={homeFormationId}
           formationSlots={homeSlots}
-          tactics={homeTactics}
+          tacticalStyle={homeTactics}
           logoUrl={homeLogoUrl}
           accentHex={homeHex}
           squadUrl={isHome ? `/squad/${session.leagueSlug}/${session.clubId}` : (opponentFileSlug ? `/squad/${session.leagueSlug}/${opponentFileSlug}` : undefined)}
@@ -901,7 +874,7 @@ export function MatchPreviewScreen() {
           lineup={awayLineup}
           formation={awayFormationId}
           formationSlots={awaySlots}
-          tactics={awayTactics}
+          tacticalStyle={awayTactics}
           logoUrl={awayLogoUrl}
           accentHex={awayHex}
           squadUrl={isHome ? (opponentFileSlug ? `/squad/${session.leagueSlug}/${opponentFileSlug}` : undefined) : `/squad/${session.leagueSlug}/${session.clubId}`}

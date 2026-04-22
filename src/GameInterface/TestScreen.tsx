@@ -17,12 +17,10 @@ import { createMatchState } from "@/GameEngine/Domain/gameState";
 import { teamLineup } from "@/GameEngine/Domain/TeamLineup";
 import { getRuntimeLineup, normalizeGameState } from "@/GameEngine/Domain/RuntimeLineup";
 import { gameBus } from "@/GameEngine/Infrastructure/EventBus";
-import { applyTeamTacticsConfig, presetToTactics } from "@/GameEngine/Configs/DefenseConfig";
+import { applyTeamTacticsConfig } from "@/GameEngine/Configs/DefenseConfig";
 import { applyTeamAttackConfig } from "@/GameEngine/Configs/AttackConfig";
-import {
-  DEFAULT_TACTICS, PRESSING_OPTIONS, DEFENSIVE_LINE_OPTIONS, WIDTH_OPTIONS, BUILD_UP_OPTIONS,
-} from "@/types/tacticsTypes";
-import type { TacticsConfig } from "@/types/tacticsTypes";
+import { DEFAULT_TACTICAL_STYLE, TACTICAL_STYLE_OPTIONS } from "@/types/tacticsTypes";
+import type { TacticalStyle } from "@/types/tacticsTypes";
 import type { GameState, GamePlayer, Formation } from "@/GameEngine/types";
 import type { PlayerDecision } from "@/GameEngine/Domain/DecisionTree";
 import type { PlayerStatsRecord, RosterPlayer } from "@/types/playerTypes";
@@ -195,8 +193,8 @@ export function TestScreen() {
   const [formIdB, setFormIdB]     = useState('4-3-3');
   const [formObjA, setFormObjA]   = useState<Formation | null>(null);
   const [formObjB, setFormObjB]   = useState<Formation | null>(null);
-  const [tacticsA, setTacticsA]   = useState<TacticsConfig>(presetToTactics('balanced'));
-  const [tacticsB, setTacticsB]   = useState<TacticsConfig>(presetToTactics('balanced'));
+  const [tacticsA, setTacticsA]   = useState<TacticalStyle>(DEFAULT_TACTICAL_STYLE);
+  const [tacticsB, setTacticsB]   = useState<TacticalStyle>(DEFAULT_TACTICAL_STYLE);
   const [matchState, setMatchState] = useState<GameState | null>(null);
   const [scenario, setScenario]   = useState<TestScenario>(MINI_SCENARIOS[0]!);
   const [scenarioState, setScenarioState] = useState<GameState | null>(null);
@@ -586,31 +584,22 @@ export function TestScreen() {
             ).map(({ label, cls, tactics, setTactics: setT }) => (
               <div key={label} className="space-y-2">
                 <p className={`text-[10px] font-bold tracking-widest uppercase ${cls}`}>{label}</p>
-                {([
-                  { key: 'pressing_style' as const, options: PRESSING_OPTIONS,       title: 'Pressing' },
-                  { key: 'defensive_line' as const, options: DEFENSIVE_LINE_OPTIONS, title: 'Def. Line' },
-                  { key: 'width'          as const, options: WIDTH_OPTIONS,          title: 'Width' },
-                  { key: 'build_up'       as const, options: BUILD_UP_OPTIONS,       title: 'Build-up' },
-                ]).map(({ key, options, title }) => (
-                  <div key={key} className="space-y-1">
-                    <p className="text-[10px] text-muted-foreground uppercase tracking-wider">{title}</p>
-                    <div className="flex gap-1 flex-wrap">
-                      {options.map(opt => (
-                        <button
-                          key={opt.value}
-                          onClick={() => setT(prev => ({ ...prev, [key]: opt.value }))}
-                          className={`px-2 py-1 rounded text-[10px] font-semibold border transition-colors cursor-pointer ${
-                            tactics[key] === opt.value
-                              ? 'bg-primary/20 border-primary/40 text-primary'
-                              : 'bg-secondary/20 border-border/50 text-muted-foreground hover:text-foreground'
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                ))}
+                <div className="flex gap-1 flex-wrap">
+                  {TACTICAL_STYLE_OPTIONS.map(opt => (
+                    <button
+                      key={opt.value}
+                      onClick={() => setT(opt.value)}
+                      title={opt.description}
+                      className={`px-2 py-1 rounded text-[10px] font-semibold border transition-colors cursor-pointer ${
+                        tactics === opt.value
+                          ? 'bg-primary/20 border-primary/40 text-primary'
+                          : 'bg-secondary/20 border-border/50 text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
               </div>
             ))}
           </div>

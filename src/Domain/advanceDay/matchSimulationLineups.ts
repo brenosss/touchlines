@@ -1,5 +1,6 @@
 import type { Fixture } from "@/types/calendarTypes";
 import type { TacticsSave } from "@/types/tacticsTypes";
+import { DEFAULT_TACTICAL_STYLE } from "@/types/tacticsTypes";
 import type { Squad } from "@/types/playerTypes";
 import type { Formation } from "@/GameEngine/types";
 import { getFormationSlots, type FormationShape } from "@/types/formationSlots";
@@ -57,12 +58,8 @@ export function computeMatchSimulationLineups(
 
   const t = tactics ?? ({
     formation: DEFAULT_SIM_FORMATION_ID,
+    tactical_style: DEFAULT_TACTICAL_STYLE,
     lineup: [],
-    pressing_style: "mid_block",
-    defensive_line: "normal",
-    width: "normal",
-    build_up: "balanced",
-    offside_trap: true,
   } satisfies TacticsSave);
 
   const userFormation = formationForSimId(t.formation);

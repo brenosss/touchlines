@@ -8,7 +8,8 @@
  */
 
 import type { TeamId } from '@/GameEngine/types';
-import type { TacticsConfig } from '@/types/tacticsTypes';
+import type { PressingStyle, DefensiveLine, TeamWidth, TacticalStyle, TacticalAxes } from '@/types/tacticsTypes';
+import { axesFor } from '@/types/tacticsTypes';
 
 // ── Default values ────────────────────────────────────────────────────────────
 
@@ -58,8 +59,8 @@ const TEAM_CONFIGS: Record<TeamId, DefenseConfigValues> = {
 
 /** Stores the raw tactic key strings for each team so intent selection can look them up. */
 const TEAM_TACTIC_KEYS: Record<TeamId, {
-  pressingStyle: TacticsConfig['pressing_style'];
-  defensiveLine: TacticsConfig['defensive_line'];
+  pressingStyle: PressingStyle;
+  defensiveLine: DefensiveLine;
 }> = {
   A: { pressingStyle: 'mid_block', defensiveLine: 'normal' },
   B: { pressingStyle: 'mid_block', defensiveLine: 'normal' },
@@ -75,10 +76,10 @@ export function getDefenseConfig(team: TeamId): DefenseConfigValues {
   return TEAM_CONFIGS[team];
 }
 
-// ── TacticsConfig → engine values ─────────────────────────────────────────────
+// ── TacticalAxes → engine values ──────────────────────────────────────────────
 
-function mapTacticsToDefense(t: TacticsConfig): Partial<DefenseConfigValues> {
-  const pressingMap: Record<TacticsConfig['pressing_style'], Partial<DefenseConfigValues>> = {
+function mapAxesToDefense(t: TacticalAxes): Partial<DefenseConfigValues> {
+  const pressingMap: Record<PressingStyle, Partial<DefenseConfigValues>> = {
     // MARK_LANE_T: how far along ball→mark line the defender positions (0=at ball, 1=at mark)
     // MARK_PULL:   how strongly they commit to that position vs shape anchor
     // low_block  → block passing lane, stay back from mark (small laneT)
@@ -90,12 +91,12 @@ function mapTacticsToDefense(t: TacticsConfig): Partial<DefenseConfigValues> {
     high_press: { PRESSING_LINE_HEIGHT: 0.80, PRESS_INTENSITY: 0.85, TACKLE_AGGRESSION: 0.65,
                   MARK_LANE_T_FAR: 0.60, MARK_LANE_T_CLOSE: 0.95, MARK_PULL_MIN: 0.65, MARK_PULL_MAX: 0.95 },
   };
-  const lineMap: Record<TacticsConfig['defensive_line'], Partial<DefenseConfigValues>> = {
+  const lineMap: Record<DefensiveLine, Partial<DefenseConfigValues>> = {
     deep:   { DEFENSIVE_LINE_HEIGHT: 0.40 },
     normal: { DEFENSIVE_LINE_HEIGHT: 0.60 },
     high:   { DEFENSIVE_LINE_HEIGHT: 0.75 },
   };
-  const widthMap: Record<TacticsConfig['width'], Partial<DefenseConfigValues>> = {
+  const widthMap: Record<TeamWidth, Partial<DefenseConfigValues>> = {
     narrow: { HORIZONTAL_COMPACTNESS: 0.80, BLOCK_SHIFT_WEIGHT: 0.70 },
     normal: { HORIZONTAL_COMPACTNESS: 0.60, BLOCK_SHIFT_WEIGHT: 0.80 },
     wide:   { HORIZONTAL_COMPACTNESS: 0.30, BLOCK_SHIFT_WEIGHT: 0.90 },
@@ -107,33 +108,12 @@ function mapTacticsToDefense(t: TacticsConfig): Partial<DefenseConfigValues> {
   };
 }
 
-/** Apply defense-side tactics (pressing_style, defensive_line, width) to the given team. */
-export function applyTeamTacticsConfig(team: TeamId, tactics: TacticsConfig): void {
-  Object.assign(TEAM_CONFIGS[team], mapTacticsToDefense(tactics));
-  TEAM_TACTIC_KEYS[team].pressingStyle = tactics.pressing_style;
-  TEAM_TACTIC_KEYS[team].defensiveLine = tactics.defensive_line;
-}
-
-// ── Legacy preset API ─────────────────────────────────────────────────────────
-
-export type TacticsPreset = 'high-press' | 'balanced' | 'low-block';
-
-const PRESET_TACTICS: Record<TacticsPreset, TacticsConfig> = {
-  'high-press': { pressing_style: 'high_press', defensive_line: 'high',   width: 'normal', build_up: 'direct',     offside_trap: true  },
-  'balanced':   { pressing_style: 'mid_block',  defensive_line: 'normal', width: 'normal', build_up: 'balanced',   offside_trap: true  },
-  'low-block':  { pressing_style: 'low_block',  defensive_line: 'deep',   width: 'narrow', build_up: 'possession', offside_trap: false },
-};
-
-/** Apply the same preset to both teams (used by old callers). */
-export function applyTacticsPreset(preset: TacticsPreset): void {
-  const tactics = PRESET_TACTICS[preset];
-  applyTeamTacticsConfig('A', tactics);
-  applyTeamTacticsConfig('B', tactics);
-}
-
-/** Returns the TacticsConfig that best matches a preset (for initialising UI state). */
-export function presetToTactics(preset: TacticsPreset): TacticsConfig {
-  return { ...PRESET_TACTICS[preset] };
+/** Apply defense-side tactics (derived from a TacticalStyle) to the given team. */
+export function applyTeamTacticsConfig(team: TeamId, style: TacticalStyle): void {
+  const axes = axesFor(style);
+  Object.assign(TEAM_CONFIGS[team], mapAxesToDefense(axes));
+  TEAM_TACTIC_KEYS[team].pressingStyle = axes.pressing_style;
+  TEAM_TACTIC_KEYS[team].defensiveLine = axes.defensive_line;
 }
 
 // Keep DEFENSE_CONFIG exported for any legacy import that hasn't migrated yet.
