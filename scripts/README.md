@@ -8,60 +8,50 @@ Long-running or one-off scripts. Run with `bun scripts/<name>.ts`.
 
 | Script | Purpose | Status |
 |---|---|---|
-| `formation-balance.ts` | Runs N matches for each formation pair (currently 4-3-3 / 4-4-2 / 3-5-2). Spawns one child per pair via `Bun.spawn()`, sequential. | **INTERMITTENT HANG** — see below |
-| `formation-balance-child.ts` | Spawned by the parent. Runs N matches for a single pair, prints JSON on stdout. | Works standalone for ≤100 matches |
+| `formation-balance.ts` | Runs N matches for each formation pair (currently 4-3-3 / 4-4-2 / 3-5-2). Spawns one Bun Worker per pair, runs **in parallel**. | Working |
+| `formation-balance-worker.ts` | Spawned by the parent via `new Worker()`. Runs N matches for a single pair, posts progress + result via `postMessage`. | Working |
 | `_bench.ts` | Quick per-match timing benchmark. `bun scripts/_bench.ts [matches]` | Working (~42 ms/match) |
 | `testSim.ts` | Sanity check: loads a real save's squads, runs one match, prints result. | Working |
 | `migrateSquadFinances.ts` | One-off save migration. | Working |
 
 ---
 
-## The formation-balance hang
-
-### The goal
+## formation-balance architecture
 
 ```
 bun scripts/formation-balance.ts --matches 200 --out results.json --pretty
 ```
 
-Three children, 200 matches each, ~600 matches total. Expected runtime: ~30 s.
+Three Bun Workers run concurrently (one per formation pair). Each Worker has its
+own module registry, so the `Statistics` / `PlayerRating` singletons in the
+engine don't collide across parallel simulations. The parent fans out with
+`Promise.all(pairs.map(runPair))` and aggregates results as each worker posts
+back.
 
-### What happens
+Typical runtime: 200 matches × 3 pairs ≈ **10 s** (vs ~27 s sequential).
 
-The parent spawns child #1 (4-3-3 vs 4-4-2). Sometimes it finishes in ~9 s. Sometimes it stalls mid-run with the child process consuming 100% CPU and never producing another `[n/200]` progress line. Observed stall points so far: `[75/200]`, `[125/200]`.
+### Why Workers (and not child processes)
 
-- The stalled child does NOT throw.
-- The deadlock detector inside `SimulateMatch.ts` (STUCK_TICK_LIMIT=500, MAX_TICKS=50_000) does NOT fire.
-- The parent's timeout watchdog fires after 2 min and kills the child — but results for that pair are lost.
+An earlier version used `Bun.spawn()` child processes, sequentially, as a
+workaround for two bugs that are now fixed:
 
-### What has been tried and what it ruled out
+1. **`assignMarkTargets` infinite loop** — a defensive-positioning 2-opt swap
+   loop could oscillate forever under certain mark/threat distributions.
+   Fixed in `DefensivePositioning.ts`.
+2. **Match-level hang** — reproduced as "child stalls at ~125/200 with 100% CPU
+   and no progress output." Same root cause: the infinite loop was eating the
+   match tick inside the child.
 
-| # | Hypothesis | Tool used | Outcome |
-|---|---|---|---|
-| 1 | Deadlock in `tickState` where matchTime stops advancing | Added STUCK_TICK_LIMIT + full-state JSON dump to `SimulateMatch.ts` | Caught one real deadlock — see #2 |
-| 2 | AI sub queue exploding because `shouldCheckAiSubs` re-multiplied `dt` by TIME_SCALE | Fixed in `AiSubstitution.ts`, verified with hunt | **FIXED** — no more state-freeze deadlocks |
-| 3 | Zombie processes from earlier aborted runs starving CPU | `ps aux \| grep bun`, `kill -9` | Ruled out — hang reproduced with no zombies running |
-| 4 | `simulateMatch` call itself throwing | try/catch around the call site | Not throwing |
-| 5 | Something slowing down exponentially over many matches (leak) | `_bench.ts` run of 100 matches | No slowdown — first match 98 ms, 100th match 42 ms |
-| 6 | `Statistics.notify()` emitting `statsUpdated` with `Object.fromEntries(store)` on every stat increment | `grep statsUpdated` — only listener is `StatsPanel.tsx` (UI, not loaded in headless) | Wasteful but not the cause |
-
-### What is still UNKNOWN
-
-- Whether the hang is a slow path (exponentially degraded match, still running) or a true loop (tick keeps firing but `matchTime` advancing microscopically so STUCK_TICK_LIMIT never trips).
-- Whether it reproduces deterministically (so far all reproductions have been intermittent).
-- Why 100 matches via `_bench.ts` runs cleanly but 200 in a child sometimes hangs past the 125 mark.
-
-### The plan from here
-
-Land **one** diagnostic patch into `SimulateMatch.ts` itself (no new script): a per-match wall-clock timeout (e.g. 2 s) that, when tripped, dumps the full state (existing `writeFullDeadlockDump`) and throws. This converts an intermittent silent hang into a reproducible, captured failure — we can then read the dump and see exactly what's pathological.
-
-The existing STUCK_TICK_LIMIT only catches state-freeze; the wall-clock timeout catches slow-motion hangs.
+With the loop fixed, Workers work reliably on macOS arm64 and give real parallel
+throughput. The child-process scaffolding (`formation-balance-child.ts`) was
+removed.
 
 ---
 
 ## Do NOT re-add
 
-Deleted during cleanup — these were diagnostic scaffolding that duplicated each other and made the folder unreadable:
+Deleted during cleanup — these were diagnostic scaffolding that duplicated each
+other and made the folder unreadable:
 
 - `sim-hang-hunt.ts`
 - `sim-child-minimal.ts`
@@ -71,5 +61,7 @@ Deleted during cleanup — these were diagnostic scaffolding that duplicated eac
 - `sim-tick-probe.ts`
 - `sim-wrapper-probe.ts`
 - `worker-probe.ts`
+- `formation-balance-child.ts`
 
-If diagnostics are needed again, add them to `SimulateMatch.ts` (gated by an env var) rather than creating a new script.
+If diagnostics are needed again, add them to `SimulateMatch.ts` (gated by an env
+var) rather than creating a new script.

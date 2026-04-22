@@ -7,7 +7,9 @@
     "test": "bun test",
     "dev": "bun --hot src/index.ts",
     "start": "NODE_ENV=production bun src/index.ts",
-    "build": "bun run build.ts"
+    "build": "bun run build.ts",
+    "balance:formations": "bun scripts/formation-balance.ts --matches 200 --pretty",
+    "balance:tactics": "bun scripts/tactics-balance.ts --matches 200 --pretty"
   },
   "dependencies": {
     "@headlessui/react": "^2.2.9",
