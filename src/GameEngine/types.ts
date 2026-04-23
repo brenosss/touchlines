@@ -295,4 +295,6 @@ export interface GameState {
   presentationCountdown: number;
   /** Seconds the current possessing team has held the ball continuously. Resets on possession change. */
   possessionTime: number;
+  /** When true, automatic half-time and match-end phase transitions are suppressed (used by the test screen). */
+  testMode?: boolean;
 }

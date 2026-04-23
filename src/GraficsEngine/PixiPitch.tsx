@@ -696,6 +696,23 @@ export function PixiPitch({
           };
         } else if (cmd.type === 'patchPlayers') {
           stateRef.current = { ...stateRef.current, players: cmd.players };
+        } else if (cmd.type === 'triggerPhase') {
+          if (cmd.phase === 'halfTime') {
+            stateRef.current = {
+              ...stateRef.current,
+              matchPhase: 'halfTime',
+              presentationCountdown: 4,
+              pass: null,
+              shot: null,
+            };
+            gameBus.emit('halfTime', {
+              score: stateRef.current.score,
+              extraTime: Math.round(stateRef.current.extraTimeSecond / 60),
+            });
+          } else if (cmd.phase === 'matchEnd') {
+            stateRef.current = { ...stateRef.current, matchPhase: 'matchEnd' };
+            gameBus.emit('matchEnd', { score: stateRef.current.score });
+          }
         }
         gameBus.emit('stateChanged', stateRef.current);
 

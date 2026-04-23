@@ -51,6 +51,39 @@ const SPEEDS = [
   { label: '2×',    value: 2    },
 ];
 
+// ── URL params helpers ────────────────────────────────────────────────────────
+
+const VALID_SQUADS  = new Set(Object.keys(SQUADS));
+const VALID_MODES   = new Set<string>(['11v11', 'scenario']);
+
+function urlStr(key: string): string | null {
+  return new URLSearchParams(window.location.search).get(key);
+}
+
+function urlInt(key: string, min: number, max: number): number | null {
+  const v = urlStr(key);
+  if (v === null) return null;
+  const n = parseInt(v, 10);
+  return isNaN(n) ? null : Math.min(max, Math.max(min, n));
+}
+
+/** Build a URL search string from a params map, omitting null/undefined values. */
+function buildSearch(params: Record<string, string | null | undefined>): string {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (v != null && v !== '') p.set(k, v);
+  }
+  return p.toString() ? `?${p.toString()}` : '';
+}
+
+/** Derive a localStorage key from a URL search string so each config has its own save slot. */
+function stateKeyFromSearch(search: string): string {
+  const p = new URLSearchParams(search.replace(/^\?/, ''));
+  const sorted = [...p.entries()].sort(([a], [b]) => a.localeCompare(b));
+  const str = sorted.map(([k, v]) => `${k}=${v}`).join('&');
+  return str ? `futsim-test-state:${str}` : 'futsim-test-state';
+}
+
 const DECISION_BADGE: Record<PlayerDecision["type"], { label: string; cls: string }> = {
   carry:                { label: "CARRY",   cls: "text-emerald-400 border-emerald-400/50" },
   shoot:                { label: "SHOOT",   cls: "text-red-400 border-red-400/50" },
@@ -185,18 +218,26 @@ function StatRow({ label, value }: { label: string; value: string | number }) {
 type Mode = '11v11' | 'scenario';
 
 export function TestScreen() {
-  const [mode, setMode]           = useState<Mode>('11v11');
-  const [squadA, setSquadA]       = useState('team_red');
-  const [squadB, setSquadB]       = useState('team_blue');
+  const [mode, setMode]           = useState<Mode>(() => {
+    const v = urlStr('mode'); return VALID_MODES.has(v ?? '') ? (v as Mode) : '11v11';
+  });
+  const [squadA, setSquadA]       = useState(() => { const v = urlStr('Asquad'); return VALID_SQUADS.has(v ?? '') ? v! : 'team_red'; });
+  const [squadB, setSquadB]       = useState(() => { const v = urlStr('Bsquad'); return VALID_SQUADS.has(v ?? '') ? v! : 'team_blue'; });
   const [formations, setFormations] = useState<string[]>([]);
-  const [formIdA, setFormIdA]     = useState('4-3-3');
-  const [formIdB, setFormIdB]     = useState('4-3-3');
+  const [formIdA, setFormIdA]     = useState(() => urlStr('Aform') ?? '4-3-3');
+  const [formIdB, setFormIdB]     = useState(() => urlStr('Bform') ?? '4-3-3');
   const [formObjA, setFormObjA]   = useState<Formation | null>(null);
   const [formObjB, setFormObjB]   = useState<Formation | null>(null);
-  const [tacticsA, setTacticsA]   = useState<TacticalStyle>(DEFAULT_TACTICAL_STYLE);
-  const [tacticsB, setTacticsB]   = useState<TacticalStyle>(DEFAULT_TACTICAL_STYLE);
+  const [tacticsA, setTacticsA]   = useState<TacticalStyle>(() => {
+    const v = urlStr('Atac'); return (TACTICAL_STYLE_OPTIONS.some(o => o.value === v) ? v : DEFAULT_TACTICAL_STYLE) as TacticalStyle;
+  });
+  const [tacticsB, setTacticsB]   = useState<TacticalStyle>(() => {
+    const v = urlStr('Btac'); return (TACTICAL_STYLE_OPTIONS.some(o => o.value === v) ? v : DEFAULT_TACTICAL_STYLE) as TacticalStyle;
+  });
   const [matchState, setMatchState] = useState<GameState | null>(null);
-  const [scenario, setScenario]   = useState<TestScenario>(MINI_SCENARIOS[0]!);
+  const [scenario, setScenario]   = useState<TestScenario>(() => {
+    const id = urlStr('scene'); return MINI_SCENARIOS.find(s => s.id === id) ?? MINI_SCENARIOS[0]!;
+  });
   const [scenarioState, setScenarioState] = useState<GameState | null>(null);
   const [resetKey, setResetKey]   = useState(0);
   const [paused, setPaused]       = useState(false);
@@ -220,16 +261,26 @@ export function TestScreen() {
   const lastDefensiveScoresRef = useRef<Record<number, unknown>>({});
   const lastOffBallScoresRef   = useRef<Record<number, unknown>>({});
 
+  // ── URL-keyed save/load ───────────────────────────────────────────────────
+  // urlSearch mirrors window.location.search and is updated whenever config changes.
+  // All save/load operations key off this so each URL config has its own slot.
+  const [urlSearch, setUrlSearch] = useState(() => window.location.search);
+  const [saveCounter, setSaveCounter] = useState(0);
+  const [phaseCountdown, setPhaseCountdown] = useState<{ target: 'halfTime' | 'matchEnd'; remaining: number } | null>(null);
+
   // ── Persisted state (save/load) ───────────────────────────────────────────
   const [loadedState, setLoadedState] = useState<GameState | null>(() => {
-    try { const s = localStorage.getItem('futsim-test-state'); return s ? JSON.parse(s) as GameState : null; }
-    catch { return null; }
+    try {
+      const key = stateKeyFromSearch(window.location.search);
+      const s = localStorage.getItem(key);
+      return s ? JSON.parse(s) as GameState : null;
+    } catch { return null; }
   });
   const [loadKey, setLoadKey] = useState(0);
 
   // ── Per-team attr override (test sliders) ─────────────────────────────────
-  const [attrA, setAttrA] = useState(10);
-  const [attrB, setAttrB] = useState(10);
+  const [attrA, setAttrA] = useState(() => urlInt('Aattr', 1, 10) ?? 10);
+  const [attrB, setAttrB] = useState(() => urlInt('Battr', 1, 10) ?? 10);
   const attrARef = useRef(attrA);
   const attrBRef = useRef(attrB);
   useEffect(() => { attrARef.current = attrA; }, [attrA]);
@@ -282,7 +333,7 @@ export function TestScreen() {
   useEffect(() => {
     if (!formObjA || !formObjB) return;
     const base = createMatchState(SQUADS[squadA]!.players, formObjA, SQUADS[squadB]!.players, formObjB);
-    const state = { ...base, players: applyAttrOverride(base.players, attrARef.current, attrBRef.current) };
+    const state = { ...base, testMode: true, players: applyAttrOverride(base.players, attrARef.current, attrBRef.current) };
     setMatchState(state);
     setPlayerList(state.players);
     setSelectedPlayerId(null);
@@ -292,7 +343,7 @@ export function TestScreen() {
 
   useEffect(() => {
     const base = scenario.createState();
-    const state = { ...base, players: applyAttrOverride(base.players, attrARef.current, attrBRef.current) };
+    const state = { ...base, testMode: true, players: applyAttrOverride(base.players, attrARef.current, attrBRef.current) };
     setScenarioState(state);
     setPlayerList(state.players);
     setSelectedPlayerId(null);
@@ -332,6 +383,36 @@ export function TestScreen() {
     lastOffBallScoresRef.current[e.playerId] = e;
   }), []);
 
+  // ── Sync config state → URL ───────────────────────────────────────────────
+  useEffect(() => {
+    const search = buildSearch({
+      mode:   mode !== '11v11' ? mode : null,
+      Asquad: squadA !== 'team_red'  ? squadA : null,
+      Bsquad: squadB !== 'team_blue' ? squadB : null,
+      Aform:  formIdA !== '4-3-3' ? formIdA : null,
+      Bform:  formIdB !== '4-3-3' ? formIdB : null,
+      Atac:   tacticsA !== DEFAULT_TACTICAL_STYLE ? tacticsA : null,
+      Btac:   tacticsB !== DEFAULT_TACTICAL_STYLE ? tacticsB : null,
+      Aattr:  attrA !== 10 ? String(attrA) : null,
+      Battr:  attrB !== 10 ? String(attrB) : null,
+      scene:  mode === 'scenario' && scenario.id !== MINI_SCENARIOS[0]?.id ? scenario.id : null,
+    });
+    history.replaceState(null, '', search || window.location.pathname);
+    setUrlSearch(search);
+  }, [mode, squadA, squadB, formIdA, formIdB, tacticsA, tacticsB, attrA, attrB, scenario]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ── Phase trigger countdown ───────────────────────────────────────────────
+  useEffect(() => {
+    if (!phaseCountdown) return;
+    if (phaseCountdown.remaining <= 0) {
+      gameBus.emit('testCommand', { type: 'triggerPhase', phase: phaseCountdown.target });
+      setPhaseCountdown(null);
+      return;
+    }
+    const t = setTimeout(() => setPhaseCountdown(c => c ? { ...c, remaining: c.remaining - 1 } : null), 1000);
+    return () => clearTimeout(t);
+  }, [phaseCountdown]);
+
   // ── Actions ───────────────────────────────────────────────────────────────
   const reset = useCallback(() => {
     setLoadedState(null);
@@ -347,7 +428,8 @@ export function TestScreen() {
   const handleSave = useCallback(() => {
     const s = liveStateRef.current;
     if (!s) return;
-    localStorage.setItem('futsim-test-state', JSON.stringify(s));
+    localStorage.setItem(stateKeyFromSearch(window.location.search), JSON.stringify(s));
+    setSaveCounter(c => c + 1);
   }, []);
 
   const handleSaveDebug = useCallback(async () => {
@@ -398,7 +480,7 @@ export function TestScreen() {
 
   const handleLoad = useCallback(() => {
     try {
-      const raw = localStorage.getItem('futsim-test-state');
+      const raw = localStorage.getItem(stateKeyFromSearch(window.location.search));
       if (!raw) return;
       const state = normalizeGameState(JSON.parse(raw) as GameState);
       setLoadedState(state);
@@ -487,7 +569,10 @@ export function TestScreen() {
       ? `11v11-${squadA}-${squadB}-${formIdA}-${formIdB}-${resetKey}`
       : `scenario-${scenario.id}-${resetKey}`;
 
-  const hasSave = !!localStorage.getItem('futsim-test-state');
+  const hasSave = useMemo(
+    () => !!localStorage.getItem(stateKeyFromSearch(urlSearch)),
+    [urlSearch, saveCounter], // eslint-disable-line react-hooks/exhaustive-deps
+  );
 
   const rosterForSidebar = liveGameState?.players ?? playerList;
   const teamA = rosterForSidebar.filter(p => p.team === 'A');
@@ -672,6 +757,40 @@ export function TestScreen() {
           }`}>
           <Icon name={debug ? 'debug-active' : 'debug'} size={14} />Debug
         </button>
+
+        {/* ── Phase triggers (test mode — events never fire automatically) ── */}
+        <div className="ml-auto flex items-center gap-2">
+          {phaseCountdown ? (
+            <>
+              <span className="text-xs text-amber-400 font-mono tabular-nums">
+                {phaseCountdown.target === 'halfTime' ? 'HT' : 'END'} in {phaseCountdown.remaining}…
+              </span>
+              <button
+                onClick={() => setPhaseCountdown(null)}
+                className="px-2.5 py-1.5 rounded-lg border border-border bg-secondary/30 hover:bg-secondary/50 text-muted-foreground hover:text-foreground transition-colors cursor-pointer text-xs font-semibold">
+                Cancel
+              </button>
+            </>
+          ) : (
+            <>
+              {(liveGameState?.matchPhase ?? 'firstHalf') !== 'secondHalf' &&
+               (liveGameState?.matchPhase ?? 'firstHalf') !== 'matchEnd' && (
+                <button
+                  onClick={() => setPhaseCountdown({ target: 'halfTime', remaining: 3 })}
+                  className="px-2.5 py-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 transition-colors cursor-pointer text-xs font-semibold">
+                  → Half Time
+                </button>
+              )}
+              {(liveGameState?.matchPhase === 'secondHalf') && (
+                <button
+                  onClick={() => setPhaseCountdown({ target: 'matchEnd', remaining: 3 })}
+                  className="px-2.5 py-1.5 rounded-lg border border-rose-500/40 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 transition-colors cursor-pointer text-xs font-semibold">
+                  → Match End
+                </button>
+              )}
+            </>
+          )}
+        </div>
       </div>
 
       {/* ── Live broadcast (commentary ticker) ── */}

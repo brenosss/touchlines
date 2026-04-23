@@ -86,9 +86,10 @@ export interface GameEvents {
   // ── Test / debug commands ────────────────────────────────────────────────
   /** Emitted by the TestScreen to directly mutate engine state for debugging. */
   testCommand:
-    | { type: 'movePlayer';   id: number; x: number; y: number }
-    | { type: 'giveBall';     id: number }
-    | { type: 'patchPlayers'; players: import('@/GameEngine/types').GamePlayer[] };
+    | { type: 'movePlayer';    id: number; x: number; y: number }
+    | { type: 'giveBall';      id: number }
+    | { type: 'patchPlayers';  players: import('@/GameEngine/types').GamePlayer[] }
+    | { type: 'triggerPhase';  phase: 'halfTime' | 'matchEnd' };
 
   /**
    * Emitted when team tactics change at runtime (TestScreen tactic buttons).

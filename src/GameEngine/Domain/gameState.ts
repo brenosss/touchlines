@@ -761,7 +761,7 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
   const extraTime     = state.matchPhase === 'firstHalf' ? state.extraTimeFirst : state.extraTimeSecond;
   const halfEnd       = HALF_DURATION + extraTime;
 
-  if (newMatchTime >= halfEnd) {
+  if (!state.testMode && newMatchTime >= halfEnd) {
     if (state.matchPhase === 'firstHalf') {
       gameBus.emit('halfTime', {
         score:     state.score,
