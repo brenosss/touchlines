@@ -20,6 +20,39 @@ import { axesFor } from '@/types/tacticsTypes';
 import { PASS_CONFIG } from '@/GameEngine/Configs/PassConfig';
 import { CARRY_CONFIG } from '@/GameEngine/Configs/CarryConfig';
 
+// ── Possession push-up — drives the defensive line forward during sustained possession ──
+
+/**
+ * How far (in yards) each role pushes forward as a function of possession time.
+ * Effect ramps quadratically from 0 → MAX_YARDS over BASE_SECONDS.
+ * GK/forwards have zero bias — they're already in their target zone.
+ */
+export const POSSESSION_PUSH_UP = {
+  /** Game-seconds to reach full push-up effect (linear ramp). */
+  BASE_SECONDS: 10,
+  /** Maximum yards of forward shift at full effect. */
+  MAX_YARDS:    28,
+} as const;
+
+/** Per-role forward push-up bias (0 = no push, 1 = full MAX_YARDS). */
+export const PUSH_UP_ROLE_BIAS: Record<string, number> = {
+  GK:  0.00,
+  CB:  0.90,
+  LB:  0.80,
+  RB:  0.80,
+  LWB: 0.65,
+  RWB: 0.65,
+  CDM: 0.60,
+  CM:  0.50,
+  LM:  0.40,
+  RM:  0.40,
+  CAM: 0.20,
+  LW:  0.08,
+  RW:  0.08,
+  ST:  0.00,
+  CF:  0.00,
+};
+
 // ── Global positioning constants (not per-team yet) ───────────────────────────
 
 export const ATTACK_CONFIG = {

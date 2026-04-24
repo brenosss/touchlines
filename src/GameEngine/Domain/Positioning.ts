@@ -35,8 +35,9 @@ export function computeTargetPosition(
   playerDecision?: string,
   offsideLine?: number | null,
   markTargetId?: number,
+  possessionTime?: number,
 ): { x: number; y: number } {
   return phase === 'defending'
     ? computeDefensivePosition(player, ballPos, allPlayers, formation, ballHolderId ?? -1, playerDecision, markTargetId)
-    : computeAttackingPosition(player, ballPos, allPlayers, formation, offsideLine ?? null);
+    : computeAttackingPosition(player, ballPos, allPlayers, formation, offsideLine ?? null, possessionTime ?? 0);
 }

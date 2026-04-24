@@ -36,7 +36,7 @@ import { getDefenseConfig } from '@/GameEngine/Configs/DefenseConfig';
 import { computeOffsideLine } from '@/GameEngine/Domain/Offside';
 import { getOffBallBias } from '@/GameEngine/Domain/OffBallMovement';
 import { OFF_BALL_CONFIG } from '@/GameEngine/Configs/OffBallConfig';
-import { ATTACK_CONFIG } from '@/GameEngine/Configs/AttackConfig';
+import { ATTACK_CONFIG, POSSESSION_PUSH_UP, PUSH_UP_ROLE_BIAS } from '@/GameEngine/Configs/AttackConfig';
 import { getFormationSetPieces, generateKickoffLayout } from '@/GameEngine/Domain/SetPieceLayouts';
 import { applySetPieceToTeam, enforceKickoffCircleRule } from '@/GameEngine/Domain/SetPiecePositioning';
 import { evaluateAiSubstitutions, shouldCheckAiSubs } from '@/GameEngine/Domain/AiSubstitution';
@@ -960,8 +960,11 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
         const rawX = player.x + decision.dx * lookahead;
         const rawY = player.y + decision.dy * lookahead;
         const base = resolveBasePosition(player.slotIndex, player.attackDir, formation, 'attacking');
+        const pushUpT    = Math.min(1, s.possessionTime / POSSESSION_PUSH_UP.BASE_SECONDS);
+        const pushUpBias = PUSH_UP_ROLE_BIAS[player.role] ?? 0;
+        const pushedBaseX = base.x + player.attackDir * pushUpT * POSSESSION_PUSH_UP.MAX_YARDS * pushUpBias;
         const pull = 1 - OFF_BALL_CONFIG.FORMATION_PULL;
-        let tx = base.x + (rawX - base.x) * pull;
+        let tx = pushedBaseX + (rawX - pushedBaseX) * pull;
         const ty = base.y + (rawY - base.y) * pull;
 
         // Clamp to stay onside
@@ -982,7 +985,7 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
       } else {
         const committedMarkId = decision?.type === 'track_mark' ? decision.markTargetId : undefined;
         const markTargetId = committedMarkId ?? markAssignments.get(player.id);
-        target = computeTargetPosition(player, phase, ballPos, s.players, formation, s.ballHolderId, decision?.type, offsideLine, markTargetId);
+        target = computeTargetPosition(player, phase, ballPos, s.players, formation, s.ballHolderId, decision?.type, offsideLine, markTargetId, s.possessionTime);
       }
 
       const dx   = target.x - player.x;
