@@ -9,7 +9,7 @@
     "start": "NODE_ENV=production bun src/index.ts",
     "build": "bun run build.ts",
     "balance:formations": "bun scripts/formation-balance.ts --matches 200 --pretty",
-    "balance:tactics": "bun scripts/tactics-balance.ts --matches 200 --pretty",
+    "balance:tactics": "bun scripts/tactics-balance.ts --matches 100 --pretty",
     "mcp": "bun src/mcp/server.ts"
   },
   "dependencies": {

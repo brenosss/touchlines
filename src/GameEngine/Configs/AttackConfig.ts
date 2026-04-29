@@ -240,6 +240,16 @@ const TEAM_WIDTH: Record<TeamId, TeamWidth> = {
   B: 'normal',
 };
 
+/**
+ * The user-facing TacticalStyle currently active for each team.
+ * Stored alongside the derived axes so detectors (e.g. IntentDetection) can
+ * gate behaviour on the high-level style without re-deriving it.
+ */
+const TEAM_TACTICAL_STYLE: Record<TeamId, TacticalStyle> = {
+  A: 'balanced',
+  B: 'balanced',
+};
+
 /** Returns the current build_up tactic name for the given team. */
 export function getTeamBuildUp(team: TeamId): BuildUpStyle {
   return TEAM_BUILD_UP[team];
@@ -250,12 +260,18 @@ export function getTeamWidth(team: TeamId): TeamWidth {
   return TEAM_WIDTH[team];
 }
 
+/** Returns the user-facing tactical style currently active for the given team. */
+export function getTeamTacticalStyle(team: TeamId): TacticalStyle {
+  return TEAM_TACTICAL_STYLE[team];
+}
+
 /** Apply attack-side tactics (derived from a TacticalStyle) to the given team. */
 export function applyTeamAttackConfig(team: TeamId, style: TacticalStyle): void {
   const axes = axesFor(style);
   Object.assign(TEAM_PASS_WEIGHTS[team], BUILD_UP_PASS[axes.build_up]);
   Object.assign(TEAM_CARRY_WEIGHTS[team], BUILD_UP_CARRY[axes.build_up]);
-  TEAM_ATTACK_WIDTH[team] = WIDTH_ATTACK_WIDTH[axes.width];
-  TEAM_BUILD_UP[team]     = axes.build_up;
-  TEAM_WIDTH[team]        = axes.width;
+  TEAM_ATTACK_WIDTH[team]    = WIDTH_ATTACK_WIDTH[axes.width];
+  TEAM_BUILD_UP[team]        = axes.build_up;
+  TEAM_WIDTH[team]           = axes.width;
+  TEAM_TACTICAL_STYLE[team]  = style;
 }

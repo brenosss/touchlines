@@ -89,7 +89,8 @@ export interface GameEvents {
     | { type: 'movePlayer';    id: number; x: number; y: number }
     | { type: 'giveBall';      id: number }
     | { type: 'patchPlayers';  players: import('@/GameEngine/types').GamePlayer[] }
-    | { type: 'triggerPhase';  phase: 'halfTime' | 'matchEnd' };
+    | { type: 'triggerPhase';  phase: 'halfTime' | 'matchEnd' }
+    | { type: 'setTeamIntent'; team: import('@/GameEngine/types').TeamId; intent: import('@/GameEngine/types').TeamIntent };
 
   /**
    * Emitted when team tactics change at runtime (TestScreen tactic buttons).
@@ -97,6 +98,13 @@ export interface GameEvents {
    * panel reflects the new weights immediately, even while paused.
    */
   tacticsChanged: { team: import('@/GameEngine/types').TeamId };
+
+  /**
+   * Emitted whenever a possession transfer changes the per-team intent.
+   * Carries the full `{ A, B }` map so debug surfaces don't need to track
+   * previous values. Fires zero or one times per possession transfer.
+   */
+  teamIntentChanged: { teamIntent: { A: import('@/GameEngine/types').TeamIntent; B: import('@/GameEngine/types').TeamIntent } };
 
   // ── Substitution event ────────────────────────────────────────────────────
   /**

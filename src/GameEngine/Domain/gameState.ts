@@ -1,4 +1,4 @@
-import type { GamePlayer, GameState, Formation, MovementBounds, PlayerRole, TeamId } from '@/GameEngine/types';
+import type { GamePlayer, GameState, Formation, MovementBounds, PlayerRole, TeamId, TeamIntent } from '@/GameEngine/types';
 import { decide, COMMIT_TICKS, EMPTY_DECISION_MEMORY, isPlayerInRecovery } from './DecisionTree';
 import type { PlayerDecision, DecisionPath } from './DecisionTree';
 import { gameBus } from '@/GameEngine/Infrastructure/EventBus';
@@ -41,6 +41,7 @@ import { ATTACK_CONFIG, POSSESSION_PUSH_UP, PUSH_UP_ROLE_BIAS } from '@/GameEngi
 import { getFormationSetPieces, generateKickoffLayout } from '@/GameEngine/Domain/SetPieceLayouts';
 import { applySetPieceToTeam, enforceKickoffCircleRule } from '@/GameEngine/Domain/SetPiecePositioning';
 import { evaluateAiSubstitutions, shouldCheckAiSubs } from '@/GameEngine/Domain/AiSubstitution';
+import { detectTeamIntent } from '@/GameEngine/Domain/IntentDetection';
 
 export { PITCH_LENGTH, PITCH_WIDTH, GOAL_Y_MIN, GOAL_Y_MAX } from '@/GameEngine/Domain/pitch';
 
@@ -300,6 +301,7 @@ export function createMatchState(
     presentationCountdown: PRESENTATION_DURATION,
     possessionTime:        0,
     lastPasserId:          null,
+    teamIntent:            { A: 'balanced', B: 'balanced' },
   };
 }
 
@@ -487,6 +489,39 @@ function distSq(a: { x: number; y: number }, b: { x: number; y: number }): numbe
   return (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
 }
 
+/**
+ * Apply intent detection on a possession transfer. Call this AFTER updating
+ * `ballHolderId` to the new holder. When the team in possession changed,
+ * recompute the new attacker's intent and reset the loser to 'balanced'.
+ *
+ * No-ops when possession stayed within the same team (e.g. a pass completion
+ * to a teammate — the intent decided at the original turnover stays in place).
+ */
+function onPossessionTransfer(state: GameState, prevHolderId: number): GameState {
+  if (state.ballHolderId === prevHolderId) return state;
+
+  const prev = state.players.find(p => p.id === prevHolderId);
+  const next = state.players.find(p => p.id === state.ballHolderId);
+  if (!next) return state;
+  if (prev && prev.team === next.team) return state; // same team — no recompute
+
+  const winner = next.team;
+  const loser: TeamId = winner === 'A' ? 'B' : 'A';
+  const newIntent = detectTeamIntent(state, winner);
+
+  // Skip churn when nothing actually changed.
+  if (
+    state.teamIntent[winner] === newIntent &&
+    state.teamIntent[loser]  === 'balanced'
+  ) {
+    return state;
+  }
+
+  const teamIntent = { ...state.teamIntent, [winner]: newIntent, [loser]: 'balanced' as TeamIntent };
+  gameBus.emit('teamIntentChanged', { teamIntent });
+  return { ...state, teamIntent };
+}
+
 function teamHasBall(state: GameState, teamId: GamePlayer['team']): boolean {
   const holder = state.players.find(p => p.id === state.ballHolderId);
   if (!holder) return false;
@@ -552,7 +587,8 @@ function resetToKickoff(state: GameState, kickoffTeam: import('../types').TeamId
     positioned.find(p => p.team === kickoffTeam) ??
     positioned[0]!; // fallback: test scenarios may only have one team
   gameBus.emit('kickOff', { team: kickoffTeam, phase: 'afterGoal' });
-  return {
+  const prevHolderId = state.ballHolderId;
+  return onPossessionTransfer({
     ...state,
     players:       positioned,
     ballHolderId:  kickoffHolder.id,
@@ -561,7 +597,7 @@ function resetToKickoff(state: GameState, kickoffTeam: import('../types').TeamId
     setPiece:      { type: 'kickoff', takerId: kickoffHolder.id, countdown: 2 },
     possessionTime: 0,
     lastPasserId: null,
-  };
+  }, prevHolderId);
 }
 
 /**
@@ -610,7 +646,8 @@ function switchSides(state: GameState): GameState {
 
   gameBus.emit('kickOff', { team: 'B', phase: 'secondHalf' });
 
-  return {
+  const prevHolderId = state.ballHolderId;
+  return onPossessionTransfer({
     ...state,
     players:               positioned,
     ballHolderId:          kickoffHolder.id,
@@ -622,7 +659,7 @@ function switchSides(state: GameState): GameState {
     setPiece:              { type: 'kickoff', takerId: kickoffHolder.id, countdown: 2 },
     possessionTime:        0,
     lastPasserId:          null,
-  };
+  }, prevHolderId);
 }
 
 
@@ -673,7 +710,8 @@ function startPass(state: GameState): GameState {
   if (teammates.length === 0) return state;
 
   const opponents = state.players.filter(p => p.team !== holder.team);
-  const lanes     = evaluatePassLanes(holder, teammates, opponents);
+  const intent    = state.teamIntent[holder.team];
+  const lanes     = evaluatePassLanes(holder, teammates, opponents, intent);
 
   // Proportional selection among top 3 lanes: score^k weighting.
   // Close scores (0.9/0.8/0.7) → competitive; large gap (0.9/0.4/0.3) → top dominates.
@@ -878,7 +916,7 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
     }
 
     // Fresh decision
-    const fresh = decide(p, holder, isBallHolder, inFlight, s.players, offsideLine, s.possessionTime, s.setPiece, crowdGrid);
+    const fresh = decide(p, holder, isBallHolder, inFlight, s.players, offsideLine, s.possessionTime, s.setPiece, crowdGrid, s.teamIntent);
     newDecisions[p.id] = fresh;
     updatedMemory[p.id] = { path: currentPath, decision: fresh, commitTicks: COMMIT_TICKS[fresh.type] };
   }
@@ -1043,7 +1081,7 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
           passCompleted: false, tackled: false, goalScored: shooter.team,
         };
       } else if (!inPosts && !defendingGK) {
-        // No GK present and off target — give ball back to shooter
+        // No GK present and off target — give ball back to shooter (same team — no intent change)
         return {
           state: { ...s, shot: null, ballHolderId: shooter.id },
           passCompleted: false, tackled: false, goalScored: null,
@@ -1059,8 +1097,9 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
         }
         if (goalKickLayout && defendingGK) gkPlayers = applySetPieceToTeam(gkPlayers, defendingGK.team, goalKickLayout);
         const newHolder = defendingGK ?? shooter;
+        const prevHolderId = s.ballHolderId;
         return {
-          state: {
+          state: onPossessionTransfer({
             ...s,
             shot: null,
             ballHolderId: newHolder.id,
@@ -1068,7 +1107,7 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
             lastPasserId: null,
             players: gkPlayers,
             setPiece: { type: 'goal_kick', takerId: newHolder.id, countdown: 1 },
-          },
+          }, prevHolderId),
           passCompleted: false, tackled: false, goalScored: null,
         };
       }
@@ -1139,7 +1178,8 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
         const { success, chance } = resolveTackle(tacklerNow, updatedHolder, pressingLoad);
         gameBus.emit('tackle', { player: tackler.id, targetId: updatedHolder.id, success, chance });
         if (success) {
-          s = {
+          const prevHolderId = s.ballHolderId;
+          s = onPossessionTransfer({
             ...s,
             ballHolderId: tackler.id,
             possessionTime: 0,
@@ -1149,7 +1189,7 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
               if (p.id === updatedHolder.id) return { ...p, recoveryTime: DUEL_TACKLE_LOSS_RECOVERY };
               return p;
             }),
-          };
+          }, prevHolderId);
           return { state: s, passCompleted: false, tackled: true, goalScored: null };
         } else {
           s = {
@@ -1261,14 +1301,15 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
           return { state: s, passCompleted: false, tackled: false, goalScored: null };
         } else {
           // Defender wins — attacker stumbles and loses possession
-          s = {
+          const prevHolderId = s.ballHolderId;
+          s = onPossessionTransfer({
             ...s,
             ballHolderId: defender.id,
             possessionTime: 0,
             players: s.players.map(p =>
               p.id === attacker.id ? { ...p, recoveryTime: DUEL_DRIBBLE_LOSS_RECOVERY } : p,
             ),
-          };
+          }, prevHolderId);
           return { state: s, passCompleted: false, tackled: true, goalScored: null };
         }
       }
@@ -1315,8 +1356,12 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
       gameBus.emit('interception', { player: player.id, success, chance });
       if (success) {
         gameBus.emit('passFailed', { player: activePass.fromId, toId: activePass.toId });
+        const prevHolderId = s.ballHolderId;
         return {
-          state: { ...s, pass: null, ballHolderId: player.id, possessionTime: 0, lastPasserId: null },
+          state: onPossessionTransfer(
+            { ...s, pass: null, ballHolderId: player.id, possessionTime: 0, lastPasserId: null },
+            prevHolderId,
+          ),
           passCompleted: false, tackled: true, goalScored: null,
         };
       }
@@ -1354,8 +1399,9 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
           ? { ...p, x: receiver.x, y: receiver.y, targetPosition: { x: receiver.x, y: receiver.y } }
           : p,
       );
+      const prevHolderId = s.ballHolderId;
       return {
-        state: {
+        state: onPossessionTransfer({
           ...s,
           pass: null,
           ballHolderId: nearestDefender.id,
@@ -1368,12 +1414,13 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
             countdown: 2,
             position: { x: receiver.x, y: receiver.y },
           },
-        },
+        }, prevHolderId),
         passCompleted: false, tackled: false, goalScored: null,
       };
     }
 
     gameBus.emit('passCompleted', { player: activePass.fromId, toId: activePass.toId });
+    // Pass complete is same-team — onPossessionTransfer is a no-op, skip the call.
     return {
       state: {
         ...s,

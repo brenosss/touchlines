@@ -13,10 +13,11 @@
  *   - PixiPitch.tsx          → debug overlay (green = open, red = below threshold)
  */
 
-import type { GamePlayer, GameState } from '@/GameEngine/types';
+import type { GamePlayer, GameState, TeamIntent } from '@/GameEngine/types';
 import { normalizeGamePlayers } from '@/GameEngine/Domain/RuntimeLineup';
 import { PASS_CONFIG } from '@/GameEngine/Configs/PassConfig';
 import { getTeamPassConfig, getTeamWidth } from '@/GameEngine/Configs/AttackConfig';
+import { applyPassIntent } from '@/GameEngine/Configs/IntentConfig';
 import { computeOpenAngle, MAX_OPEN_ANGLE } from '@/GameEngine/Infrastructure/ActionOutcomes';
 import { PITCH_LENGTH } from '@/GameEngine/Domain/pitch';
 
@@ -194,8 +195,10 @@ export function scorePassToReceiver(
   holder:    GamePlayer,
   receiver:  GamePlayer,
   opponents: GamePlayer[],
+  intent:    TeamIntent = 'balanced',
 ): number {
-  const cfg         = getTeamPassConfig(holder.team);
+  const baseCfg     = getTeamPassConfig(holder.team);
+  const cfg         = { ...baseCfg, ...applyPassIntent(baseCfg, intent) };
   const widthTactic = getTeamWidth(holder.team);
 
   const laneScore          = getLaneScore(holder, receiver, opponents, widthTactic);
@@ -237,11 +240,13 @@ export function evaluatePassLanes(
   holder:    GamePlayer,
   teammates: GamePlayer[],
   opponents: GamePlayer[],
+  intent:    TeamIntent = 'balanced',
 ): PassLaneInfo[] {
-  const cfg = getTeamPassConfig(holder.team);
+  const baseCfg = getTeamPassConfig(holder.team);
+  const cfg     = { ...baseCfg, ...applyPassIntent(baseCfg, intent) };
 
   return teammates.map(receiver => {
-    const score = scorePassToReceiver(holder, receiver, opponents);
+    const score = scorePassToReceiver(holder, receiver, opponents, intent);
     return {
       toId:  receiver.id,
       toX:   receiver.x,
@@ -259,7 +264,8 @@ export function getPassLanes(state: GameState): PassLaneInfo[] {
   if (!holder) return [];
   const teammates = players.filter(p => p.team === holder.team && p.id !== holder.id);
   const opponents = players.filter(p => p.team !== holder.team);
-  return evaluatePassLanes(holder, teammates, opponents);
+  const intent    = state.teamIntent?.[holder.team] ?? 'balanced';
+  return evaluatePassLanes(holder, teammates, opponents, intent);
 }
 
 /**

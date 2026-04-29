@@ -1,8 +1,9 @@
-import type { GamePlayer, PlayerRole } from '@/GameEngine/types';
+import type { GamePlayer, PlayerRole, TeamIntent } from '@/GameEngine/types';
 import { evaluateCarryLane, rot } from '@/GameEngine/Domain/CarryLaneEval';
 import type { PlayerDecision } from '@/GameEngine/Domain/DecisionTree';
 import { scorePassToReceiver } from '@/GameEngine/Domain/PassLanes';
 import { roleEngine } from '@/GameEngine/Domain/roleEngineData';
+import { applyOffBallIntent } from '@/GameEngine/Configs/IntentConfig';
 import {
   OFF_BALL_CONFIG,
   INTENT_BUILD_UP,
@@ -46,6 +47,7 @@ interface OffBallContext {
   opponents:        GamePlayer[];
   allPlayers:       GamePlayer[];
   offsideLine:      number | null;
+  intent:           TeamIntent;
   // Derived signals
   currentPassScore: number;
   isAheadOfBall:    boolean;
@@ -141,6 +143,7 @@ function buildContext(
   allPlayers:  GamePlayer[],
   opponents:   GamePlayer[],
   offsideLine: number | null,
+  intent:      TeamIntent,
 ): OffBallContext {
   const visionNorm      = Math.min(1, player.runtimeStats.withBall.carryVision / 18);
   const relativeAdvance = (player.x - ballHolder.x) * player.attackDir;
@@ -169,7 +172,8 @@ function buildContext(
 
   return {
     player, ballHolder, opponents, allPlayers, offsideLine,
-    currentPassScore: scorePassToReceiver(ballHolder, player, opponents),
+    intent,
+    currentPassScore: scorePassToReceiver(ballHolder, player, opponents, intent),
     isAheadOfBall,
     relativeAdvance,
     localPressure,
@@ -259,16 +263,20 @@ function selectOffBallIntent(ctx: OffBallContext): {
   else if (distToLine < 6)  scores.width_gain *= 0.20;
   else if (distToLine < 10) scores.width_gain *= 0.50;
 
+  // ── Team intent multipliers (counter_attack, etc.) ──────────────────────
+  // Layered AFTER all tactic/context shaping so it acts as the final bias.
+  const finalScores = applyOffBallIntent(scores, ctx.intent);
+
   // Pick highest
   let best: OffBallIntent = 'forward_penetration';
   let bestScore = -Infinity;
   for (const intent of ALL_INTENTS) {
-    if (scores[intent] > bestScore) {
-      bestScore = scores[intent];
+    if (finalScores[intent] > bestScore) {
+      bestScore = finalScores[intent];
       best = intent;
     }
   }
-  return { intent: best, scores };
+  return { intent: best, scores: finalScores };
 }
 
 // ── Stage 2: Target generation ────────────────────────────────────────────────
@@ -440,11 +448,12 @@ export function evaluateOffBall(
   ballHolder:  GamePlayer,
   allPlayers:  GamePlayer[],
   offsideLine: number | null,
+  teamIntent:  TeamIntent = 'balanced',
 ): PlayerDecision {
   const opponents = allPlayers.filter(p => p.team !== player.team);
 
   // Build shared context (computes pass score, pressure, crowding, tactic lookups)
-  const ctx = buildContext(player, ballHolder, allPlayers, opponents, offsideLine);
+  const ctx = buildContext(player, ballHolder, allPlayers, opponents, offsideLine, teamIntent);
 
   // Stage 1: choose movement intent
   const { intent, scores: intentScores } = selectOffBallIntent(ctx);

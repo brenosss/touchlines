@@ -86,3 +86,47 @@ export const PRESS_HOLDER_SCORING = {
   /** Brings press into same ballpark as other intents (order of magnitude ~1–8). */
   INTENT_SCALE:       2,
 } as const;
+
+/**
+ * Crowd-grid driven defensive adjustments.
+ *
+ * Two signals from the per-tick crowd grid power these:
+ *  • pressLoad        — defending team density sampled around the ball holder.
+ *                       High = swarm forming; cap who else commits to pressing.
+ *  • markIsolation    — 1 minus attacking team density around an opponent.
+ *                       High = lone attacker; mark them — they're a real threat.
+ *  • markDangerScore  — markIsolation × markThreat (0..1).
+ *                       Drives both track_mark score boost and assignment discount.
+ */
+export const CROWD_AWARE_DEFENSE = {
+  // ── Press saturation ─────────────────────────────────────────────────────
+  /**
+   * Pressers above this 3×3 crowd-sample value (≈ 1.5 defenders near holder)
+   * trigger damping for further-away defenders. The closest one keeps full
+   * score regardless — there must always be at least one presser.
+   */
+  PRESS_SAT_THRESHOLD:    25,
+  /** Approx 3×3 crowd contribution per nearby player — used to convert sample → count. */
+  PRESS_SAT_PER_PLAYER:   17,
+  /** Per excess defender, max fraction of press_holder/step score removed (at full distance). */
+  PRESS_SAT_DAMP_PER:     0.40,
+  /** Floor multiplier — even fully oversaturated and far away, score keeps this much. */
+  PRESS_SAT_FLOOR:        0.20,
+
+  // ── Mark danger / isolation ─────────────────────────────────────────────
+  /** Max boost added to track_mark score for a fully dangerous + isolated mark. */
+  MARK_DANGER_BOOST_MAX:  0.50,
+  /**
+   * Below this attacker-crowd "extra" value (over self ≈ 17), the mark is
+   * considered fully isolated. At 1.5× this value the mark is fully crowded.
+   */
+  ISOLATION_FULL_RANGE:   25,
+
+  // ── Mark assignment ─────────────────────────────────────────────────────
+  /**
+   * Squared-yards of cost reduction at full danger (markDangerScore = 1).
+   * Equivalent to a defender being able to be ~9 yds farther from a
+   * dangerous opponent and still preferring them over a safer closer one.
+   */
+  ASSIGN_DANGER_DISCOUNT: 80,
+} as const;

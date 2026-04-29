@@ -112,7 +112,8 @@ function buildState(players: GamePlayer[], ballHolderId: number): GameState {
     presentationCountdown: 0,
     possessionTime:        0,
     lastPasserId:          null,
-  };
+    teamIntent:            { A: 'balanced', B: 'balanced' },
+  } as GameState;
 }
 
 // ── Scenario type ─────────────────────────────────────────────────────────────

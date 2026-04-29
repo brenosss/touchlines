@@ -16,7 +16,7 @@
  *   4. Document it in project-structure.md
  */
 
-import type { GamePlayer, SetPiece } from '@/GameEngine/types';
+import type { GamePlayer, SetPiece, TeamIntent } from '@/GameEngine/types';
 
 /** A player in recovery from a duel (tackle or dribble) cannot make defensive decisions. */
 export function isPlayerInRecovery(player: GamePlayer): boolean {
@@ -25,6 +25,7 @@ export function isPlayerInRecovery(player: GamePlayer): boolean {
 import { roleEngine } from '@/GameEngine/Domain/roleEngineData';
 import { CARRY_CONFIG } from '@/GameEngine/Configs/CarryConfig';
 import { getTeamCarryConfig } from '@/GameEngine/Configs/AttackConfig';
+import { applyCarryIntent, getShootIntentBonus } from '@/GameEngine/Configs/IntentConfig';
 import { evaluateDefensiveDecision } from '@/GameEngine/Domain/DefensivePositioning';
 import { evaluateCarryLane, rot } from '@/GameEngine/Domain/CarryLaneEval';
 import { evaluateOffBall } from '@/GameEngine/Domain/OffBallMovement';
@@ -176,8 +177,10 @@ function getBestCarryLane(
   opponents: GamePlayer[],
   allPlayers: GamePlayer[],
   defendingOutfield: GridMatrix | null,
+  intent: TeamIntent = 'balanced',
 ): { dx: number; dy: number; score: number } | null {
-  const cfg         = getTeamCarryConfig(player.team);
+  const baseCfg = getTeamCarryConfig(player.team);
+  const cfg     = { ...baseCfg, ...applyCarryIntent(baseCfg, intent) };
 
   // How advanced is this team right now? Average outfield teammate X in attack direction,
   // normalised 0 (own goal) → 1 (opponent goal). Reduces role-fit penalty when pressing high.
@@ -281,7 +284,7 @@ const SHOOT_THRESHOLD: Record<string, number> = {
   GK:  9.99, // effectively never
 };
 
-function evalShoot(player: GamePlayer, opponents: GamePlayer[]): ActionScore {
+function evalShoot(player: GamePlayer, opponents: GamePlayer[], intent: TeamIntent): ActionScore {
   const goalX = player.attackDir === 1 ? PITCH_LENGTH : 0;
   const dist  = Math.abs(goalX - player.x);
 
@@ -293,14 +296,20 @@ function evalShoot(player: GamePlayer, opponents: GamePlayer[]): ActionScore {
   // SHOOT_STRONG_RAW=1.5: ST at xG=0.375 (threshold=0.25 → raw=1.5) scores 0.632.
   // ST at xG=0.80 → raw=3.2 → score≈0.88. ST at xG=0.25 → raw=1.0 → score≈0.49.
   const threshold = SHOOT_THRESHOLD[player.role] ?? 0.50;
-  return { type: 'shoot', score: compress(xg / threshold, SHOOT_STRONG_RAW) };
+  const roleScore = compress(xg / threshold, SHOOT_STRONG_RAW);
+  // High-xG floor: at near-certain chances the role gate cannot suppress the shot.
+  // xG² is gentle below ~0.7 (role still decides) but dominates above ~0.9.
+  const xgFloor = xg * xg;
+  // Intent flat bonus (small — never large enough to force a shot from nowhere)
+  const score = Math.max(roleScore, xgFloor) + getShootIntentBonus(intent);
+  return { type: 'shoot', score };
 }
 
-function evalPass(player: GamePlayer, opponents: GamePlayer[], allPlayers: GamePlayer[]): ActionScore {
+function evalPass(player: GamePlayer, opponents: GamePlayer[], allPlayers: GamePlayer[], intent: TeamIntent): ActionScore {
   const teammates = allPlayers.filter(p => p.team === player.team && p.id !== player.id);
   if (teammates.length === 0) return { type: 'pass', score: 0 };
 
-  const lanes = evaluatePassLanes(player, teammates, opponents);
+  const lanes = evaluatePassLanes(player, teammates, opponents, intent);
   const best  = lanes.reduce((a, b) => b.score > a.score ? b : a);
 
   // PASS_STRONG_RAW=0.8: a clear lane to a good receiver (raw≈0.8) scores 0.632.
@@ -312,9 +321,10 @@ function evalCarry(
   outfieldOpponents: GamePlayer[],
   allPlayers: GamePlayer[],
   defendingOutfield: GridMatrix | null,
+  intent: TeamIntent,
 ): ActionScore {
   // GK is already excluded by the caller — handled by the shoot decision (xG + GK effect).
-  const lane = getBestCarryLane(player, outfieldOpponents, allPlayers, defendingOutfield);
+  const lane = getBestCarryLane(player, outfieldOpponents, allPlayers, defendingOutfield, intent);
   if (!lane) return { type: 'carry', score: 0 };
 
   // CARRY_STRONG_RAW=0.9: a clear lane with a solid player (raw≈0.9) scores 0.632.
@@ -357,6 +367,7 @@ function decideBallHolder(
   player: GamePlayer,
   allPlayers: GamePlayer[],
   crowdGrid: CrowdGrid | null,
+  intent: TeamIntent,
 ): PlayerDecision {
   // Exclude recovering opponents — they are stumbling and pose no real threat to the carrier.
   const opponents         = allPlayers.filter(p => p.team !== player.team && !isPlayerInRecovery(p));
@@ -366,9 +377,9 @@ function decideBallHolder(
     ? null
     : (player.team === 'A' ? crowdGrid.teamBOutfield : crowdGrid.teamAOutfield);
 
-  const sh = evalShoot(player, opponents);          // GK included — affects pressure calc
-  const ps = evalPass(player, opponents, allPlayers);
-  const ca = evalCarry(player, outfieldOpponents, allPlayers, defendingOutfield);  // GK excluded — handled by shoot decision
+  const sh = evalShoot(player, opponents, intent);          // GK included — affects pressure calc
+  const ps = evalPass(player, opponents, allPlayers, intent);
+  const ca = evalCarry(player, outfieldOpponents, allPlayers, defendingOutfield, intent);  // GK excluded — handled by shoot decision
   const dr = evalDribble(player, outfieldOpponents); // GK excluded — don't dribble the GK
   const actions: ActionScore[] = [sh, ca, ps, dr];
 
@@ -387,7 +398,7 @@ function decideBallHolder(
   }
 
   if (best.score < MIN_ACTION_SCORE) {
-    const lane = getBestCarryLane(player, outfieldOpponents, allPlayers, defendingOutfield);
+    const lane = getBestCarryLane(player, outfieldOpponents, allPlayers, defendingOutfield, intent);
     if (lane) return { type: 'carry', dx: lane.dx, dy: lane.dy };
     return { type: 'pass' };
   }
@@ -426,6 +437,7 @@ export function decide(
   possessionTime: number,
   setPiece: SetPiece | null = null,
   crowdGrid: CrowdGrid | null = null,
+  teamIntent: { A: TeamIntent; B: TeamIntent } = { A: 'balanced', B: 'balanced' },
 ): PlayerDecision {
 
   // ── With ball — unified scoring ─────────────────────────────────────────
@@ -434,13 +446,13 @@ export function decide(
     if (setPiece && player.id === setPiece.takerId) {
       return { type: 'pass' };
     }
-    return decideBallHolder(player, allPlayers, crowdGrid);
+    return decideBallHolder(player, allPlayers, crowdGrid, teamIntent[player.team]);
   }
 
   // ── Attacking teammate (off-ball) ───────────────────────────────────────
   if (player.team === ballHolder.team) {
     if (player.role === 'GK') return { type: 'idle' };
-    return evaluateOffBall(player, ballHolder, allPlayers, offsideLine);
+    return evaluateOffBall(player, ballHolder, allPlayers, offsideLine, teamIntent[player.team]);
   }
 
   const dx   = ballHolder.x - player.x;
@@ -463,5 +475,5 @@ export function decide(
   }
 
   // ── Defending decision (score-based, mirrors evaluateOffBall pattern) ────
-  return evaluateDefensiveDecision(player, ballHolder, allPlayers, possessionTime);
+  return evaluateDefensiveDecision(player, ballHolder, allPlayers, possessionTime, crowdGrid);
 }

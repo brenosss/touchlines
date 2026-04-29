@@ -7,6 +7,7 @@ import { playerInterceptionCorridor, computeXG, computeOpenAngle, computeWeighte
 import { gameBus } from "@/GameEngine/Infrastructure/EventBus";
 import { PITCH_LENGTH, PITCH_WIDTH, GOAL_Y_MIN, GOAL_Y_MAX } from "@/GameEngine/Domain/pitch";
 import { decide } from "@/GameEngine/Domain/DecisionTree";
+import { detectTeamIntent } from "@/GameEngine/Domain/IntentDetection";
 import { assignMarkTargets } from "@/GameEngine/Domain/DefensivePositioning";
 import {
   computeCrowdGrid,
@@ -840,14 +841,29 @@ export function PixiPitch({
             ),
           };
         } else if (cmd.type === 'giveBall') {
+          const prev = stateRef.current.players.find(p => p.id === stateRef.current.ballHolderId);
+          const next = stateRef.current.players.find(p => p.id === cmd.id);
+          let teamIntent = stateRef.current.teamIntent;
+          if (next && (!prev || prev.team !== next.team)) {
+            const winner = next.team;
+            const loser: 'A' | 'B' = winner === 'A' ? 'B' : 'A';
+            const newIntent = detectTeamIntent({ ...stateRef.current, ballHolderId: cmd.id }, winner);
+            teamIntent = { ...teamIntent, [winner]: newIntent, [loser]: 'balanced' };
+            gameBus.emit('teamIntentChanged', { teamIntent });
+          }
           stateRef.current = {
             ...stateRef.current,
             ballHolderId: cmd.id,
             pass: null,
             shot: null,
+            teamIntent,
           };
         } else if (cmd.type === 'patchPlayers') {
           stateRef.current = { ...stateRef.current, players: cmd.players };
+        } else if (cmd.type === 'setTeamIntent') {
+          const teamIntent = { ...stateRef.current.teamIntent, [cmd.team]: cmd.intent };
+          stateRef.current = { ...stateRef.current, teamIntent };
+          gameBus.emit('teamIntentChanged', { teamIntent });
         } else if (cmd.type === 'triggerPhase') {
           if (cmd.phase === 'halfTime') {
             stateRef.current = {
@@ -876,7 +892,7 @@ export function PixiPitch({
           // Pass the same crowd grid the engine would build so debug scores match
           // what tickState would produce (carry path-clearness uses it).
           const grid = computeCrowdGrid(s);
-          decide(holder, holder, true, false, s.players, null, s.possessionTime, s.setPiece, grid);
+          decide(holder, holder, true, false, s.players, null, s.possessionTime, s.setPiece, grid, s.teamIntent);
         }
       });
 

@@ -2,6 +2,16 @@ export type TeamId = 'A' | 'B';
 export type PlayerRole = 'GK' | 'LB' | 'CB' | 'RB' | 'LWB' | 'RWB' | 'CDM' | 'CM' | 'CAM' | 'LM' | 'RM' | 'LW' | 'RW' | 'ST';
 export type Phase = 'attacking' | 'defending';
 
+/**
+ * Team intent — a transient, scoring-bias signal that sits on top of the static
+ * tactical style. Detected at possession-gain (and only there) and applied as
+ * multipliers to the pass / carry / shoot / off-ball scoring layers.
+ *
+ * `balanced` is the default and means "no override — use raw tactic weights".
+ * Add new intents by extending this union and adding an entry in IntentConfig.
+ */
+export type TeamIntent = 'balanced' | 'counter_attack';
+
 // ── Formation types ───────────────────────────────────────────────────────────
 
 /** One slot in a formation shape: the role that occupies it, with absolute field position. */
@@ -297,4 +307,10 @@ export interface GameState {
   possessionTime: number;
   /** When true, automatic half-time and match-end phase transitions are suppressed (used by the test screen). */
   testMode?: boolean;
+  /**
+   * Per-team transient scoring intent. Recomputed on every possession transfer
+   * (team change). Drives multiplier overlays in pass / carry / shoot / off-ball
+   * scoring via IntentConfig. Default `balanced` for both teams.
+   */
+  teamIntent: { A: TeamIntent; B: TeamIntent };
 }

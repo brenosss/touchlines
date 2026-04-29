@@ -29,8 +29,10 @@ import {
   DEFENSIVE_INTENT_CONFIG,
   PRESS_HOLDER_SCORING,
   POSSESSION_PATIENCE,
+  CROWD_AWARE_DEFENSE,
 } from '@/GameEngine/Configs/DefensiveIntentConfig';
-import { PITCH_LENGTH, GOAL_Y_MIN, GOAL_Y_MAX } from '@/GameEngine/Domain/pitch';
+import { sampleCellSum, SAMPLE_PER_PLAYER_3x3, type CrowdGrid, type GridMatrix } from '@/GameEngine/Infrastructure/CrowdGrid';
+import { PITCH_LENGTH, PITCH_WIDTH, GOAL_Y_MIN, GOAL_Y_MAX } from '@/GameEngine/Domain/pitch';
 import { GK_MIN_COME_OUT, GK_MAX_COME_OUT, GK_COME_OUT_DIST } from '@/GameEngine/Infrastructure/ActionOutcomes';
 import type { PressingStyle } from '@/types/tacticsTypes';
 
@@ -42,6 +44,20 @@ const PRESS_RANGE_TACTIC_DELTA_YARDS: Record<PressingStyle, number> = {
   mid_block:  0,
   high_press: 4,
 };
+
+/**
+ * Yards a position lies outside a rectangular zone (0 if inside).
+ * Used by both intent scoring and mark assignment to express bounds as a soft
+ * cost rather than a hard wall.
+ */
+function outOfZoneDistance(
+  pos: { x: number; y: number },
+  bounds: { minX: number; maxX: number; minY: number; maxY: number },
+): number {
+  const dx = Math.max(0, bounds.minX - pos.x, pos.x - bounds.maxX);
+  const dy = Math.max(0, bounds.minY - pos.y, pos.y - bounds.maxY);
+  return Math.hypot(dx, dy);
+}
 
 /** Base roster `pressRange` plus team pressing instruction (see DefenseConfig tactic keys). */
 export function effectivePressRange(player: GamePlayer): number {
@@ -68,6 +84,25 @@ const X_TRACK_WEIGHT     = 0.6;
 
 // Minimum distance to mark before "too far" urgency kicks in
 const MARK_FAR_DISTANCE = 15; // yards
+
+// ── Soft-zone constants ──────────────────────────────────────────────────────
+// Bounds are tactical zone-of-responsibility, not physical reach. They steer
+// behaviour through scoring penalties (here) and the assignment cost (below),
+// but never hard-stop a defender from following a mark that demands it.
+
+// At this distance outside their bounds a low-threat mark fully discounts
+// `track_mark` (defender prefers `hold_shape`). High-threat marks override
+// this regardless of how far out of zone they are.
+const OUT_OF_ZONE_RANGE = 15; // yards
+
+// Maximum fraction of the track_mark score removed by the out-of-zone penalty
+// (when the mark is at full OUT_OF_ZONE_RANGE and threat is 0).
+const OUT_OF_ZONE_PENALTY_MAX = 0.5;
+
+// Soft cost added to mark-assignment distance², so the *closest* defender still
+// claims a dropping mark, but ties break toward the defender whose zone fits.
+// Applied as `outOfZoneDist² * weight` (same units as distance²).
+const ASSIGN_ZONE_COST_WEIGHT = 0.5;
 
 
 // Pass reach: within this distance from holder the mark is a live threat
@@ -122,6 +157,20 @@ interface DefensiveIntentContext {
   rolePressBias: number;
   roleCarryLaneBias: number;
   roleMarkBias: number;
+  /**
+   * Crowd-grid sample of defending team's outfield density around the ball
+   * holder. Above CROWD_AWARE_DEFENSE.PRESS_SAT_THRESHOLD, additional pressers
+   * get progressively damped to stop the swarm. The closest defender to the
+   * holder is unaffected (damping scales with `distToHolder`).
+   */
+  pressLoad: number;
+  /**
+   * 0..1 — combined threat × isolation score for this defender's mark target.
+   * 0   = no mark, or safe / well-covered mark.
+   * 1   = lone attacker close to our goal — must be marked.
+   * Used to boost track_mark score so dangerous marks beat hold_shape.
+   */
+  markDangerScore: number;
 }
 
 /** Role weights for the five defensive intents (from `roleEngine` / roles data). */
@@ -157,11 +206,27 @@ const MARK_ROLE_PRIORITY: Record<string, number> = {
 export function assignMarkTargets(
   allPlayers: GamePlayer[],
   defendingTeam: TeamId,
+  crowdGrid: CrowdGrid | null = null,
 ): Map<number, number> {
   const defenders = allPlayers.filter(p => p.team === defendingTeam && p.role !== 'GK');
   const opponents = allPlayers.filter(p => p.team !== defendingTeam && p.role !== 'GK');
 
   if (defenders.length === 0 || opponents.length === 0) return new Map();
+
+  // Per-opp danger from crowd-aware threat × isolation. Computed once, used in
+  // greedy + swap-improve. Empty fallback when no grid → all opps neutral.
+  const oppDangerById = new Map<number, number>();
+  {
+    const cfg              = getDefenseConfig(defendingTeam);
+    const defAttackDir     = defenders[0]!.attackDir;
+    const defGoalX         = defAttackDir === 1 ? 0 : PITCH_LENGTH;
+    const attackerOutfield = crowdGrid
+      ? (defendingTeam === 'A' ? crowdGrid.teamBOutfield : crowdGrid.teamAOutfield)
+      : null;
+    for (const opp of opponents) {
+      oppDangerById.set(opp.id, computeOppDanger(opp, defGoalX, cfg.THREAT_HORIZON, attackerOutfield));
+    }
+  }
 
   // Sort defenders by main-role priority so back-line picks before mids/forwards
   const sortedDefenders = [...defenders].sort((a, b) => {
@@ -174,16 +239,16 @@ export function assignMarkTargets(
   const assignedOpps = new Set<number>();
 
   for (const def of sortedDefenders) {
-    // Assign this defender to their nearest unassigned opponent
+    // Assign this defender to their nearest unassigned opponent — with a soft
+    // zone-fit bias and a danger discount so dangerous, isolated, near-goal
+    // attackers attract a defender even if a closer / safer opp is available.
     let bestOppId = -1;
-    let bestDist2 = Infinity;
+    let bestCost  = Infinity;
     for (const opp of opponents) {
       if (assignedOpps.has(opp.id)) continue;
-      const dx = def.x - opp.x;
-      const dy = def.y - opp.y;
-      const d2 = dx * dx + dy * dy;
-      if (d2 < bestDist2) {
-        bestDist2 = d2;
+      const cost = markAssignmentCost(def, opp, oppDangerById.get(opp.id) ?? 0);
+      if (cost < bestCost) {
+        bestCost  = cost;
         bestOppId = opp.id;
       }
     }
@@ -208,7 +273,7 @@ export function assignMarkTargets(
   let passCount = 0;
   // Track best-so-far cost so improvements must actually strictly decrease
   // total cost (not just pair cost). Robust against weird float edge cases.
-  let bestCost = computeAssignmentCost(assignments, playerById, defIds);
+  let bestCost = computeAssignmentCost(assignments, playerById, defIds, oppDangerById);
   while (improved && passCount < MAX_SWAP_PASSES) {
     improved = false;
     passCount++;
@@ -221,10 +286,10 @@ export function assignMarkTargets(
         const oppA = playerById.get(oppAId)!;
         const oppB = playerById.get(oppBId)!;
 
-        const currentCost = (defA.x - oppA.x) ** 2 + (defA.y - oppA.y) ** 2
-                          + (defB.x - oppB.x) ** 2 + (defB.y - oppB.y) ** 2;
-        const swappedCost = (defA.x - oppB.x) ** 2 + (defA.y - oppB.y) ** 2
-                          + (defB.x - oppA.x) ** 2 + (defB.y - oppA.y) ** 2;
+        // Danger discount is opp-only and each opp appears once on each side
+        // of the swap → it cancels out, so we omit it here for cheaper math.
+        const currentCost = markAssignmentCost(defA, oppA) + markAssignmentCost(defB, oppB);
+        const swappedCost = markAssignmentCost(defA, oppB) + markAssignmentCost(defB, oppA);
 
         // Require a minimum improvement to avoid oscillation from float noise.
         // 1e-6 yards² is ~1 micrometer — orders of magnitude below gameplay scale.
@@ -237,7 +302,7 @@ export function assignMarkTargets(
     }
     // Global invariant: total assignment cost must strictly decrease each pass.
     // If it doesn't, bail out — something is off (NaN positions, degenerate input).
-    const newCost = computeAssignmentCost(assignments, playerById, defIds);
+    const newCost = computeAssignmentCost(assignments, playerById, defIds, oppDangerById);
     if (!(newCost < bestCost - 1e-6)) break;
     bestCost = newCost;
   }
@@ -245,20 +310,74 @@ export function assignMarkTargets(
   return assignments;
 }
 
-/** Total sum-of-squared-distances cost of the current mark assignment. */
+/**
+ * Pair-cost for mark assignment: squared distance + soft zone-fit term −
+ * danger discount.
+ *
+ * `outOfZoneDist²` is in yard² same as distance² — `ASSIGN_ZONE_COST_WEIGHT`
+ * scales how much one yard out of zone "costs" relative to one yard of
+ * physical distance. The closest defender still wins for big distance
+ * differences; zone-fit only flips the choice when distances are similar.
+ *
+ * `oppDanger` (0..1) reduces the cost so dangerous, isolated, near-goal
+ * opponents are picked first by greedy assignment. The discount is
+ * opp-only (same regardless of defender), so it does not change swap-improve
+ * dynamics — only the order in which opponents get claimed.
+ */
+function markAssignmentCost(def: GamePlayer, opp: GamePlayer, oppDanger = 0): number {
+  const dx       = def.x - opp.x;
+  const dy       = def.y - opp.y;
+  const distSq   = dx * dx + dy * dy;
+  const outDist  = outOfZoneDistance(opp, def.bounds);
+  return distSq
+    + outDist * outDist * ASSIGN_ZONE_COST_WEIGHT
+    - oppDanger * CROWD_AWARE_DEFENSE.ASSIGN_DANGER_DISCOUNT;
+}
+
+/** Total cost of the current mark assignment (sum of pair costs). */
 function computeAssignmentCost(
   assignments: Map<number, number>,
   playerById:  Map<number, GamePlayer>,
   defIds:      number[],
+  oppDangerById: Map<number, number>,
 ): number {
   let total = 0;
   for (const defId of defIds) {
     const def = playerById.get(defId);
-    const opp = playerById.get(assignments.get(defId)!);
+    const oppId = assignments.get(defId);
+    if (oppId === undefined) continue;
+    const opp = playerById.get(oppId);
     if (!def || !opp) continue;
-    total += (def.x - opp.x) ** 2 + (def.y - opp.y) ** 2;
+    total += markAssignmentCost(def, opp, oppDangerById.get(opp.id) ?? 0);
   }
   return total;
+}
+
+/**
+ * Per-opponent dangerousness signal — combines proximity to defending goal
+ * (threat) with isolation from other attackers (lone runner = real danger).
+ *
+ * Returns 0..1. Used to (1) reduce mark-assignment cost so dangerous opps
+ * are picked first, and (2) boost track_mark intent score for the assigned
+ * defender so they push past hold_shape / nearby press alternatives.
+ */
+function computeOppDanger(
+  opp: GamePlayer,
+  defendingTeamGoalX: number,
+  threatHorizon: number,
+  attackerOutfield: GridMatrix | null,
+): number {
+  const distFromOwnGoal = Math.abs(opp.x - defendingTeamGoalX);
+  const threat = Math.max(0, 1 - distFromOwnGoal / threatHorizon);
+  if (threat <= 0) return 0;
+
+  let isolation = 0.5; // neutral when no grid available
+  if (attackerOutfield) {
+    const sample      = sampleCellSum(attackerOutfield, opp.x, opp.y);
+    const extra       = Math.max(0, sample - SAMPLE_PER_PLAYER_3x3); // exclude self
+    isolation         = Math.max(0, 1 - extra / CROWD_AWARE_DEFENSE.ISOLATION_FULL_RANGE);
+  }
+  return threat * isolation;
 }
 
 // ── Phase 1: Shape Anchor ──────────────────────────────────────────────────────
@@ -458,6 +577,7 @@ function buildDefensiveIntentContext(
   formation: Formation | null,
   ballPos: { x: number; y: number },
   cfg: DefenseConfigValues,
+  crowdGrid: CrowdGrid | null,
 ): DefensiveIntentContext {
   const ownGoalX = player.attackDir === 1 ? 0 : PITCH_LENGTH;
   const shapeAnchor = formation
@@ -518,6 +638,22 @@ function buildDefensiveIntentContext(
     && canGetGoalSideOfHolder
     && Math.abs(player.y - ballHolder.y) < DEFENSIVE_INTENT_CONFIG.CARRY_BLOCK_WIDTH;
 
+  // ── Crowd-grid signals (Stage 2) ─────────────────────────────────────────
+  // pressLoad   : defending team density around the ball holder.
+  // markDanger  : threat × isolation for this defender's mark target.
+  let pressLoad = 0;
+  let markDangerScore = 0;
+  if (crowdGrid && ballHolder) {
+    const defenderOutfield = player.team === 'A' ? crowdGrid.teamAOutfield : crowdGrid.teamBOutfield;
+    pressLoad = sampleCellSum(defenderOutfield, ballHolder.x, ballHolder.y);
+  }
+  if (markTarget) {
+    const attackerOutfield = crowdGrid
+      ? (player.team === 'A' ? crowdGrid.teamBOutfield : crowdGrid.teamAOutfield)
+      : null;
+    markDangerScore = computeOppDanger(markTarget, ownGoalX, cfg.THREAT_HORIZON, attackerOutfield);
+  }
+
   const roleWeights = roleEngine(player.role).defensiveIntentWeights;
 
   return {
@@ -545,10 +681,44 @@ function buildDefensiveIntentContext(
     rolePressBias:     roleWeights.press_holder,
     roleCarryLaneBias: roleWeights.step_into_carry_lane,
     roleMarkBias:      roleWeights.track_mark,
+    pressLoad,
+    markDangerScore,
   };
 }
 
 // ── Phase 5: Intent scores (one function per intent) ───────────────────────────
+
+/**
+ * Press saturation damping multiplier (0..1).
+ *
+ * When several defenders already cluster around the ball holder, additional
+ * defenders far from the holder should NOT also commit to pressing — they're
+ * needed to mark unattended attackers elsewhere. The closest defender to the
+ * holder is unaffected (proximityFactor → 0 at distToHolder=0) so there's
+ * always at least one presser.
+ *
+ * @param pressLoad      crowd-grid sample of own team density at the holder
+ * @param distToHolder   this defender's distance to the holder (yards)
+ * @param pressRangeYds  effective press range, used as the distance scale
+ */
+function pressSaturationFactor(
+  pressLoad: number,
+  distToHolder: number,
+  pressRangeYds: number,
+): number {
+  const {
+    PRESS_SAT_THRESHOLD, PRESS_SAT_PER_PLAYER,
+    PRESS_SAT_DAMP_PER, PRESS_SAT_FLOOR,
+  } = CROWD_AWARE_DEFENSE;
+  if (pressLoad <= PRESS_SAT_THRESHOLD) return 1;
+  // Approximate excess defenders beyond the threshold (in player-units).
+  const excess = (pressLoad - PRESS_SAT_THRESHOLD) / PRESS_SAT_PER_PLAYER;
+  // Closer to holder = less damping; far away = full damping.
+  const proximityFactor = Math.max(0, Math.min(1, distToHolder / Math.max(pressRangeYds, 1e-6)));
+  const damping = 1 - excess * proximityFactor * PRESS_SAT_DAMP_PER;
+  return Math.max(PRESS_SAT_FLOOR, damping);
+}
+
 
 /** Structural fallback — wins when no direct local threat demands more. */
 function scoreHoldShapeIntent(
@@ -590,6 +760,25 @@ function scoreTrackMarkIntent(
   if (ctx.markIsPassReachable) s *= 1.15;
   if (!ctx.markTarget) s *= 0.2;
   s *= Math.max(0.5, 1 - ctx.carryLaneUrgency * 0.35);
+
+  // Soft out-of-zone cost: when the mark sits outside this defender's bounds,
+  // discount track_mark — UNLESS the mark is a real threat. This lets a
+  // hand-off happen for low-danger drifts (hold_shape wins) but forces the
+  // defender to chase a dangerous mark even far outside their zone.
+  if (ctx.markTarget) {
+    const outDist = outOfZoneDistance(ctx.markTarget, ctx.player.bounds);
+    if (outDist > 0) {
+      const zonePenalty     = Math.min(1, outDist / OUT_OF_ZONE_RANGE);
+      const threatRelief    = 1 - ctx.markThreat; // high threat → no discount
+      const effectivePenalty = zonePenalty * threatRelief * OUT_OF_ZONE_PENALTY_MAX;
+      s *= (1 - effectivePenalty);
+    }
+  }
+
+  // Crowd-aware danger boost: a lone, near-goal mark gets priority. Pulls
+  // freed-from-saturation defenders onto real threats instead of safe ones.
+  s *= (1 + ctx.markDangerScore * CROWD_AWARE_DEFENSE.MARK_DANGER_BOOST_MAX);
+
   return s;
 }
 
@@ -632,6 +821,10 @@ function scorePressHolderIntent(
   // Patience exhaustion pushes the team to break shape and press — quadratic so
   // the boost is negligible for the first few seconds and grows sharply after.
   s *= (1 + patienceT * patienceT * POSSESSION_PATIENCE.PRESS_BOOST_MAX);
+  // Crowd-aware saturation: stop the swarm. Closest defender keeps full score;
+  // further-away defenders get damped when many teammates already cluster on
+  // the holder, freeing them to mark unattended attackers.
+  s *= pressSaturationFactor(ctx.pressLoad, ctx.distToHolder, pressRangeYds);
   return s;
 }
 
@@ -675,6 +868,10 @@ function scoreStepIntoCarryLaneIntent(
 
   const carryLaneBonus = 0.4;
   s *= 1.4;
+  // Crowd-aware saturation: same logic as press_holder — don't pile on when
+  // the holder is already swarmed. Use effectivePressRange of this defender
+  // as the distance scale (same yardstick the press-holder check uses).
+  s *= pressSaturationFactor(ctx.pressLoad, ctx.distToHolder, effectivePressRange(ctx.player));
   return { score: s, carryLaneBonus };
 }
 
@@ -747,10 +944,11 @@ export function evaluateDefensiveDecision(
   ballHolder: GamePlayer,
   allPlayers: GamePlayer[],
   possessionTime: number,
+  crowdGrid: CrowdGrid | null = null,
 ): import('@/GameEngine/Domain/DecisionTree').PlayerDecision {
   const cfg = getDefenseConfig(player.team);
 
-  const markAssignments = assignMarkTargets(allPlayers, player.team);
+  const markAssignments = assignMarkTargets(allPlayers, player.team, crowdGrid);
   const markTargetId    = markAssignments.get(player.id);
   const markTarget      = markTargetId !== undefined
     ? allPlayers.find(p => p.id === markTargetId) ?? null
@@ -765,6 +963,7 @@ export function evaluateDefensiveDecision(
     null,
     { x: ballHolder.x, y: ballHolder.y },
     cfg,
+    crowdGrid,
   );
 
   const { intent, scores, carryLaneBonus } = selectDefensiveIntent(ctx, possessionTime);
@@ -894,8 +1093,18 @@ export function computeDefensivePosition(
     rawY = intercept.y;
   }
 
+  // Soft bounds: active engagement intents (track_mark / step_into_carry_lane)
+  // clamp only to pitch — the player must be free to follow a mark or step into
+  // a carry lane that exits their zone. The zone preference is already baked
+  // into intent scoring (see scoreTrackMarkIntent's out-of-zone penalty).
+  // hold_shape keeps the strict bounds clamp — its whole purpose is to stay home.
+  const useSoftBounds = intent === 'track_mark' || intent === 'step_into_carry_lane';
+  const minX = useSoftBounds ? 0 : bounds.minX;
+  const maxX = useSoftBounds ? PITCH_LENGTH : bounds.maxX;
+  const minY = useSoftBounds ? 0 : bounds.minY;
+  const maxY = useSoftBounds ? PITCH_WIDTH : bounds.maxY;
   return {
-    x: Math.max(bounds.minX, Math.min(bounds.maxX, rawX)),
-    y: Math.max(bounds.minY, Math.min(bounds.maxY, rawY)),
+    x: Math.max(minX, Math.min(maxX, rawX)),
+    y: Math.max(minY, Math.min(maxY, rawY)),
   };
 }

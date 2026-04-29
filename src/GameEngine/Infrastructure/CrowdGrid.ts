@@ -131,6 +131,29 @@ export function computeCrowdGrid(state: GameState): CrowdGrid {
   return { teamA, teamB, crowd, teamAOutfield, teamBOutfield };
 }
 
+/**
+ * Sum density inside a `(2·radius + 1)²` cell window around (x, y).
+ *
+ * One player contributes ≈ 17 to a 3×3 sample taken at their own position
+ * (8 from the 2×2 core overlapped + ~9 from mid ring). So `sampleCellSum / 17`
+ * approximates the count of nearby players regardless of subcell offset.
+ */
+export function sampleCellSum(grid: GridMatrix, x: number, y: number, radius = 1): number {
+  const { col, row } = getCellIndex(x, y);
+  let total = 0;
+  for (let dr = -radius; dr <= radius; dr++) {
+    for (let dc = -radius; dc <= radius; dc++) {
+      const r = row + dr, c = col + dc;
+      if (r < 0 || r >= GRID_ROWS || c < 0 || c >= GRID_COLS) continue;
+      total += grid[r]![c]!;
+    }
+  }
+  return total;
+}
+
+/** Approximate "single player contribution" to a 3×3 sample — see sampleCellSum. */
+export const SAMPLE_PER_PLAYER_3x3 = 17;
+
 export function maxValue(grid: GridMatrix): number {
   let max = 0;
   for (let r = 0; r < GRID_ROWS; r++) {

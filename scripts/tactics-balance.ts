@@ -170,7 +170,15 @@ const matchups = results.map((pt) => {
 
 // ── Summary (per style across all its matchups) ───────────────────────────────
 
-type StyleTotals = TeamRawStats & { losses: number; draws: number; games: number };
+type StyleTotals = TeamRawStats & {
+  losses:          number;
+  draws:           number;
+  games:           number;
+  goalsConceded:   number;
+  shotsConceded:   number;
+  xgConceded:      number;
+  assistsConceded: number;
+};
 
 function emptyStyleTotals(): StyleTotals {
   return {
@@ -178,6 +186,7 @@ function emptyStyleTotals(): StyleTotals {
     goals: 0, shots: 0, xg: 0, assists: 0,
     passesAttempted: 0, passesCompleted: 0, passesFailed: 0,
     tackles: 0, interceptions: 0, dribblesWon: 0, dribblesLost: 0,
+    goalsConceded: 0, shotsConceded: 0, xgConceded: 0, assistsConceded: 0,
   };
 }
 
@@ -197,6 +206,10 @@ function addInto(dst: StyleTotals, src: TeamRawStats, opp: TeamRawStats, draws: 
   dst.interceptions   += src.interceptions;
   dst.dribblesWon     += src.dribblesWon;
   dst.dribblesLost    += src.dribblesLost;
+  dst.goalsConceded   += opp.goals;
+  dst.shotsConceded   += opp.shots;
+  dst.xgConceded      += opp.xg;
+  dst.assistsConceded += opp.assists;
 }
 
 const styleSummary: Record<TacticalStyle, StyleTotals> = Object.fromEntries(
@@ -227,6 +240,13 @@ const summary = (Object.entries(styleSummary) as Array<[TacticalStyle, StyleTota
     avgXg:             r2(s.xg      / s.games),
     avgAssists:        r2(s.assists / s.games),
     shotConversionPct: pct(s.goals, s.shots),
+
+    // Defending (what the opponent produced against this style)
+    avgGoalsConceded:    r2(s.goalsConceded   / s.games),
+    avgShotsConceded:    r2(s.shotsConceded   / s.games),
+    avgXgConceded:       r2(s.xgConceded      / s.games),
+    avgAssistsConceded:  r2(s.assistsConceded / s.games),
+    oppShotConversionPct: pct(s.goalsConceded, s.shotsConceded),
 
     // Passing
     avgPassesAttempted: r2(s.passesAttempted / s.games),

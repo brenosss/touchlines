@@ -26,7 +26,7 @@ import { applyTeamTacticsConfig } from "@/GameEngine/Configs/DefenseConfig";
 import { applyTeamAttackConfig } from "@/GameEngine/Configs/AttackConfig";
 import { DEFAULT_TACTICAL_STYLE, TACTICAL_STYLE_OPTIONS } from "@/types/tacticsTypes";
 import type { TacticalStyle } from "@/types/tacticsTypes";
-import type { GameState, GamePlayer, Formation } from "@/GameEngine/types";
+import type { GameState, GamePlayer, Formation, TeamIntent, TeamId } from "@/GameEngine/types";
 import type { PlayerDecision } from "@/GameEngine/Domain/DecisionTree";
 import type { PlayerStatsRecord, RosterPlayer } from "@/types/playerTypes";
 import playersJson from "@/Data/players.json";
@@ -112,6 +112,25 @@ type RolesJson = Record<string, {
 const ROLES = rolesJson as RolesJson;
 
 const MINI_SCENARIOS = TEST_SCENARIOS.filter(s => s.id !== '11v11-classic');
+
+/**
+ * Intent override mode for the /test screen.
+ *   auto             → engine decides at every possession transfer (default)
+ *   balanced         → force balanced (no overlay, even after counter triggers)
+ *   counter_attack   → force counter-attack overlay
+ */
+type IntentOverride = 'auto' | TeamIntent;
+
+const INTENT_OVERRIDE_OPTIONS: { value: IntentOverride; label: string; cls: string }[] = [
+  { value: 'auto',           label: 'Auto',     cls: 'text-muted-foreground' },
+  { value: 'balanced',       label: 'Balanced', cls: 'text-emerald-400' },
+  { value: 'counter_attack', label: 'Counter',  cls: 'text-orange-400' },
+];
+
+const INTENT_BADGE: Record<TeamIntent, { label: string; cls: string }> = {
+  balanced:       { label: 'BALANCED', cls: 'text-emerald-400 border-emerald-400/40 bg-emerald-400/10' },
+  counter_attack: { label: 'COUNTER',  cls: 'text-orange-400 border-orange-400/40 bg-orange-400/10' },
+};
 
 // ── Attr override helper ───────────────────────────────────────────────────
 
@@ -239,6 +258,13 @@ export function TestScreen() {
   const [tacticsB, setTacticsB]   = useState<TacticalStyle>(() => {
     const v = urlStr('Btac'); return (TACTICAL_STYLE_OPTIONS.some(o => o.value === v) ? v : DEFAULT_TACTICAL_STYLE) as TacticalStyle;
   });
+  // Intent overrides — 'auto' lets the engine decide on possession transfer;
+  // a fixed value force-pins the team's intent every tick so we can study its effect.
+  const [intentOverrideA, setIntentOverrideA] = useState<IntentOverride>('auto');
+  const [intentOverrideB, setIntentOverrideB] = useState<IntentOverride>('auto');
+  // Live readout of the engine's per-team intent. Updated from teamIntentChanged
+  // and stateChanged so the badge stays accurate even after manual overrides.
+  const [liveTeamIntent, setLiveTeamIntent] = useState<{ A: TeamIntent; B: TeamIntent }>({ A: 'balanced', B: 'balanced' });
   const [matchState, setMatchState] = useState<GameState | null>(null);
   const [scenario, setScenario]   = useState<TestScenario>(() => {
     const id = urlStr('scene'); return MINI_SCENARIOS.find(s => s.id === id) ?? MINI_SCENARIOS[0]!;
@@ -399,6 +425,7 @@ export function TestScreen() {
       setLiveDecisions(s.decisions);
       setLiveBallHolder(s.ballHolderId);
       setLiveGameState(s);
+      if (s.teamIntent) setLiveTeamIntent(s.teamIntent);
       if (selectedPlayerId !== null) {
         const p = s.players.find(pl => pl.id === selectedPlayerId) ?? null;
         setLivePlayer(p);
@@ -411,6 +438,24 @@ export function TestScreen() {
       }
     });
   }, [selectedPlayerId]);
+
+  // Track engine-side intent changes (counter-attack triggered, possession reset, etc.)
+  useEffect(() => gameBus.on('teamIntentChanged', e => {
+    setLiveTeamIntent(e.teamIntent);
+  }), []);
+
+  // Re-pin team intent on the engine every time the override (or possession) changes.
+  // 'auto' is a no-op — the engine's possession-gain detection stays in charge.
+  useEffect(() => {
+    if (intentOverrideA !== 'auto') {
+      gameBus.emit('testCommand', { type: 'setTeamIntent', team: 'A', intent: intentOverrideA });
+    }
+  }, [intentOverrideA, liveBallHolder]);
+  useEffect(() => {
+    if (intentOverrideB !== 'auto') {
+      gameBus.emit('testCommand', { type: 'setTeamIntent', team: 'B', intent: intentOverrideB });
+    }
+  }, [intentOverrideB, liveBallHolder]);
 
   useEffect(() => gameBus.on('defensiveScores', e => {
     lastDefensiveScoresRef.current[e.playerId] = e;
@@ -734,30 +779,65 @@ export function TestScreen() {
           <div className="grid grid-cols-2 gap-4">
             {(
               [
-                { team: 'A' as const, label: 'Team A Tactics', cls: 'text-blue-400', tactics: tacticsA, setTactics: setTacticsA },
-                { team: 'B' as const, label: 'Team B Tactics', cls: 'text-red-400',  tactics: tacticsB, setTactics: setTacticsB },
+                { team: 'A' as TeamId, label: 'Team A Tactics', cls: 'text-blue-400', tactics: tacticsA, setTactics: setTacticsA, intentOverride: intentOverrideA, setIntentOverride: setIntentOverrideA },
+                { team: 'B' as TeamId, label: 'Team B Tactics', cls: 'text-red-400',  tactics: tacticsB, setTactics: setTacticsB, intentOverride: intentOverrideB, setIntentOverride: setIntentOverrideB },
               ] as const
-            ).map(({ label, cls, tactics, setTactics: setT }) => (
-              <div key={label} className="space-y-2">
-                <p className={`text-[10px] font-bold tracking-widest uppercase ${cls}`}>{label}</p>
-                <div className="flex gap-1 flex-wrap">
-                  {TACTICAL_STYLE_OPTIONS.map(opt => (
-                    <button
-                      key={opt.value}
-                      onClick={() => setT(opt.value)}
-                      title={opt.description}
-                      className={`px-2 py-1 rounded text-[10px] font-semibold border transition-colors cursor-pointer ${
-                        tactics === opt.value
-                          ? 'bg-primary/20 border-primary/40 text-primary'
-                          : 'bg-secondary/20 border-border/50 text-muted-foreground hover:text-foreground'
-                      }`}
+            ).map(({ team, label, cls, tactics, setTactics: setT, intentOverride, setIntentOverride: setIO }) => {
+              const liveIntent = liveTeamIntent[team];
+              const badge = INTENT_BADGE[liveIntent];
+              return (
+                <div key={label} className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className={`text-[10px] font-bold tracking-widest uppercase ${cls}`}>{label}</p>
+                    {/* Live intent badge — reflects engine state, not the override */}
+                    <span
+                      className={`px-1.5 py-0.5 rounded border text-[9px] font-bold tracking-widest ${badge.cls}`}
+                      title="Live team intent (recomputed on possession transfer)"
                     >
-                      {opt.label}
-                    </button>
-                  ))}
+                      {badge.label}
+                    </span>
+                  </div>
+                  <div className="flex gap-1 flex-wrap">
+                    {TACTICAL_STYLE_OPTIONS.map(opt => (
+                      <button
+                        key={opt.value}
+                        onClick={() => setT(opt.value)}
+                        title={opt.description}
+                        className={`px-2 py-1 rounded text-[10px] font-semibold border transition-colors cursor-pointer ${
+                          tactics === opt.value
+                            ? 'bg-primary/20 border-primary/40 text-primary'
+                            : 'bg-secondary/20 border-border/50 text-muted-foreground hover:text-foreground'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                  {/* Intent override — debug knob to study scoring effect */}
+                  <div className="space-y-1">
+                    <p className="text-[9px] font-bold text-muted-foreground tracking-widest uppercase">Intent Override</p>
+                    <div className="flex gap-1 flex-wrap">
+                      {INTENT_OVERRIDE_OPTIONS.map(opt => (
+                        <button
+                          key={opt.value}
+                          onClick={() => setIO(opt.value)}
+                          title={opt.value === 'auto'
+                            ? 'Let the engine choose intent on every possession transfer'
+                            : `Force ${opt.label} every tick — overrides engine detection`}
+                          className={`px-2 py-0.5 rounded text-[9px] font-semibold border transition-colors cursor-pointer ${
+                            intentOverride === opt.value
+                              ? `${opt.cls} border-current/40 bg-current/10`
+                              : 'bg-secondary/20 border-border/50 text-muted-foreground hover:text-foreground'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}
