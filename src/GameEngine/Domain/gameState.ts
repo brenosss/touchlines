@@ -32,6 +32,7 @@ import {
   resolveShot, resolveTackle, resolveInterception, resolveDribble,
 } from '@/GameEngine/Infrastructure/ActionOutcomes';
 import { getInterceptionPerpDist } from './PositionalAwareness';
+import { computeCrowdGrid } from '@/GameEngine/Infrastructure/CrowdGrid';
 import { getDefenseConfig } from '@/GameEngine/Configs/DefenseConfig';
 import { computeOffsideLine } from '@/GameEngine/Domain/Offside';
 import { getOffBallBias } from '@/GameEngine/Domain/OffBallMovement';
@@ -846,6 +847,9 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
   const offsideLine   = computeOffsideLine(
     holder.attackDir, s.players, attackingTeam, ballPos.x,
   );
+  // One density grid per tick — passed into decide() so the carrier's clearness
+  // check can fade role-fit/byline penalties when the path to goal is open.
+  const crowdGrid     = computeCrowdGrid(s);
 
   // ── Compute decisions with short-term memory ───────────────────────────
   // Each player has a DecisionPath (BALL_HOLDER | TEAM_WITH_BALL | TEAM_WITHOUT_BALL).
@@ -874,7 +878,7 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
     }
 
     // Fresh decision
-    const fresh = decide(p, holder, isBallHolder, inFlight, s.players, offsideLine, s.possessionTime, s.setPiece);
+    const fresh = decide(p, holder, isBallHolder, inFlight, s.players, offsideLine, s.possessionTime, s.setPiece, crowdGrid);
     newDecisions[p.id] = fresh;
     updatedMemory[p.id] = { path: currentPath, decision: fresh, commitTicks: COMMIT_TICKS[fresh.type] };
   }

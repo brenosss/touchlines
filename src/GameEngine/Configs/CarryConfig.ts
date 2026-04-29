@@ -59,4 +59,25 @@ export const CARRY_CONFIG = {
    * Only the GK is allowed ahead without triggering a block.
    */
   CLEAR_RUN_CORRIDOR: 14,
+
+  // ── Forward path clearness (crowd-grid based) ───────────────────────────
+  /**
+   * Number of grid rows on each side of the carrier's row to include in the
+   * forward path scan. Total scanned band = 2 × FORWARD_PATH_ROW_BAND + 1 rows.
+   * With CELL_H ≈ 1.85 yd at 64×40 resolution, a band of 4 ≈ ±7.5 yd vertical
+   * corridor — covers a defender directly ahead plus immediate channel mates.
+   */
+  FORWARD_PATH_ROW_BAND: 4,
+  /**
+   * Defending-team density (sum across forward corridor cells) at which the
+   * forward path is considered fully blocked → clearness = 0.
+   *
+   * One defender's full footprint sums to 4×2 + 12×1 + 20×0.5 = 30. When the
+   * footprint sits entirely inside the scanned corridor, it contributes ~30 to
+   * the density. Saturating at 30 means a single well-aligned defender fully
+   * blocks the path; a defender at the edge of the corridor only contributes
+   * the slice that overlaps, so partial blockers correctly produce a partial
+   * clearness value rather than an all-or-nothing flip.
+   */
+  PATH_DENSITY_SATURATION: 30,
 } as const;

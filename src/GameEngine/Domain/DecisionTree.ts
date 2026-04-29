@@ -29,6 +29,9 @@ import { evaluateDefensiveDecision } from '@/GameEngine/Domain/DefensivePosition
 import { evaluateCarryLane, rot } from '@/GameEngine/Domain/CarryLaneEval';
 import { evaluateOffBall } from '@/GameEngine/Domain/OffBallMovement';
 import {
+  getCellIndex, GRID_COLS, GRID_ROWS, type CrowdGrid, type GridMatrix,
+} from '@/GameEngine/Infrastructure/CrowdGrid';
+import {
   TACKLE_RANGE, DRIBBLE_ATTEMPT_RANGE, DRIBBLE_MIN_BIAS,
   computeXG, MAX_XG, computeOpenAngle, computeWeightedPressure,
 } from '@/GameEngine/Infrastructure/ActionOutcomes';
@@ -134,10 +137,45 @@ export { evaluateCarryLane, rot };
  */
 const MAX_ADVANCE_SOFTENING = 0.75;
 
+/**
+ * Forward path clearness for the carrier, in [0, 1].
+ *
+ *   1 = no defending outfielders between the carrier and the goal (wide-open run)
+ *   0 = path is choked with defenders
+ *
+ * Sums the defending team's outfield density (GK excluded) in the cells ahead
+ * of the carrier's row band, normalised by `PATH_DENSITY_SATURATION`. Used to
+ * fade the role-fit and byline penalties — both penalties exist to discourage
+ * out-of-position carries that lose the ball or get forced wide. Neither
+ * failure mode applies when nobody is in the way.
+ *
+ * Returns 0 when no grid is available so existing penalties stay full strength
+ * for any caller that hasn't been wired up yet.
+ */
+function forwardPathClearness(player: GamePlayer, defendingOutfield: GridMatrix | null): number {
+  if (defendingOutfield == null) return 0;
+  const cfg = getTeamCarryConfig(player.team);
+  const me = getCellIndex(player.x, player.y);
+  const startCol = player.attackDir === 1 ? me.col + 1 : 0;
+  const endCol   = player.attackDir === 1 ? GRID_COLS  : me.col;
+  if (endCol <= startCol) return 1; // already at the endline column
+
+  const rowBand = cfg.FORWARD_PATH_ROW_BAND;
+  const r0 = Math.max(0, me.row - rowBand);
+  const r1 = Math.min(GRID_ROWS - 1, me.row + rowBand);
+
+  let total = 0;
+  for (let r = r0; r <= r1; r++) {
+    for (let c = startCol; c < endCol; c++) total += defendingOutfield[r]![c]!;
+  }
+  return 1 - Math.min(1, total / cfg.PATH_DENSITY_SATURATION);
+}
+
 function getBestCarryLane(
   player: GamePlayer,
   opponents: GamePlayer[],
   allPlayers: GamePlayer[],
+  defendingOutfield: GridMatrix | null,
 ): { dx: number; dy: number; score: number } | null {
   const cfg         = getTeamCarryConfig(player.team);
 
@@ -172,26 +210,31 @@ function getBestCarryLane(
   let bestScore: number = cfg.MIN_TOTAL_SCORE;
   let found     = false;
 
+  // Path clearness fades both penalties when no defender stands between the carrier
+  // and goal — being out of zone or near the byline only matters when defenders can
+  // punish it. Wide-open run → penalty fades to 0; choked path → penalty full strength.
+  const clearness     = forwardPathClearness(player, defendingOutfield);
+  const penaltyDamper = 1 - clearness;
+
   for (const lane of lanes) {
     const rawScore = evaluateCarryLane(player, lane.dx, lane.dy, goalTargetY, opponents, cfg);
 
-    // Role-fit penalty — softened when the whole team is advanced (pressing high).
-    // A CB out of position because the team is pushing up is fine; a CB wandering
-    // forward while the team sits deep is not.
+    // Role-fit penalty — softened when the whole team is advanced (pressing high)
+    // and faded when the forward path is clear (no defender to punish the gap).
     const targetX  = player.x + lane.dx * cfg.LOOKAHEAD_DISTANCE;
     const targetY  = player.y + lane.dy * cfg.LOOKAHEAD_DISTANCE;
     const xOverrun = Math.max(0, targetX - player.bounds.maxX, player.bounds.minX - targetX);
     const yOverrun = Math.max(0, targetY - player.bounds.maxY, player.bounds.minY - targetY);
-    let penalty    = (xOverrun + yOverrun) * cfg.ROLE_FIT_PENALTY_SCALE * rolePenaltyScale;
+    let penalty    = (xOverrun + yOverrun) * cfg.ROLE_FIT_PENALTY_SCALE * rolePenaltyScale * penaltyDamper;
 
     // Byline penalty: forward lanes lose score in the last BYLINE_PENALTY_START yards.
-    // Lateral lanes (crosses, cutbacks) are unaffected.
+    // Faded by clearness — a clear run becomes a shot, not a forced cross.
     const endLineX        = player.attackDir === 1 ? PITCH_LENGTH : 0;
     const distToEndLine   = (endLineX - player.x) * player.attackDir;
     const forwardComp     = Math.max(0, lane.dx * player.attackDir);
     if (distToEndLine < cfg.BYLINE_PENALTY_START && forwardComp > 0) {
       const t = 1 - distToEndLine / cfg.BYLINE_PENALTY_START; // 0 at 5 yds, 1 at endline
-      penalty += t * forwardComp * cfg.BYLINE_MAX_PENALTY;
+      penalty += t * forwardComp * cfg.BYLINE_MAX_PENALTY * penaltyDamper;
     }
 
     const score = rawScore - penalty;
@@ -264,9 +307,14 @@ function evalPass(player: GamePlayer, opponents: GamePlayer[], allPlayers: GameP
   return { type: 'pass', score: compress(best.score, PASS_STRONG_RAW), targetId: best.toId };
 }
 
-function evalCarry(player: GamePlayer, outfieldOpponents: GamePlayer[], allPlayers: GamePlayer[]): ActionScore {
+function evalCarry(
+  player: GamePlayer,
+  outfieldOpponents: GamePlayer[],
+  allPlayers: GamePlayer[],
+  defendingOutfield: GridMatrix | null,
+): ActionScore {
   // GK is already excluded by the caller — handled by the shoot decision (xG + GK effect).
-  const lane = getBestCarryLane(player, outfieldOpponents, allPlayers);
+  const lane = getBestCarryLane(player, outfieldOpponents, allPlayers, defendingOutfield);
   if (!lane) return { type: 'carry', score: 0 };
 
   // CARRY_STRONG_RAW=0.9: a clear lane with a solid player (raw≈0.9) scores 0.632.
@@ -305,14 +353,22 @@ function evalDribble(player: GamePlayer, opponents: GamePlayer[]): ActionScore {
   return { type: 'dribble', score: compress(raw, DRIBBLE_STRONG_RAW), targetId: closest.id };
 }
 
-function decideBallHolder(player: GamePlayer, allPlayers: GamePlayer[]): PlayerDecision {
+function decideBallHolder(
+  player: GamePlayer,
+  allPlayers: GamePlayer[],
+  crowdGrid: CrowdGrid | null,
+): PlayerDecision {
   // Exclude recovering opponents — they are stumbling and pose no real threat to the carrier.
   const opponents         = allPlayers.filter(p => p.team !== player.team && !isPlayerInRecovery(p));
   const outfieldOpponents = opponents.filter(p => p.role !== 'GK');
+  // Defending team's outfield density grid — used by the carry path-clearness check.
+  const defendingOutfield: GridMatrix | null = crowdGrid == null
+    ? null
+    : (player.team === 'A' ? crowdGrid.teamBOutfield : crowdGrid.teamAOutfield);
 
   const sh = evalShoot(player, opponents);          // GK included — affects pressure calc
   const ps = evalPass(player, opponents, allPlayers);
-  const ca = evalCarry(player, outfieldOpponents, allPlayers);  // GK excluded — handled by shoot decision
+  const ca = evalCarry(player, outfieldOpponents, allPlayers, defendingOutfield);  // GK excluded — handled by shoot decision
   const dr = evalDribble(player, outfieldOpponents); // GK excluded — don't dribble the GK
   const actions: ActionScore[] = [sh, ca, ps, dr];
 
@@ -331,7 +387,7 @@ function decideBallHolder(player: GamePlayer, allPlayers: GamePlayer[]): PlayerD
   }
 
   if (best.score < MIN_ACTION_SCORE) {
-    const lane = getBestCarryLane(player, outfieldOpponents, allPlayers);
+    const lane = getBestCarryLane(player, outfieldOpponents, allPlayers, defendingOutfield);
     if (lane) return { type: 'carry', dx: lane.dx, dy: lane.dy };
     return { type: 'pass' };
   }
@@ -356,6 +412,9 @@ function decideBallHolder(player: GamePlayer, allPlayers: GamePlayer[]): PlayerD
  * @param allPlayers    All players — used by the carry lane scan.
  * @param setPiece      Active set piece (kickoff / offside_fk / goal_kick) — forces the
  *                      taker to pass, never carry/dribble/shoot. Non-takers behave normally.
+ * @param crowdGrid     Per-tick density grid; carry scoring uses the defending team's
+ *                      outfield matrix to fade role-fit/byline penalties on a clear run.
+ *                      Pass `null` to skip the clearness check (penalties stay full).
  */
 export function decide(
   player: GamePlayer,
@@ -366,6 +425,7 @@ export function decide(
   offsideLine: number | null,
   possessionTime: number,
   setPiece: SetPiece | null = null,
+  crowdGrid: CrowdGrid | null = null,
 ): PlayerDecision {
 
   // ── With ball — unified scoring ─────────────────────────────────────────
@@ -374,7 +434,7 @@ export function decide(
     if (setPiece && player.id === setPiece.takerId) {
       return { type: 'pass' };
     }
-    return decideBallHolder(player, allPlayers);
+    return decideBallHolder(player, allPlayers, crowdGrid);
   }
 
   // ── Attacking teammate (off-ball) ───────────────────────────────────────

@@ -873,7 +873,10 @@ export function PixiPitch({
         const s = stateRef.current;
         const holder = s.players.find(p => p.id === s.ballHolderId);
         if (holder) {
-          decide(holder, holder, true, false, s.players, null);
+          // Pass the same crowd grid the engine would build so debug scores match
+          // what tickState would produce (carry path-clearness uses it).
+          const grid = computeCrowdGrid(s);
+          decide(holder, holder, true, false, s.players, null, s.possessionTime, s.setPiece, grid);
         }
       });
 
