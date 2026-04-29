@@ -8,6 +8,19 @@ import { gameBus } from "@/GameEngine/Infrastructure/EventBus";
 import { PITCH_LENGTH, PITCH_WIDTH, GOAL_Y_MIN, GOAL_Y_MAX } from "@/GameEngine/Domain/pitch";
 import { decide } from "@/GameEngine/Domain/DecisionTree";
 import { assignMarkTargets } from "@/GameEngine/Domain/DefensivePositioning";
+import {
+  computeCrowdGrid,
+  attackingTeam,
+  maxValue,
+  GRID_COLS,
+  GRID_ROWS,
+  CELL_W,
+  CELL_H,
+} from "@/GameEngine/Infrastructure/CrowdGrid";
+import type { GridMatrix } from "@/GameEngine/Infrastructure/CrowdGrid";
+import { DEFAULT_EVAL_CONFIG } from "@/GameEngine/Infrastructure/SpatialEvaluation";
+import type { EvaluationConfig } from "@/GameEngine/Infrastructure/SpatialEvaluation";
+import type { CrowdMode } from "@/GameInterface/CrowdHeatmapPanel";
 
 const PITCH_SPEC = {
   lengthYds: PITCH_LENGTH,
@@ -213,6 +226,16 @@ interface Props {
   gameSpeed?: number;
   /** Called with the nearest GamePlayer when the user clicks on the pitch. */
   onPlayerClick?: (player: import('../GameEngine/types').GamePlayer) => void;
+  /** Called with pitch coordinates (yards) on every click inside the pitch. Fires alongside onPlayerClick. */
+  onPitchClick?: (x: number, y: number) => void;
+  /** Render the crowd density heatmap overlay on top of the pitch. */
+  crowdOverlayEnabled?: boolean;
+  /** Which heatmap matrix to render: attack / defense (derived from ball holder) or crowd (sum). */
+  crowdOverlayMode?: CrowdMode;
+  /** Spatial evaluation config — controls include flags on the heatmap and the radius/falloff guides at the click point. */
+  crowdEvalConfig?: EvaluationConfig;
+  /** Last clicked pitch coordinate (yards). When set, renders a marker + radius/falloff guides on the heatmap. */
+  crowdClickPos?: { x: number; y: number } | null;
   /** Team A (home / user) kit color — CSS hex, e.g. `#a3e635`. Falls back to blue. */
   teamAColor?: string;
   /** Team B (away) kit color — CSS hex. Falls back to red. */
@@ -235,25 +258,40 @@ export function PixiPitch({
   initialState,
   gameSpeed = 1,
   onPlayerClick,
+  onPitchClick,
+  crowdOverlayEnabled = false,
+  crowdOverlayMode = 'crowd',
+  crowdEvalConfig = DEFAULT_EVAL_CONFIG,
+  crowdClickPos = null,
   teamAColor,
   teamBColor,
   keepTickerAlive = false,
 }: Props) {
-  const hostRef           = useRef<HTMLDivElement | null>(null);
-  const appRef            = useRef<Application | null>(null);
-  const debugModeRef      = useRef(debugMode);
-  const debugOverlaysRef  = useRef(debugOverlays);
-  const gameSpeedRef      = useRef(gameSpeed);
-  const pausedRef         = useRef(paused);
-  const onPlayerClickRef  = useRef(onPlayerClick);
+  const hostRef                  = useRef<HTMLDivElement | null>(null);
+  const appRef                   = useRef<Application | null>(null);
+  const debugModeRef             = useRef(debugMode);
+  const debugOverlaysRef         = useRef(debugOverlays);
+  const gameSpeedRef             = useRef(gameSpeed);
+  const pausedRef                = useRef(paused);
+  const onPlayerClickRef         = useRef(onPlayerClick);
+  const onPitchClickRef          = useRef(onPitchClick);
+  const crowdOverlayEnabledRef   = useRef(crowdOverlayEnabled);
+  const crowdOverlayModeRef      = useRef(crowdOverlayMode);
+  const crowdEvalConfigRef       = useRef(crowdEvalConfig);
+  const crowdClickPosRef         = useRef(crowdClickPos);
 
   useEffect(() => { onPlayerClickRef.current = onPlayerClick; }, [onPlayerClick]);
+  useEffect(() => { onPitchClickRef.current  = onPitchClick;  }, [onPitchClick]);
 
   // Sync live props into refs so the ticker reads them without re-mounting
-  useEffect(() => { debugModeRef.current     = debugMode;     }, [debugMode]);
-  useEffect(() => { debugOverlaysRef.current = debugOverlays; }, [debugOverlays]);
-  useEffect(() => { gameSpeedRef.current     = gameSpeed;     }, [gameSpeed]);
-  useEffect(() => { pausedRef.current        = paused;        }, [paused]);
+  useEffect(() => { debugModeRef.current             = debugMode;             }, [debugMode]);
+  useEffect(() => { debugOverlaysRef.current         = debugOverlays;         }, [debugOverlays]);
+  useEffect(() => { gameSpeedRef.current             = gameSpeed;             }, [gameSpeed]);
+  useEffect(() => { pausedRef.current                = paused;                }, [paused]);
+  useEffect(() => { crowdOverlayEnabledRef.current   = crowdOverlayEnabled;   }, [crowdOverlayEnabled]);
+  useEffect(() => { crowdOverlayModeRef.current      = crowdOverlayMode;      }, [crowdOverlayMode]);
+  useEffect(() => { crowdEvalConfigRef.current       = crowdEvalConfig;       }, [crowdEvalConfig]);
+  useEffect(() => { crowdClickPosRef.current         = crowdClickPos;         }, [crowdClickPos]);
 
   // Stop/start ticker on pause — unless keepTickerAlive is set (test screen needs live rendering)
   useEffect(() => {
@@ -415,23 +453,51 @@ export function PixiPitch({
       ball.zIndex = 10; // always render on top of player sprites
       world.addChild(ball);
 
-      // ── Player click handler ──
+      // ── Crowd heatmap overlay ──
+      // Added LAST so it draws on top of pitch lines, players, and debug overlays.
+      // Alpha is set per-cell during rendering so the underlying game stays visible.
+      // eventMode='none' is critical: the heatmap is a pure visual layer — it must
+      // never intercept clicks, otherwise the user can't click on cells / players underneath.
+      const crowdHeatmapGfx = new Graphics();
+      crowdHeatmapGfx.eventMode = 'none';
+      app.stage.addChild(crowdHeatmapGfx);
+
+      // ── Player + pitch click handler ──
       const handleCanvasClick = (e: MouseEvent) => {
-        const cb = onPlayerClickRef.current;
-        if (!cb) return;
-        const rect = (app.canvas as HTMLCanvasElement).getBoundingClientRect();
-        const cssX  = e.clientX - rect.left;
-        const cssY  = e.clientY - rect.top;
-        // m is built from logical canvas dims — CSS coords map directly
-        const gameX = (cssX - m.marginX) / m.scale;
-        const gameY = (cssY - m.marginY) / m.scale;
-        let nearest: (typeof stateRef.current.players)[0] | null = null;
-        let nearestDist = Infinity;
-        for (const p of stateRef.current.players) {
-          const d = Math.hypot(p.x - gameX, p.y - gameY);
-          if (d < nearestDist && d < 6) { nearest = p; nearestDist = d; }
+        const playerCb = onPlayerClickRef.current;
+        const pitchCb  = onPitchClickRef.current;
+        if (!playerCb && !pitchCb) return;
+        const canvasEl = app.canvas as HTMLCanvasElement;
+        const rect = canvasEl.getBoundingClientRect();
+        if (rect.width === 0 || rect.height === 0) return;
+
+        // Map CSS click coords → logical canvas coords. The canvas's CSS size is
+        // not guaranteed to equal its logical size (devicePixelRatio scaling, flex
+        // compression, autoDensity differences) so we derive the scale from the rect.
+        const cssX = e.clientX - rect.left;
+        const cssY = e.clientY - rect.top;
+        const logicalX = cssX * (canvasWidth  / rect.width);
+        const logicalY = cssY * (canvasHeight / rect.height);
+
+        // Logical canvas → game (yards). m is built from logical dims, so this works.
+        const gameX = (logicalX - m.marginX) / m.scale;
+        const gameY = (logicalY - m.marginY) / m.scale;
+
+        if (playerCb) {
+          let nearest: (typeof stateRef.current.players)[0] | null = null;
+          let nearestDist = Infinity;
+          for (const p of stateRef.current.players) {
+            const d = Math.hypot(p.x - gameX, p.y - gameY);
+            if (d < nearestDist && d < 6) { nearest = p; nearestDist = d; }
+          }
+          if (nearest) playerCb(nearest);
         }
-        if (nearest) cb(nearest);
+
+        // Always fire onPitchClick when the click is inside the pitch — independent of
+        // whether a player was hit. The pitch click feeds the spatial evaluation panel.
+        if (pitchCb && gameX >= 0 && gameX <= PITCH_LENGTH && gameY >= 0 && gameY <= PITCH_WIDTH) {
+          pitchCb(gameX, gameY);
+        }
       };
       (app.canvas as HTMLCanvasElement).style.cursor = 'pointer';
       app.canvas.addEventListener('click', handleCanvasClick);
@@ -676,6 +742,92 @@ export function PixiPitch({
         const { px: bx, py: by } = toPixel(ballPos.x, ballPos.y);
         ball.x = bx;
         ball.y = by;
+
+        // ── Crowd heatmap overlay (drawn on top with per-cell alpha) ──
+        crowdHeatmapGfx.clear();
+        if (crowdOverlayEnabledRef.current) {
+          const grid = computeCrowdGrid(stateRef.current);
+          const mode = crowdOverlayModeRef.current;
+          const cfg = crowdEvalConfigRef.current;
+          const holderTeam = attackingTeam(stateRef.current);
+
+          // Pick the matrix to render. Include flags filter teams out of the heatmap
+          // so the slider has a visible effect on the pitch, not just the eval panel.
+          let matrix: GridMatrix | null = null;
+          if (mode === 'crowd') {
+            if (cfg.includeTeamA && cfg.includeTeamB)      matrix = grid.crowd;
+            else if (cfg.includeTeamA)                     matrix = grid.teamA;
+            else if (cfg.includeTeamB)                     matrix = grid.teamB;
+          } else if (mode === 'attack' && holderTeam) {
+            const includeAtk = holderTeam === 'A' ? cfg.includeTeamA : cfg.includeTeamB;
+            if (includeAtk) matrix = holderTeam === 'A' ? grid.teamA : grid.teamB;
+          } else if (mode === 'defense' && holderTeam) {
+            const includeDef = holderTeam === 'A' ? cfg.includeTeamB : cfg.includeTeamA;
+            if (includeDef) matrix = holderTeam === 'A' ? grid.teamB : grid.teamA;
+          }
+
+          // Color per mode: attack = blue, defense = red, crowd = amber.
+          const baseColor =
+            mode === 'attack'  ? { r: 60,  g: 140, b: 255 } :
+            mode === 'defense' ? { r: 255, g: 80,  b: 80  } :
+                                 { r: 255, g: 200, b: 80  };
+
+          if (matrix) {
+            const max = maxValue(matrix);
+            if (max > 0) {
+              const cellW = CELL_W * m.scale;
+              const cellH = CELL_H * m.scale;
+              for (let r = 0; r < GRID_ROWS; r++) {
+                for (let c = 0; c < GRID_COLS; c++) {
+                  const v = matrix[r]![c]!;
+                  if (v === 0) continue;
+                  const t = v / max;                  // 0..1 normalised intensity
+                  // Lerp white → baseColor by t. Higher t = more saturated team color.
+                  const cr = Math.round(255 + (baseColor.r - 255) * t);
+                  const cg = Math.round(255 + (baseColor.g - 255) * t);
+                  const cb2 = Math.round(255 + (baseColor.b - 255) * t);
+                  const color = (cr << 16) | (cg << 8) | cb2;
+                  const px0 = m.marginX + c * CELL_W * m.scale;
+                  const py0 = m.marginY + r * CELL_H * m.scale;
+                  // Per-cell alpha scales with intensity so weak cells barely show.
+                  const alpha = 0.15 + t * 0.45;
+                  crowdHeatmapGfx.rect(px0, py0, cellW, cellH).fill({ color, alpha });
+                }
+              }
+            }
+          }
+
+          // ── Click marker + radius / falloff guides ──
+          // Makes the radius slider and falloff toggle visibly affect the pitch.
+          const clickPos = crowdClickPosRef.current;
+          if (clickPos) {
+            const { px, py } = toPixel(clickPos.x, clickPos.y);
+            const radiusPx = cfg.radius * m.scale;
+
+            // Outer radius circle (white, dashed-feel via stroke alpha)
+            crowdHeatmapGfx.circle(px, py, radiusPx)
+              .stroke({ width: 2, color: 0xffffff, alpha: 0.7 });
+
+            // Falloff guide circles at 75% / 50% / 25% influence
+            // linear:  weight = 1 - d/r → d = r * (1 - w)
+            // exp:     weight = exp(-d / (r/3)) → d = -ln(w) * r / 3
+            for (const w of [0.75, 0.5, 0.25]) {
+              const d =
+                cfg.falloff === 'linear'
+                  ? cfg.radius * (1 - w)
+                  : -Math.log(w) * cfg.radius / 3;
+              const dPx = d * m.scale;
+              if (dPx > 1) {
+                crowdHeatmapGfx.circle(px, py, dPx)
+                  .stroke({ width: 1, color: 0xffffff, alpha: 0.25 });
+              }
+            }
+
+            // Center dot
+            crowdHeatmapGfx.circle(px, py, 3).fill({ color: 0xffffff, alpha: 0.95 });
+            crowdHeatmapGfx.circle(px, py, 3).stroke({ width: 1, color: 0x000000, alpha: 0.6 });
+          }
+        }
       });
 
       // ── Test command handler (mutates stateRef directly for debug tools) ──

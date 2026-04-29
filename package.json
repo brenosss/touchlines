@@ -9,10 +9,12 @@
     "start": "NODE_ENV=production bun src/index.ts",
     "build": "bun run build.ts",
     "balance:formations": "bun scripts/formation-balance.ts --matches 200 --pretty",
-    "balance:tactics": "bun scripts/tactics-balance.ts --matches 200 --pretty"
+    "balance:tactics": "bun scripts/tactics-balance.ts --matches 200 --pretty",
+    "mcp": "bun src/mcp/server.ts"
   },
   "dependencies": {
     "@headlessui/react": "^2.2.9",
+    "@modelcontextprotocol/sdk": "^1.29.0",
     "bun-plugin-tailwind": "^0.1.2",
     "chart.js": "github:chartjs/Chart.js",
     "flag-icons": "^7.5.0",
@@ -22,7 +24,8 @@
     "react": "^19",
     "react-dom": "^19",
     "react-json-view-lite": "^2.5.0",
-    "tailwindcss": "^4.1.11"
+    "tailwindcss": "^4.1.11",
+    "zod": "^4.3.6"
   },
   "devDependencies": {
     "@types/bun": "latest",

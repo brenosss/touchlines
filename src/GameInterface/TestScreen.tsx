@@ -2,7 +2,12 @@ import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { PixiPitch, DEFAULT_DEBUG_OVERLAYS } from "@/GraficsEngine/PixiPitch";
 import type { DebugOverlays } from "@/GraficsEngine/PixiPitch";
 import { DebugPanel } from "@/GameInterface/DebugPanel";
+import { CrowdHeatmapPanel } from "@/GameInterface/CrowdHeatmapPanel";
+import type { CrowdMode } from "@/GameInterface/CrowdHeatmapPanel";
 import { Icon } from "@/GameInterface/Icons";
+import { evaluatePoint, DEFAULT_EVAL_CONFIG } from "@/GameEngine/Infrastructure/SpatialEvaluation";
+import type { EvaluationConfig, EvaluationResult } from "@/GameEngine/Infrastructure/SpatialEvaluation";
+import { attackingTeam } from "@/GameEngine/Infrastructure/CrowdGrid";
 import { setDebugMode, clearDebugLog } from "@/GameEngine/Suport/DebugLog";
 import {
   clearBroadcastLine,
@@ -251,6 +256,32 @@ export function TestScreen() {
     } catch { return DEFAULT_DEBUG_OVERLAYS; }
   });
 
+  // ── Crowd overlay state ─────────────────────────────────────────────────
+  const [crowdEnabled, setCrowdEnabled] = useState<boolean>(() => {
+    try {
+      const s = localStorage.getItem('futsim-crowd-enabled');
+      return s === 'true';
+    } catch { return false; }
+  });
+  const [crowdMode, setCrowdMode] = useState<CrowdMode>(() => {
+    try {
+      const s = localStorage.getItem('futsim-crowd-mode');
+      return s === 'attack' || s === 'defense' || s === 'crowd' ? s : 'crowd';
+    } catch { return 'crowd'; }
+  });
+  const [evalConfig, setEvalConfig] = useState<EvaluationConfig>(() => {
+    try {
+      const s = localStorage.getItem('futsim-crowd-eval-config');
+      return s ? { ...DEFAULT_EVAL_CONFIG, ...JSON.parse(s) as Partial<EvaluationConfig> } : DEFAULT_EVAL_CONFIG;
+    } catch { return DEFAULT_EVAL_CONFIG; }
+  });
+  const [evalResult, setEvalResult] = useState<EvaluationResult | null>(null);
+  const [pitchClickPos, setPitchClickPos] = useState<{ x: number; y: number } | null>(null);
+  const evalConfigRef = useRef(evalConfig);
+  useEffect(() => { evalConfigRef.current = evalConfig; }, [evalConfig]);
+  const pitchClickPosRef = useRef(pitchClickPos);
+  useEffect(() => { pitchClickPosRef.current = pitchClickPos; }, [pitchClickPos]);
+
   const [selectedPlayerId, setSelectedPlayerId] = useState<number | null>(null);
   const [playerList, setPlayerList]             = useState<GamePlayer[]>([]);
   const [liveDecisions, setLiveDecisions]       = useState<Record<number, PlayerDecision>>({});
@@ -371,6 +402,12 @@ export function TestScreen() {
       if (selectedPlayerId !== null) {
         const p = s.players.find(pl => pl.id === selectedPlayerId) ?? null;
         setLivePlayer(p);
+      }
+      // Live re-evaluate the parked click each tick — keeps the panel in sync
+      // as players move (also useful when this gets wired into engine systems).
+      const pos = pitchClickPosRef.current;
+      if (pos) {
+        setEvalResult(evaluatePoint(s, pos.x, pos.y, evalConfigRef.current));
       }
     });
   }, [selectedPlayerId]);
@@ -497,6 +534,40 @@ export function TestScreen() {
       localStorage.setItem('futsim-debug-overlays', JSON.stringify(next));
       return next;
     });
+  }, []);
+
+  const toggleCrowdOverlay = useCallback(() => {
+    setCrowdEnabled(prev => {
+      const next = !prev;
+      localStorage.setItem('futsim-crowd-enabled', String(next));
+      return next;
+    });
+  }, []);
+
+  const handleCrowdModeChange = useCallback((m: CrowdMode) => {
+    setCrowdMode(m);
+    localStorage.setItem('futsim-crowd-mode', m);
+  }, []);
+
+  const handleEvalConfigChange = useCallback((next: EvaluationConfig) => {
+    setEvalConfig(next);
+    localStorage.setItem('futsim-crowd-eval-config', JSON.stringify(next));
+    // Recompute immediately so sliders update the panel without re-clicking.
+    const s = liveStateRef.current;
+    const pos = pitchClickPosRef.current;
+    if (s && pos) setEvalResult(evaluatePoint(s, pos.x, pos.y, next));
+  }, []);
+
+  const handlePitchClick = useCallback((x: number, y: number) => {
+    setPitchClickPos({ x, y });
+    const s = liveStateRef.current;
+    if (!s) return;
+    setEvalResult(evaluatePoint(s, x, y, evalConfigRef.current));
+  }, []);
+
+  const handleClearPitchClick = useCallback(() => {
+    setPitchClickPos(null);
+    setEvalResult(null);
   }, []);
 
   const handlePlayerClick = useCallback((player: GamePlayer) => {
@@ -833,7 +904,37 @@ export function TestScreen() {
               {label}
             </button>
           ))}
+          {/* Crowd heatmap toggle — sits alongside debug overlays but is independent */}
+          <button
+            onClick={toggleCrowdOverlay}
+            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+              crowdEnabled
+                ? 'border-current/40 bg-current/10 text-amber-400'
+                : 'border-border bg-secondary/20 text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            <span className={`w-3 h-3 rounded-sm border flex items-center justify-center shrink-0 ${
+              crowdEnabled ? 'bg-current border-current' : 'border-current/30'
+            }`}>
+              {crowdEnabled && <span className="text-[8px] text-background font-black leading-none">✓</span>}
+            </span>
+            Crowd
+          </button>
         </div>
+      )}
+
+      {/* ── Crowd heatmap controls + click result panel (only when enabled) ── */}
+      {crowdEnabled && (
+        <CrowdHeatmapPanel
+          mode={crowdMode}
+          onModeChange={handleCrowdModeChange}
+          config={evalConfig}
+          onConfigChange={handleEvalConfigChange}
+          result={evalResult}
+          clickPos={pitchClickPos}
+          attackingTeam={liveGameState ? attackingTeam(liveGameState) : null}
+          onClear={handleClearPitchClick}
+        />
       )}
 
       {/* ── Pitch row: Team A | Pitch | Team B ── */}
@@ -863,6 +964,11 @@ export function TestScreen() {
             gameSpeed={speed}
             initialState={activeState}
             onPlayerClick={handlePlayerClick}
+            onPitchClick={handlePitchClick}
+            crowdOverlayEnabled={crowdEnabled}
+            crowdOverlayMode={crowdMode}
+            crowdEvalConfig={evalConfig}
+            crowdClickPos={pitchClickPos}
             keepTickerAlive={true}
           />
         ) : (

@@ -249,10 +249,15 @@ function selectOffBallIntent(ctx: OffBallContext): {
     scores.forward_penetration *= 0.5; // too far behind to make a useful run
   }
 
-  // width_gain — reduce if already near the touchline
+  // width_gain — reduce if already near the touchline.
+  // Steeper than a single threshold: a winger pinned at <3 yds has no useful
+  // width gain available, so the intent must lose to lateral_unmark / forward
+  // penetration / support_behind_ball even when those are themselves penalised.
   const touchlineY   = ctx.touchlineDir < 0 ? 0 : PITCH_WIDTH;
   const distToLine   = Math.abs(ctx.player.y - touchlineY);
-  if (distToLine < 8) scores.width_gain *= 0.3;
+  if      (distToLine < 3)  scores.width_gain *= 0.05;
+  else if (distToLine < 6)  scores.width_gain *= 0.20;
+  else if (distToLine < 10) scores.width_gain *= 0.50;
 
   // Pick highest
   let best: OffBallIntent = 'forward_penetration';
