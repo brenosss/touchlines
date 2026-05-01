@@ -52,6 +52,13 @@ export const OFFSIDE_CONFIG = {
   ENABLED: true,
 } as const;
 
+// ── Press intercept config ────────────────────────────────────────────────────
+/**
+ * Max yards to project the holder forward when computing a press intercept target.
+ * Prevents extreme projections when the holder is very fast or the presser very slow.
+ */
+const PRESS_INTERCEPT_MAX_LOOKAHEAD = 14;
+
 // ── Match clock constants ─────────────────────────────────────────────────────
 
 // ── Tune match duration here ──────────────────────────────────────────────────
@@ -65,6 +72,14 @@ const TIME_SCALE = 2700 / REAL_HALF_DURATION;
 const HALF_DURATION = 2700;
 /** Real-seconds the pre-match / half-time presentation freeze lasts. */
 const PRESENTATION_DURATION = 4;
+
+/**
+ * Game-seconds between periodic team intent re-evaluations. Possession transfer
+ * already triggers a recompute; this catches cases where the situation changes
+ * mid-possession (opponent pushes forward, we lose a numerical advantage, etc.)
+ * without churning every tick — 3 game-seconds is roughly 12 ticks at 0.25s dt.
+ */
+const INTENT_REEVAL_INTERVAL = 3;
 
 // ── Team factory ─────────────────────────────────────────────────────────────
 
@@ -492,10 +507,13 @@ function distSq(a: { x: number; y: number }, b: { x: number; y: number }): numbe
 /**
  * Apply intent detection on a possession transfer. Call this AFTER updating
  * `ballHolderId` to the new holder. When the team in possession changed,
- * recompute the new attacker's intent and reset the loser to 'balanced'.
+ * recompute intent for BOTH teams — the new defender may also fire an intent
+ * (e.g. counter_attack tactic going into high_press mode when their opponent
+ * progresses with a numerical disadvantage).
  *
  * No-ops when possession stayed within the same team (e.g. a pass completion
- * to a teammate — the intent decided at the original turnover stays in place).
+ * to a teammate — periodic re-evaluation handles updates while possession
+ * stays put; see `reevaluateTeamIntents`).
  */
 function onPossessionTransfer(state: GameState, prevHolderId: number): GameState {
   if (state.ballHolderId === prevHolderId) return state;
@@ -505,21 +523,35 @@ function onPossessionTransfer(state: GameState, prevHolderId: number): GameState
   if (!next) return state;
   if (prev && prev.team === next.team) return state; // same team — no recompute
 
-  const winner = next.team;
-  const loser: TeamId = winner === 'A' ? 'B' : 'A';
-  const newIntent = detectTeamIntent(state, winner);
+  return reevaluateTeamIntents(state);
+}
 
-  // Skip churn when nothing actually changed.
-  if (
-    state.teamIntent[winner] === newIntent &&
-    state.teamIntent[loser]  === 'balanced'
-  ) {
-    return state;
+/**
+ * Recompute team intent for both teams from current state and emit if changed.
+ * Used by both possession transfer and the periodic in-tick re-evaluation —
+ * intents are situational signals that can flip mid-possession (e.g. opponent
+ * pushes into our half → defensive press intent fires).
+ *
+ * `lastIntentEvalTime` is bumped on every call so the periodic timer resets
+ * even when nothing changed (cheap idempotency for the periodic tick path).
+ */
+function reevaluateTeamIntents(state: GameState): GameState {
+  const intentA = detectTeamIntent(state, 'A');
+  const intentB = detectTeamIntent(state, 'B');
+
+  const changed =
+    state.teamIntent.A !== intentA ||
+    state.teamIntent.B !== intentB;
+
+  const teamIntent = changed
+    ? { A: intentA, B: intentB }
+    : state.teamIntent;
+
+  if (changed) {
+    gameBus.emit('teamIntentChanged', { teamIntent });
   }
 
-  const teamIntent = { ...state.teamIntent, [winner]: newIntent, [loser]: 'balanced' as TeamIntent };
-  gameBus.emit('teamIntentChanged', { teamIntent });
-  return { ...state, teamIntent };
+  return { ...state, teamIntent, lastIntentEvalTime: state.matchTime };
 }
 
 function teamHasBall(state: GameState, teamId: GamePlayer['team']): boolean {
@@ -878,6 +910,14 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
   // ball moves to the other team.
   s = { ...s, possessionTime: (state.possessionTime ?? 0) + dt };
 
+  // ── Periodic team intent re-evaluation ────────────────────────────────
+  // Possession-transfer recompute handles turnovers; this catches mid-possession
+  // shifts (opponent advances, numbers change) without per-tick churn.
+  const lastEval = s.lastIntentEvalTime ?? 0;
+  if (s.matchTime - lastEval >= INTENT_REEVAL_INTERVAL) {
+    s = reevaluateTeamIntents(s);
+  }
+
   // ── Pre-compute shared values ──────────────────────────────────────────
   const ballPos       = getBallPos(s);
   const attackingTeam: TeamId = holder.team;
@@ -992,7 +1032,32 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
 
       let target: { x: number; y: number };
       if (isPressing) {
-        target = { x: holder.x, y: holder.y };
+        const holderDecision = s.decisions[holder.id];
+        if (holderDecision?.type === 'carry') {
+          // Intercept-angle press: project holder forward along their carry direction
+          // instead of chasing their current position. When the presser is behind the
+          // carrier, aiming at the current position means the carrier is always ahead —
+          // the presser needs to cut off the path.
+          //
+          // Lookahead = how far the holder travels while the presser closes the distance:
+          //   lookahead = distToHolder × holderSpeed / (holderSpeed + presserSpeed)
+          const { dx: cdx, dy: cdy } = holderDecision;
+          const holderCarrySpeed = holder.runtimeStats.withBall.carrySpeed;
+          const presserSpeed = player.runtimeStats.withoutBall.pressSpeed
+            + player.runtimeStats.withoutBall.acceleration * getDefenseConfig(player.team).PRESS_ACCEL_SPEED_BOOST;
+          const distToHolder = Math.hypot(holder.x - player.x, holder.y - player.y);
+          const lookahead = Math.min(
+            distToHolder * holderCarrySpeed / (holderCarrySpeed + presserSpeed),
+            PRESS_INTERCEPT_MAX_LOOKAHEAD,
+          );
+          target = {
+            x: Math.max(0, Math.min(PITCH_LENGTH, holder.x + cdx * lookahead)),
+            y: Math.max(0, Math.min(PITCH_WIDTH,  holder.y + cdy * lookahead)),
+          };
+        } else {
+          // Holder is not carrying (about to pass, shoot, or idle) — chase directly.
+          target = { x: holder.x, y: holder.y };
+        }
       } else if (isOffBallRun && (decision?.type === 'support_run' || decision?.type === 'create_space')) {
         const visionNorm = Math.min(1, player.runtimeStats.withBall.carryVision / 18);
         const roleBias   = getOffBallBias(player.role);
@@ -1159,19 +1224,20 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
         };
         const tacklerNow = s.players.find(p => p.id === tackler!.id)!;
 
-        // Pressing load: other defenders (not the tackler) who are pressing and within
-        // PRESS_LOAD_RADIUS yards. Each contributes a distance-weighted share.
-        const PRESS_LOAD_RADIUS = 6; // yards
+        // Pressing load: nearby defenders (not the tackler) create crowd pressure.
+        // Active pressers count fully; defenders holding shape/marking count at half
+        // weight — they're close but not actively collapsing on the carrier.
+        const PRESS_LOAD_RADIUS = 8; // yards — wide enough to capture compact blocks
         let pressingLoad = 0;
         for (const p of s.players) {
           if (p.team === updatedHolder.team) continue;
           if (p.id === tackler.id) continue;
           if (isPlayerInRecovery(p)) continue;
-          if (s.decisions[p.id]?.type !== 'press') continue;
           const d = Math.sqrt((p.x - updatedHolder.x) ** 2 + (p.y - updatedHolder.y) ** 2);
-          if (d < PRESS_LOAD_RADIUS) {
-            pressingLoad += 1 - d / PRESS_LOAD_RADIUS; // linear falloff
-          }
+          if (d >= PRESS_LOAD_RADIUS) continue;
+          const decType = s.decisions[p.id]?.type;
+          const weight = decType === 'press' ? 1.0 : 0.5; // shape/mark defenders count at half
+          pressingLoad += weight * (1 - d / PRESS_LOAD_RADIUS); // linear falloff
         }
         pressingLoad = Math.min(1, pressingLoad); // cap at 1
 
@@ -1285,8 +1351,23 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
           return { state: s, passCompleted: false, tackled: false, goalScored: null };
         }
 
-        // Resolution phase: close enough — resolve the 1v1
-        const { attackerWins, winProb } = resolveDribble(attacker, defender);
+        // Resolution phase: close enough — resolve the 1v1.
+        // Compute crowd pressure from nearby defenders (not the dribble target).
+        const DRIBBLE_CROWD_RADIUS = 8; // yards — same as tackle pressing load
+        let dribblePressLoad = 0;
+        for (const p of s.players) {
+          if (p.team === attacker.team) continue;
+          if (p.id === defender.id) continue;
+          if (isPlayerInRecovery(p)) continue;
+          const d = Math.sqrt((p.x - attacker.x) ** 2 + (p.y - attacker.y) ** 2);
+          if (d >= DRIBBLE_CROWD_RADIUS) continue;
+          const decType = s.decisions[p.id]?.type;
+          const weight = decType === 'press' ? 1.0 : 0.5;
+          dribblePressLoad += weight * (1 - d / DRIBBLE_CROWD_RADIUS);
+        }
+        dribblePressLoad = Math.min(1, dribblePressLoad);
+
+        const { attackerWins, winProb } = resolveDribble(attacker, defender, dribblePressLoad);
         gameBus.emit('dribble', { player: attacker.id, targetId: defender.id, success: attackerWins, chance: winProb });
         if (attackerWins) {
           // Attacker beats the defender — defender frozen, attacker keeps the ball

@@ -55,6 +55,16 @@ export const DEFENSIVE_INTENT_CONFIG = {
    * opponent has held the ball.
    */
   PATIENCE_INFLUENCE_RADIUS:   25,  // yds
+  /**
+   * Press catchability falloff distance (yards). When the defender's projection
+   * onto the holder→goal axis is this many yards BEHIND the holder, press_holder
+   * eligibility falls to PRESS_CATCHABILITY_FLOOR. Defenders ahead of the holder
+   * (positive projection) keep full eligibility — they can intercept the path.
+   * Defenders behind cannot catch a forward-moving carrier and shouldn't press.
+   */
+  PRESS_CATCHABILITY_FALLOFF:  5,    // yds
+  /** Floor multiplier for defenders far behind the holder along the progression axis. */
+  PRESS_CATCHABILITY_FLOOR:    0.10,
 } as const;
 
 /**
@@ -112,6 +122,19 @@ export const CROWD_AWARE_DEFENSE = {
   PRESS_SAT_DAMP_PER:     0.40,
   /** Floor multiplier — even fully oversaturated and far away, score keeps this much. */
   PRESS_SAT_FLOOR:        0.20,
+
+  // ── Effective press load (replaces raw crowd-grid sample for saturation) ─
+  /** Radius (yds) within which a teammate can contribute to press load. */
+  PRESS_LOAD_RADIUS:           8,
+  /** Yards goal-side of the holder at which along-goal effectiveness saturates to 1. */
+  PRESS_LOAD_ALONG_FULL:       6,
+  /** Yards perpendicular to the holder→own-goal line at which effectiveness drops to 0. */
+  PRESS_LOAD_LATERAL_RANGE:    8,
+  /**
+   * Score added by a single perfectly-effective presser at point-blank range.
+   * Calibrated to match PRESS_SAT_PER_PLAYER so PRESS_SAT_THRESHOLD keeps its meaning.
+   */
+  PRESS_LOAD_PER_PLAYER:       17,
 
   // ── Mark danger / isolation ─────────────────────────────────────────────
   /** Max boost added to track_mark score for a fully dangerous + isolated mark. */

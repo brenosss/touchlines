@@ -64,6 +64,12 @@ export function LabApp() {
     setView("result");
   }, []);
 
+  const onReRun = useCallback((scenario: BalanceScenario) => {
+    const { id: _id, ...rest } = scenario;
+    setDraftScenario(rest);
+    setView("build");
+  }, []);
+
   const onDelete = useCallback(
     async (id: string) => {
       await labApi.delete(id);
@@ -117,7 +123,7 @@ export function LabApp() {
           )}
           {view === "run" && activeRun && <RunQueue status={activeRun} />}
           {view === "result" && activeResult && (
-            <ResultsViewer result={activeResult} />
+            <ResultsViewer result={activeResult} onReRun={onReRun} />
           )}
         </section>
 

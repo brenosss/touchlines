@@ -16,6 +16,7 @@
 
 import type { TeamIntent } from '@/GameEngine/types';
 import type { TeamPassWeights, TeamCarryWeights } from '@/GameEngine/Configs/AttackConfig';
+import type { PressingStyle } from '@/types/tacticsTypes';
 
 /** Off-ball intent names (kept inline to avoid circular imports with OffBallMovement). */
 type OffBallIntentName =
@@ -26,6 +27,12 @@ type OffBallIntentName =
 /**
  * Effects an intent can declare. All fields optional — omitted fields mean
  * "no change". Numbers in pass/carry/offBall are multipliers (default 1.0).
+ *
+ * Intents can also affect defensive behaviour — when the team is defending,
+ * `defense.pressingStyleOverride` replaces the static `pressing_style` tactic
+ * key for both intent multiplier lookup (INTENT_PRESSING_STYLE) and effective
+ * press range computation. This is how a `counter_attack` team can dynamically
+ * switch from low_block to high_press when the situation warrants it.
  */
 export interface IntentEffects {
   /** Multipliers applied to TeamPassWeights fields. */
@@ -36,6 +43,11 @@ export interface IntentEffects {
   shoot?: { scoreBonus?: number };
   /** Multipliers applied to off-ball intent scores after tactic multipliers. */
   offBall?: Partial<Record<OffBallIntentName, number>>;
+  /** Defensive overrides — applied only when the team is defending. */
+  defense?: {
+    /** Replaces the team's static pressing_style tactic key. */
+    pressingStyleOverride?: PressingStyle;
+  };
 }
 
 const NO_EFFECT: IntentEffects = {};
@@ -43,11 +55,23 @@ const NO_EFFECT: IntentEffects = {};
 /**
  * The intent registry.
  *
- * counter_attack — bias long forward passes, forward carries, and forward runs.
- *   Boost PROGRESS, tolerate longer DISTANCE, accept tighter LANE.
- *   Carry leans on PROGRESS over CLEARANCE.
- *   Off-ball strongly biases make_run over offer_support and hold_space.
- *   Tiny shoot bonus to keep behaviour predictable (no forced shooting).
+ * counter_attack — OFFENSIVE intent. Bias long forward passes, forward carries,
+ *   and forward runs. Boost PROGRESS, tolerate longer DISTANCE, accept tighter
+ *   LANE. Carry leans on PROGRESS over CLEARANCE. Off-ball strongly biases
+ *   make_run over offer_support and hold_space. Tiny shoot bonus to keep
+ *   behaviour predictable (no forced shooting). No defensive effects — defense
+ *   has its own intents (hold_shape / press_now).
+ *
+ * hold_shape — DEFENSIVE intent. Default defending state for the counter_attack
+ *   tactic. The static low_block tactic already produces the right base shape;
+ *   this intent currently has no overrides and exists as a named slot so that
+ *   future iterations can layer on stricter shape behaviour (e.g. tighter
+ *   compactness, deeper line) without introducing a new intent value.
+ *
+ * press_now — DEFENSIVE intent. Upgrade pressing to high_press. Fires when
+ *   the team is defending, attackers have progressed into our half, and we
+ *   have a structured defense with numerical advantage. Commits the team to
+ *   hunting the ball back instead of holding shape.
  */
 const INTENT_EFFECTS: Record<TeamIntent, IntentEffects> = {
   balanced: NO_EFFECT,
@@ -69,6 +93,12 @@ const INTENT_EFFECTS: Record<TeamIntent, IntentEffects> = {
       make_run:      1.4,
       hold_space:    0.8,
       offer_support: 0.8,
+    },
+  },
+  hold_shape: NO_EFFECT,
+  press_now: {
+    defense: {
+      pressingStyleOverride: 'high_press',
     },
   },
 };
@@ -132,4 +162,13 @@ export function applyOffBallIntent(
 /** Returns the flat shoot bonus for the given intent (0 when none). */
 export function getShootIntentBonus(intent: TeamIntent): number {
   return getIntentEffects(intent).shoot?.scoreBonus ?? 0;
+}
+
+/**
+ * Returns the intent's pressing-style override, or null when none.
+ * Caller is responsible for applying it only in defending contexts —
+ * the override has no meaning when the team has the ball.
+ */
+export function getPressingStyleOverride(intent: TeamIntent): PressingStyle | null {
+  return getIntentEffects(intent).defense?.pressingStyleOverride ?? null;
 }

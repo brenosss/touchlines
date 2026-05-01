@@ -7,14 +7,19 @@ import { PairDetail } from "@/lab/components/PairDetail";
 
 type Tab = "matrix" | "summary" | "radar" | "pair" | "raw";
 
-export function ResultsViewer({ result }: { result: ScenarioResult }) {
+export function ResultsViewer({
+  result,
+  onReRun,
+}: {
+  result: ScenarioResult;
+  onReRun?: (scenario: import("@/lab/types").BalanceScenario) => void;
+}) {
   const [tab, setTab] = useState<Tab>("matrix");
   const [selectedPair, setSelectedPair] = useState<{ a: string; b: string } | null>(null);
 
   const labelFor = useMemo(() => {
     const m = new Map<string, string>();
-    result.scenario.variantsA.forEach((v) => m.set(v.id, v.label));
-    result.scenario.variantsB.forEach((v) => m.set(v.id, v.label));
+    result.scenario.variants.forEach((v) => m.set(v.id, v.label));
     return (id: string) => m.get(id) ?? id;
   }, [result]);
 
@@ -30,6 +35,14 @@ export function ResultsViewer({ result }: { result: ScenarioResult }) {
               {(result.totalDurationMs / 1000).toFixed(1)}s
             </p>
           </div>
+          {onReRun && (
+            <button
+              onClick={() => onReRun(result.scenario)}
+              className="px-3 py-1.5 text-sm rounded border border-white/20 hover:bg-white/10 text-white/70 hover:text-white transition-colors"
+            >
+              Re-run
+            </button>
+          )}
         </div>
       </div>
 

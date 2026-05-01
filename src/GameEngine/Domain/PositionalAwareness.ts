@@ -14,6 +14,8 @@
  * Used by: ActionOutcomes.ts, gameState.ts
  */
 
+import { PITCH_LENGTH, GOAL_Y_MIN, GOAL_Y_MAX } from '@/GameEngine/Domain/pitch';
+
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 export type RelativePosition = 'front' | 'side' | 'behind';
@@ -74,13 +76,20 @@ export function classifyPosition(from: Actor, to: Pos): RelativePosition {
 
 /**
  * Delta to add to a base tackle chance based on the tackler's approach angle
- * relative to the holder's direction of travel.
+ * relative to the holder's direction of progress.
+ *
+ * "Forward" for the holder is the direction toward the **opponent's goal**, not
+ * the team-wide attackDir constant. This matters when the holder is near a
+ * corner or on the goal line — the goal can be to the side (or even behind in
+ * pure x-axis terms), but it's still where they want to progress. A tackler
+ * approaching from "behind in x" can actually be on the side of the holder's
+ * real progression line.
  *
  * A defender positioned in **front** of the attacker has a positional advantage
  * (facing them, in their path) → success bonus.
  * A defender coming from **behind** is a desperate lunge → success penalty.
  *
- * Modifiers per positional-awareness.md:
+ * Modifiers:
  *   front  → +0.30
  *   side   → +0.10
  *   behind → −0.30
@@ -89,12 +98,28 @@ export function tackleAngleModifier(
   tackler: Pos,
   holder:  Actor,
 ): number {
-  const rel = classifyPosition(holder, tackler);
-  switch (rel) {
-    case 'front':  return +0.30;
-    case 'side':   return +0.10;
-    case 'behind': return -0.30;
-  }
+  const goalX = holder.attackDir === 1 ? PITCH_LENGTH : 0;
+  const goalY = (GOAL_Y_MIN + GOAL_Y_MAX) / 2;
+
+  // Forward = unit vector from holder toward opponent goal centre.
+  const fx = goalX - holder.x;
+  const fy = goalY - holder.y;
+  const fLen = Math.hypot(fx, fy);
+  // Holder is on top of the goal (pathological case) — fall back to attackDir axis.
+  const forwardX = fLen > 1e-3 ? fx / fLen : holder.attackDir;
+  const forwardY = fLen > 1e-3 ? fy / fLen : 0;
+
+  // Tackler vector from holder.
+  const tx = tackler.x - holder.x;
+  const ty = tackler.y - holder.y;
+  const tLen = Math.hypot(tx, ty);
+  if (tLen < 0.01) return +0.30; // tackler on top of holder — count as front
+
+  const dot = (tx / tLen) * forwardX + (ty / tLen) * forwardY;
+
+  if (dot >  0.5) return +0.30;  // front
+  if (dot < -0.5) return -0.30;  // behind
+  return +0.10;                   // side
 }
 
 // ── Interception validity ─────────────────────────────────────────────────────

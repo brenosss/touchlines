@@ -3,7 +3,6 @@
  *
  * A "scenario" is a multi-pair simulation experiment. Each variant is a
  * (formation, tactic, squad) bundle. The runner takes the cartesian product
- * of variantsA × variantsB (with optional self-pair filtering), runs N
  * matches per pair in parallel workers, and aggregates the results.
  */
 
@@ -70,19 +69,13 @@ export interface Variant {
 
 // ── Scenario ─────────────────────────────────────────────────────────────────
 
-export type PairingMode =
-  | "cartesian"            // all A × B pairs (including self if same set)
-  | "cartesian-no-self"    // skip pairs where labels match exactly
-  | "unordered-no-self";   // skip duplicates AND self pairs (use only when A=B)
-
 export interface BalanceScenario {
   id: string;              // generated on first save
   name: string;
   description?: string;
   matchesPerPair: number;
-  variantsA: Variant[];
-  variantsB: Variant[];
-  pairing: PairingMode;
+  /** Single pool — every variant plays every other variant once, no self-pairs. */
+  variants: Variant[];
 }
 
 // ── Worker I/O ───────────────────────────────────────────────────────────────

@@ -174,7 +174,7 @@ export function queryDefensiveIntent(
     throw new Error(`player ${defenderId} (${defender.name}) is a teammate of the ball holder, not a defender`);
   }
 
-  const decision = evaluateDefensiveDecision(defender, holder, state.players, state.possessionTime);
+  const decision = evaluateDefensiveDecision(defender, holder, state.players, state.possessionTime, null, state.teamIntent?.[defender.team] ?? 'balanced');
 
   const storedScores = storedScoresMap?.get(defenderId)?.defensiveScores ?? null;
 

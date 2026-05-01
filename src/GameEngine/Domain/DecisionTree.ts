@@ -475,5 +475,5 @@ export function decide(
   }
 
   // ── Defending decision (score-based, mirrors evaluateOffBall pattern) ────
-  return evaluateDefensiveDecision(player, ballHolder, allPlayers, possessionTime, crowdGrid);
+  return evaluateDefensiveDecision(player, ballHolder, allPlayers, possessionTime, crowdGrid, teamIntent[player.team]);
 }

@@ -4,6 +4,7 @@ import type { TacticalStyle } from "@/types/tacticsTypes";
 import type { RawAttributes, Variant } from "@/lab/types";
 import { RAW_ATTRIBUTE_KEYS } from "@/lab/types";
 import type { FormationCatalog } from "@/lab/api";
+import { generateVariantLabel } from "@/lab/labNames";
 
 interface Props {
   variant: Variant;
@@ -16,7 +17,16 @@ export function VariantEditor({ variant, formations, onChange, onRemove }: Props
   const [showCustom, setShowCustom] = useState(variant.squad.kind === "custom");
 
   function patch(p: Partial<Variant>) {
-    onChange({ ...variant, ...p });
+    const next = { ...variant, ...p };
+    // If formation or tactic changed (not label), and the current label is still
+    // the auto-generated one, keep it in sync.
+    if (('formation' in p || 'tacticalStyle' in p) && !('label' in p)) {
+      const autoNow = generateVariantLabel(variant.formation, variant.tacticalStyle);
+      if (variant.label === autoNow) {
+        next.label = generateVariantLabel(next.formation, next.tacticalStyle);
+      }
+    }
+    onChange(next);
   }
 
   function setSquadLevel(n: number) {

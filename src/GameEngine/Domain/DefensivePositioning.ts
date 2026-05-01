@@ -16,7 +16,7 @@
  * No side effects. No gameState imports (avoids circular deps).
  */
 
-import type { GamePlayer, Formation, TeamId } from '@/GameEngine/types';
+import type { GamePlayer, Formation, TeamId, TeamIntent } from '@/GameEngine/types';
 import { resolveBasePosition } from '@/GameEngine/FormationSlots';
 import { getDefenseConfig, getDefenseTacticKeys } from '@/GameEngine/Configs/DefenseConfig';
 import type { DefenseConfigValues } from '@/GameEngine/Configs/DefenseConfig';
@@ -31,6 +31,7 @@ import {
   POSSESSION_PATIENCE,
   CROWD_AWARE_DEFENSE,
 } from '@/GameEngine/Configs/DefensiveIntentConfig';
+import { getPressingStyleOverride } from '@/GameEngine/Configs/IntentConfig';
 import { sampleCellSumExcluding, type CrowdGrid, type GridMatrix } from '@/GameEngine/Infrastructure/CrowdGrid';
 import { PITCH_LENGTH, PITCH_WIDTH, GOAL_Y_MIN, GOAL_Y_MAX } from '@/GameEngine/Domain/pitch';
 import { GK_MIN_COME_OUT, GK_MAX_COME_OUT, GK_COME_OUT_DIST } from '@/GameEngine/Infrastructure/ActionOutcomes';
@@ -46,6 +47,17 @@ const PRESS_RANGE_TACTIC_DELTA_YARDS: Record<PressingStyle, number> = {
 };
 
 /**
+ * Intent-aware pressing style: returns the team's static `pressing_style` tactic
+ * key, or the intent's override when one is set (e.g. counter_attack defending
+ * intent → high_press). Single source of truth for both intent-multiplier
+ * lookup and effective press range.
+ */
+export function effectivePressingStyle(team: TeamId, intent: TeamIntent): PressingStyle {
+  const baseStyle = getDefenseTacticKeys(team).pressingStyle;
+  return getPressingStyleOverride(intent) ?? baseStyle;
+}
+
+/**
  * Yards a position lies outside a rectangular zone (0 if inside).
  * Used by both intent scoring and mark assignment to express bounds as a soft
  * cost rather than a hard wall.
@@ -59,10 +71,17 @@ function outOfZoneDistance(
   return Math.hypot(dx, dy);
 }
 
-/** Base roster `pressRange` plus team pressing instruction (see DefenseConfig tactic keys). */
-export function effectivePressRange(player: GamePlayer): number {
+/**
+ * Base roster `pressRange` plus team pressing instruction (see DefenseConfig
+ * tactic keys), with the active team intent layered on top so a counter_attack
+ * team can dynamically widen press range when their intent fires defensively.
+ *
+ * `intent` defaults to 'balanced' so legacy callers (e.g. tests) keep their
+ * previous static behaviour without having to thread the intent through.
+ */
+export function effectivePressRange(player: GamePlayer, intent: TeamIntent = 'balanced'): number {
   const base = player.runtimeStats.withoutBall.pressRange;
-  const { pressingStyle } = getDefenseTacticKeys(player.team);
+  const pressingStyle = effectivePressingStyle(player.team, intent);
   return base + PRESS_RANGE_TACTIC_DELTA_YARDS[pressingStyle];
 }
 
@@ -133,6 +152,8 @@ interface DefensiveIntentContext {
   formation: Formation | null;
   ballPos: { x: number; y: number };
   ownGoalX: number;
+  /** This player's team intent — drives effective pressing_style overrides. */
+  teamIntent: TeamIntent;
   distToHolder: number;
   distToMark: number;
   holderThreat: number;
@@ -162,8 +183,19 @@ interface DefensiveIntentContext {
    * holder. Above CROWD_AWARE_DEFENSE.PRESS_SAT_THRESHOLD, additional pressers
    * get progressively damped to stop the swarm. The closest defender to the
    * holder is unaffected (damping scales with `distToHolder`).
+   *
+   * Direction-agnostic — every nearby teammate counts. Used by the general
+   * press-saturation factor for press_holder and shape decisions.
    */
   pressLoad: number;
+  /**
+   * Direction-aware variant of pressLoad. Each teammate's contribution is
+   * scaled by their press effectiveness — defenders behind the holder or
+   * laterally off the holder→goal corridor contribute ~0. Used ONLY by the
+   * step_into_carry_lane scorer, where the question isn't "is the holder
+   * crowded?" but "is the carry path actually being blocked already?".
+   */
+  effectivePressLoad: number;
   /**
    * 0..1 — combined threat × isolation score for this defender's mark target.
    * 0   = no mark, or safe / well-covered mark.
@@ -579,6 +611,7 @@ function buildDefensiveIntentContext(
   ballPos: { x: number; y: number },
   cfg: DefenseConfigValues,
   crowdGrid: CrowdGrid | null,
+  teamIntent: TeamIntent,
 ): DefensiveIntentContext {
   const ownGoalX = player.attackDir === 1 ? 0 : PITCH_LENGTH;
   const shapeAnchor = formation
@@ -640,15 +673,25 @@ function buildDefensiveIntentContext(
     && Math.abs(player.y - ballHolder.y) < DEFENSIVE_INTENT_CONFIG.CARRY_BLOCK_WIDTH;
 
   // ── Crowd-grid signals (Stage 2) ─────────────────────────────────────────
-  // pressLoad   : defending team density around the ball holder.
-  // markDanger  : threat × isolation for this defender's mark target.
+  // pressLoad           : raw defending-team density around the holder. Used by
+  //                       the general press-saturation factor. Direction-agnostic
+  //                       on purpose — high density of any defenders nearby is
+  //                       the right signal for "no need for more bodies here".
+  // effectivePressLoad  : direction-aware variant. Each teammate's contribution
+  //                       weighted by how effectively they block the carry path
+  //                       (goal-side AND laterally on the corridor). Used ONLY
+  //                       for step_into_carry_lane — that decision needs to
+  //                       ignore teammates who are already beaten.
+  // markDanger          : threat × isolation for this defender's mark target.
   let pressLoad = 0;
+  let effectivePressLoad = 0;
   let markDangerScore = 0;
   if (crowdGrid && ballHolder) {
     const defenderOutfield = player.team === 'A' ? crowdGrid.teamAOutfield : crowdGrid.teamBOutfield;
-    // Exclude self — pressLoad represents *other* defenders crowding the holder.
-    // The current player is deciding whether to add to that load.
     pressLoad = sampleCellSumExcluding(defenderOutfield, ballHolder.x, ballHolder.y, player.x, player.y, 1);
+  }
+  if (ballHolder) {
+    effectivePressLoad = computeEffectivePressLoad(player, ballHolder, allPlayers);
   }
   if (markTarget) {
     const attackerOutfield = crowdGrid
@@ -669,6 +712,7 @@ function buildDefensiveIntentContext(
     formation,
     ballPos,
     ownGoalX,
+    teamIntent,
     distToHolder,
     distToMark,
     holderThreat,
@@ -685,11 +729,86 @@ function buildDefensiveIntentContext(
     roleCarryLaneBias: roleWeights.step_into_carry_lane,
     roleMarkBias:      roleWeights.track_mark,
     pressLoad,
+    effectivePressLoad,
     markDangerScore,
   };
 }
 
 // ── Phase 5: Intent scores (one function per intent) ───────────────────────────
+
+/**
+ * Effective press load on the ball holder from this defender's perspective.
+ *
+ * Replaces the direction-agnostic crowd-grid sample for press-saturation
+ * decisions. Each teammate contributes proportionally to:
+ *   • distance falloff (closer = more)
+ *   • along-goal effectiveness (defender between holder and own goal counts;
+ *     defender behind the holder doesn't — they're already beaten)
+ *   • lateral effectiveness (defender on the holder→goal corridor counts;
+ *     a teammate 20 yds laterally off the corridor doesn't actually block
+ *     the carry, even if their x-position looks goal-side)
+ *
+ * Self is excluded — this is the load *other* teammates put on the holder.
+ * GKs are excluded.
+ *
+ * Calibration: PRESS_LOAD_PER_PLAYER matches PRESS_SAT_PER_PLAYER so the
+ * existing PRESS_SAT_THRESHOLD keeps its "≈ 1.5 effective pressers" meaning.
+ */
+function computeEffectivePressLoad(
+  player: GamePlayer,
+  ballHolder: GamePlayer,
+  allPlayers: GamePlayer[],
+): number {
+  const {
+    PRESS_LOAD_RADIUS,
+    PRESS_LOAD_ALONG_FULL,
+    PRESS_LOAD_LATERAL_RANGE,
+    PRESS_LOAD_PER_PLAYER,
+  } = CROWD_AWARE_DEFENSE;
+
+  // Holder→own-goal direction (defending team's goal). The carry threat travels
+  // along this vector, so "effective press" means standing on this corridor.
+  const ownGoalX = player.attackDir === 1 ? 0 : PITCH_LENGTH;
+  const goalCenterY = (GOAL_Y_MIN + GOAL_Y_MAX) / 2;
+  const gx = ownGoalX - ballHolder.x;
+  const gy = goalCenterY - ballHolder.y;
+  const gLen = Math.hypot(gx, gy);
+  if (gLen < 1e-6) return 0;
+  const goalDirX = gx / gLen;
+  const goalDirY = gy / gLen;
+
+  let load = 0;
+  for (const d of allPlayers) {
+    if (d.team !== player.team) continue;
+    if (d.id === player.id) continue;
+    if (d.role === 'GK') continue;
+
+    const dx = d.x - ballHolder.x;
+    const dy = d.y - ballHolder.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist >= PRESS_LOAD_RADIUS) continue;
+
+    // Project onto holder→goal axis: along (signed), lateral (absolute).
+    const along   = dx * goalDirX + dy * goalDirY;
+    const lateral = Math.abs(dx * (-goalDirY) + dy * goalDirX);
+
+    // Along-goal factor: 0 at/behind holder, 1 when ≥ PRESS_LOAD_ALONG_FULL goal-side.
+    // A defender level with the holder (along=0) contributes nothing because they
+    // aren't blocking the carry path — they're beside it.
+    const alongFactor = Math.max(0, Math.min(1, along / PRESS_LOAD_ALONG_FULL));
+
+    // Lateral factor: 1 on the corridor centre, 0 when ≥ PRESS_LOAD_LATERAL_RANGE off.
+    const lateralFactor = Math.max(0, 1 - lateral / PRESS_LOAD_LATERAL_RANGE);
+
+    const effectiveness = alongFactor * lateralFactor;
+    if (effectiveness <= 0) continue;
+
+    const proximity = 1 - dist / PRESS_LOAD_RADIUS;
+
+    load += proximity * effectiveness * PRESS_LOAD_PER_PLAYER;
+  }
+  return load;
+}
 
 /**
  * Press saturation damping multiplier (0..1).
@@ -700,7 +819,7 @@ function buildDefensiveIntentContext(
  * holder is unaffected (proximityFactor → 0 at distToHolder=0) so there's
  * always at least one presser.
  *
- * @param pressLoad      crowd-grid sample of own team density at the holder
+ * @param pressLoad      effective-press-load value (see computeEffectivePressLoad)
  * @param distToHolder   this defender's distance to the holder (yards)
  * @param pressRangeYds  effective press range, used as the distance scale
  */
@@ -824,6 +943,31 @@ function scorePressHolderIntent(
   // Patience exhaustion pushes the team to break shape and press — quadratic so
   // the boost is negligible for the first few seconds and grows sharply after.
   s *= (1 + patienceT * patienceT * POSSESSION_PATIENCE.PRESS_BOOST_MAX);
+  // Catchability: project the defender onto the holder→goal axis. Defenders
+  // ahead of the holder (positive projection) can intercept the path; defenders
+  // behind cannot realistically catch a carrier moving toward goal — pressing
+  // is futile and they should hold shape / track their mark instead.
+  // This is the same direction-aware logic as tackleAngleModifier — pure x-axis
+  // attackDir misclassifies edge cases (carrier near corner / wide channels).
+  {
+    const goalX = ctx.ballHolder.attackDir === 1 ? PITCH_LENGTH : 0;
+    const goalY = (GOAL_Y_MIN + GOAL_Y_MAX) / 2;
+    const fx = goalX - ctx.ballHolder.x;
+    const fy = goalY - ctx.ballHolder.y;
+    const fLen = Math.hypot(fx, fy);
+    const forwardX = fLen > 1e-3 ? fx / fLen : ctx.ballHolder.attackDir;
+    const forwardY = fLen > 1e-3 ? fy / fLen : 0;
+    const dx = ctx.player.x - ctx.ballHolder.x;
+    const dy = ctx.player.y - ctx.ballHolder.y;
+    const along = dx * forwardX + dy * forwardY;
+    // along ≥ 0 → defender ahead in progression direction → factor = 1
+    // along = −FALLOFF → factor = 0 (clamped to FLOOR)
+    const catchabilityFactor = Math.max(
+      DEFENSIVE_INTENT_CONFIG.PRESS_CATCHABILITY_FLOOR,
+      Math.min(1, 1 + along / DEFENSIVE_INTENT_CONFIG.PRESS_CATCHABILITY_FALLOFF),
+    );
+    s *= catchabilityFactor;
+  }
   // Crowd-aware saturation: stop the swarm. Closest defender keeps full score;
   // further-away defenders get damped when many teammates already cluster on
   // the holder, freeing them to mark unattended attackers.
@@ -871,10 +1015,11 @@ function scoreStepIntoCarryLaneIntent(
 
   const carryLaneBonus = 0.4;
   s *= 1.4;
-  // Crowd-aware saturation: same logic as press_holder — don't pile on when
-  // the holder is already swarmed. Use effectivePressRange of this defender
-  // as the distance scale (same yardstick the press-holder check uses).
-  s *= pressSaturationFactor(ctx.pressLoad, ctx.distToHolder, effectivePressRange(ctx.player));
+  // Direction-aware saturation: only count teammates who are *actually* blocking
+  // the carry path (goal-side and on the corridor). A teammate behind the
+  // holder is already beaten — they shouldn't suppress this defender from
+  // stepping in as the new last man.
+  s *= pressSaturationFactor(ctx.effectivePressLoad, ctx.distToHolder, effectivePressRange(ctx.player, ctx.teamIntent));
   return { score: s, carryLaneBonus };
 }
 
@@ -883,11 +1028,12 @@ function selectDefensiveIntent(ctx: DefensiveIntentContext, possessionTime: numb
   scores: Record<DefensiveIntent, number>;
   carryLaneBonus: number;
 } {
-  const tacticKeys = getDefenseTacticKeys(ctx.player.team);
-  const pressMult  = INTENT_PRESSING_STYLE[tacticKeys.pressingStyle];
-  const lineMult   = INTENT_DEFENSIVE_LINE[tacticKeys.defensiveLine];
+  const tacticKeys    = getDefenseTacticKeys(ctx.player.team);
+  const pressingStyle = effectivePressingStyle(ctx.player.team, ctx.teamIntent);
+  const pressMult     = INTENT_PRESSING_STYLE[pressingStyle];
+  const lineMult      = INTENT_DEFENSIVE_LINE[tacticKeys.defensiveLine];
 
-  const pressRangeYds = effectivePressRange(ctx.player);
+  const pressRangeYds = effectivePressRange(ctx.player, ctx.teamIntent);
   const holderIsMyMark =
     ctx.ballHolder != null
     && ctx.markTarget != null
@@ -948,6 +1094,7 @@ export function evaluateDefensiveDecision(
   allPlayers: GamePlayer[],
   possessionTime: number,
   crowdGrid: CrowdGrid | null = null,
+  teamIntent: TeamIntent = 'balanced',
 ): import('@/GameEngine/Domain/DecisionTree').PlayerDecision {
   const cfg = getDefenseConfig(player.team);
 
@@ -967,6 +1114,7 @@ export function evaluateDefensiveDecision(
     { x: ballHolder.x, y: ballHolder.y },
     cfg,
     crowdGrid,
+    teamIntent,
   );
 
   const { intent, scores, carryLaneBonus } = selectDefensiveIntent(ctx, possessionTime);

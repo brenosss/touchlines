@@ -3,14 +3,38 @@ export type PlayerRole = 'GK' | 'LB' | 'CB' | 'RB' | 'LWB' | 'RWB' | 'CDM' | 'CM
 export type Phase = 'attacking' | 'defending';
 
 /**
- * Team intent — a transient, scoring-bias signal that sits on top of the static
- * tactical style. Detected at possession-gain (and only there) and applied as
- * multipliers to the pass / carry / shoot / off-ball scoring layers.
+ * Team intent — a transient, scoring-bias signal layered on top of the static
+ * tactical style. Recomputed on possession transfer AND every few game-seconds
+ * during a possession. Applied as multipliers to pass / carry / shoot / off-ball
+ * scoring AND as overrides on defensive tactic keys (e.g. pressing_style).
+ *
+ * Intents are general MECHANICS — any tactic *can* fire any intent. The tactic
+ * just shifts how often each intent is rolled out (long-term goal). For now,
+ * gating is tactic-scoped because we are only balancing the counter_attack
+ * tactic — other tactics will gain access to these intents incrementally.
+ *
+ * Exactly ONE intent is active per team at any moment. A team has the ball OR
+ * doesn't, so offensive intents (e.g. `counter_attack`) and defensive intents
+ * (e.g. `hold_shape`, `press_now`) never need to coexist on the same team.
  *
  * `balanced` is the default and means "no override — use raw tactic weights".
  * Add new intents by extending this union and adding an entry in IntentConfig.
+ *
+ *   counter_attack — OFFENSIVE: long forward passes, forward carries, aggressive
+ *                    runs. Fires when team has ball and opponent has committed
+ *                    many players forward.
+ *   hold_shape     — DEFENSIVE: stay compact in a low line, conserve energy.
+ *                    Default defending state for the counter_attack tactic.
+ *                    No pressing-style change today — the static low_block
+ *                    already does the right thing; this intent simply marks
+ *                    the "we are deliberately holding shape" state so future
+ *                    iterations can layer on stricter shape behaviour.
+ *   press_now      — DEFENSIVE: upgrade pressing to high_press, commit
+ *                    tackles. Fires when the structured defense is in place
+ *                    AND attackers have progressed into our half AND we have
+ *                    a numerical advantage to swarm the ball.
  */
-export type TeamIntent = 'balanced' | 'counter_attack';
+export type TeamIntent = 'balanced' | 'counter_attack' | 'hold_shape' | 'press_now';
 
 // ── Formation types ───────────────────────────────────────────────────────────
 
@@ -309,8 +333,17 @@ export interface GameState {
   testMode?: boolean;
   /**
    * Per-team transient scoring intent. Recomputed on every possession transfer
-   * (team change). Drives multiplier overlays in pass / carry / shoot / off-ball
-   * scoring via IntentConfig. Default `balanced` for both teams.
+   * (team change) AND on a periodic tick while possession persists. Drives
+   * multiplier overlays in pass / carry / shoot / off-ball scoring AND
+   * defensive pressing-style overrides via IntentConfig. Default `balanced`
+   * for both teams.
    */
   teamIntent: { A: TeamIntent; B: TeamIntent };
+  /**
+   * Match-time (seconds) of the last intent re-evaluation tick. Used by the
+   * periodic recompute to fire roughly every INTENT_REEVAL_INTERVAL seconds —
+   * possession-transfer recompute also bumps this so we don't immediately
+   * re-evaluate after a turnover.
+   */
+  lastIntentEvalTime?: number;
 }

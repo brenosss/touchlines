@@ -1,7 +1,7 @@
 /**
  * Scenario Runner — orchestrates a BalanceScenario across worker pool.
  *
- * - Computes the pair list from variantsA × variantsB given the pairing mode.
+ * - Computes all unordered pairs from the variants list (no self-pairs).
  * - Spawns one Worker per pair (parallel).
  * - Streams progress via the optional onProgress callback.
  * - Aggregates raw totals into PairResult + per-variant VariantSummary.
@@ -19,6 +19,7 @@ import type {
   WorkerInput,
   WorkerMessage,
 } from "@/lab/types";
+
 
 const WORKER_URL = new URL("./balanceWorker.ts", import.meta.url);
 
@@ -42,42 +43,16 @@ interface PairKey {
 }
 
 export function buildPairs(scenario: BalanceScenario): PairKey[] {
-  const { variantsA, variantsB, pairing } = scenario;
+  const { variants } = scenario;
   const pairs: PairKey[] = [];
-
-  if (pairing === "unordered-no-self") {
-    // Only meaningful when A === B; we use indices to skip duplicates.
-    for (let i = 0; i < variantsA.length; i++) {
-      for (let j = i + 1; j < variantsB.length; j++) {
-        const a = variantsA[i];
-        const b = variantsB[j];
-        if (a && b) pairs.push({ variantA: a, variantB: b });
-      }
-    }
-    return pairs;
-  }
-
-  for (const a of variantsA) {
-    for (const b of variantsB) {
-      if (pairing === "cartesian-no-self" && variantsAreEquivalent(a, b)) continue;
-      pairs.push({ variantA: a, variantB: b });
+  for (let i = 0; i < variants.length; i++) {
+    for (let j = i + 1; j < variants.length; j++) {
+      const a = variants[i];
+      const b = variants[j];
+      if (a && b) pairs.push({ variantA: a, variantB: b });
     }
   }
   return pairs;
-}
-
-/**
- * Two variants are "self-paired" when they share the same id OR the same
- * functional configuration (formation, tactical style, squad spec).
- * Used by `cartesian-no-self` so a high_press preset on both sides isn't
- * counted as a meaningful matchup unless the user explicitly wants it for
- * side-bias testing (use `cartesian` mode for that).
- */
-function variantsAreEquivalent(a: Variant, b: Variant): boolean {
-  if (a.id === b.id) return true;
-  if (a.formation !== b.formation) return false;
-  if (a.tacticalStyle !== b.tacticalStyle) return false;
-  return JSON.stringify(a.squad) === JSON.stringify(b.squad);
 }
 
 // ── Worker invocation ────────────────────────────────────────────────────────
@@ -280,7 +255,7 @@ export async function runScenario(
 
   const pairs = buildPairs(scenario);
   if (pairs.length === 0) {
-    throw new Error("Scenario produced 0 pairs — check variants and pairing mode.");
+    throw new Error("Scenario produced 0 pairs — need at least 2 variants.");
   }
 
   const limit = Math.max(1, opts.concurrency ?? pairs.length);
@@ -304,8 +279,7 @@ export async function runScenario(
 
   // Build per-variant totals across both A-side and B-side appearances.
   const allVariants = new Map<string, Variant>();
-  scenario.variantsA.forEach((v) => allVariants.set(v.id, v));
-  scenario.variantsB.forEach((v) => allVariants.set(v.id, v));
+  scenario.variants.forEach((v) => allVariants.set(v.id, v));
 
   const totalsByVariant = new Map<string, VariantTotals>();
   for (const id of allVariants.keys()) totalsByVariant.set(id, emptyTotals());

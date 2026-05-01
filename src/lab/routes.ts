@@ -35,11 +35,8 @@ function validateScenario(s: unknown): s is BalanceScenario {
     typeof o.name === "string" &&
     typeof o.matchesPerPair === "number" &&
     o.matchesPerPair >= 1 &&
-    Array.isArray(o.variantsA) &&
-    Array.isArray(o.variantsB) &&
-    o.variantsA.length > 0 &&
-    o.variantsB.length > 0 &&
-    typeof o.pairing === "string"
+    Array.isArray(o.variants) &&
+    o.variants.length >= 2
   );
 }
 
@@ -91,9 +88,7 @@ export const labApiRoutes = {
       name: body.name ?? "Untitled scenario",
       description: body.description,
       matchesPerPair: body.matchesPerPair ?? 50,
-      variantsA: body.variantsA ?? [],
-      variantsB: body.variantsB ?? [],
-      pairing: body.pairing ?? "cartesian-no-self",
+      variants: body.variants ?? [],
     };
     if (!validateScenario(scenario)) {
       return jsonResponse({ error: "invalid_scenario" }, 400);

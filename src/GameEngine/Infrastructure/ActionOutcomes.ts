@@ -320,9 +320,18 @@ export interface DribbleResult {
  * Resolve a 1v1 dribble contest.
  * Attacker has a slight initiative advantage (defender tackling scaled by 0.85).
  * Dribbling stat affects resolution, NOT the decision to attempt.
+ *
+ * `pressingLoad` (0–1): nearby defenders (not the target) create crowd pressure that
+ * suppresses the attacker's effective dribbling, mirroring the tackle crowd effect.
+ * A strong carrier (strength=1) is immune; a weak one (strength=0) loses full dribbling
+ * protection at pressingLoad=1. Max effective dribbling reduction: 40%.
  */
-export function resolveDribble(attacker: GamePlayer, defender: GamePlayer): DribbleResult {
-  const attackerScore = attacker.runtimeStats.withBall.dribbling;
+export function resolveDribble(attacker: GamePlayer, defender: GamePlayer, pressingLoad = 0): DribbleResult {
+  const holderStrength     = attacker.runtimeStats.withBall.strength ?? 0.5;
+  const suppression        = pressingLoad * (1 - holderStrength);
+  const effectiveDribbling = attacker.runtimeStats.withBall.dribbling * (1 - suppression);
+
+  const attackerScore = effectiveDribbling;
   const defenderScore = defender.runtimeStats.withoutBall.tackleChance * 0.85;
   const winProb = attackerScore / (attackerScore + defenderScore + 0.001); // guard div/0
   return { attackerWins: Math.random() < winProb, winProb };

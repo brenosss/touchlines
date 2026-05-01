@@ -64,8 +64,7 @@ export async function saveScenario(result: ScenarioResult): Promise<ScenarioInde
   await Bun.write(join(ROOT, file), JSON.stringify(result, null, 2));
 
   const variantIds = new Set<string>();
-  result.scenario.variantsA.forEach((v) => variantIds.add(v.id));
-  result.scenario.variantsB.forEach((v) => variantIds.add(v.id));
+  result.scenario.variants.forEach((v) => variantIds.add(v.id));
 
   const entry: ScenarioIndexEntry = {
     id,
@@ -117,8 +116,7 @@ export async function rebuildIndex(): Promise<ScenarioIndex> {
       const buf = await readFile(join(ROOT, f), "utf8");
       const r = JSON.parse(buf) as ScenarioResult;
       const variantIds = new Set<string>();
-      r.scenario.variantsA.forEach((v) => variantIds.add(v.id));
-      r.scenario.variantsB.forEach((v) => variantIds.add(v.id));
+      r.scenario.variants.forEach((v) => variantIds.add(v.id));
       entries.push({
         id: r.scenario.id,
         name: r.scenario.name,

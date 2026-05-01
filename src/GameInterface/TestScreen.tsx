@@ -125,7 +125,9 @@ const MINI_SCENARIOS = TEST_SCENARIOS.filter(s => s.id !== '11v11-classic');
  * Intent override mode for the /test screen.
  *   auto             → engine decides at every possession transfer (default)
  *   balanced         → force balanced (no overlay, even after counter triggers)
- *   counter_attack   → force counter-attack overlay
+ *   counter_attack   → force counter-attack offensive overlay
+ *   hold_shape       → force defensive hold-shape state (low-line, passive)
+ *   press_now        → force defensive press-now state (high-press override)
  */
 type IntentOverride = 'auto' | TeamIntent;
 
@@ -133,11 +135,15 @@ const INTENT_OVERRIDE_OPTIONS: { value: IntentOverride; label: string; cls: stri
   { value: 'auto',           label: 'Auto',     cls: 'text-muted-foreground' },
   { value: 'balanced',       label: 'Balanced', cls: 'text-emerald-400' },
   { value: 'counter_attack', label: 'Counter',  cls: 'text-orange-400' },
+  { value: 'hold_shape',     label: 'Hold',     cls: 'text-sky-400' },
+  { value: 'press_now',      label: 'Press',    cls: 'text-rose-400' },
 ];
 
 const INTENT_BADGE: Record<TeamIntent, { label: string; cls: string }> = {
   balanced:       { label: 'BALANCED', cls: 'text-emerald-400 border-emerald-400/40 bg-emerald-400/10' },
   counter_attack: { label: 'COUNTER',  cls: 'text-orange-400 border-orange-400/40 bg-orange-400/10' },
+  hold_shape:     { label: 'HOLD',     cls: 'text-sky-400 border-sky-400/40 bg-sky-400/10' },
+  press_now:      { label: 'PRESS',    cls: 'text-rose-400 border-rose-400/40 bg-rose-400/10' },
 };
 
 // ── Attr override helper ───────────────────────────────────────────────────
