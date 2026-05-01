@@ -452,7 +452,7 @@ export function decide(
   // ── Attacking teammate (off-ball) ───────────────────────────────────────
   if (player.team === ballHolder.team) {
     if (player.role === 'GK') return { type: 'idle' };
-    return evaluateOffBall(player, ballHolder, allPlayers, offsideLine, teamIntent[player.team]);
+    return evaluateOffBall(player, ballHolder, allPlayers, offsideLine, teamIntent[player.team], crowdGrid);
   }
 
   const dx   = ballHolder.x - player.x;

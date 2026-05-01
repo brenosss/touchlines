@@ -73,12 +73,11 @@ export interface GameEvents {
     playerName:       string;
     bestScore:        number;
     currentPassScore: number;
-    intent:           'support_behind_ball' | 'lateral_unmark' | 'forward_penetration' | 'width_gain';
+    intent:           'offer_support' | 'hold_space' | 'make_run';
     intentScores: {
-      support_behind_ball: number;
-      lateral_unmark:      number;
-      forward_penetration: number;
-      width_gain:          number;
+      offer_support: number;
+      hold_space:    number;
+      make_run:      number;
     };
     decision:         'support_run' | 'create_space' | 'idle';
   };

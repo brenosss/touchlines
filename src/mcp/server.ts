@@ -146,7 +146,7 @@ server.registerTool(
   'score_off_ball',
   {
     description:
-      'Re-run off-ball movement evaluation for an attacking player (not the ball holder). Returns the chosen decision plus the stored offBallScores breakdown (intent scores: support_behind_ball / lateral_unmark / forward_penetration / width_gain).',
+      'Re-run off-ball movement evaluation for an attacking player (not the ball holder). Returns the chosen decision plus the stored offBallScores breakdown (intent scores: offer_support / hold_space / make_run).',
     inputSchema: {
       snapshotPath: z.string(),
       playerId:     z.number().int().describe('Engine player ID (must be on the attacking team and not the ball holder).'),

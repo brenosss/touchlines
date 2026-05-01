@@ -29,24 +29,21 @@ type OffBallIntent = GameEvents['offBallScores']['intent'];
 type DefIntent    = GameEvents['defensiveScores']['chosenIntent'];
 
 const INTENT_ROWS: { key: OffBallIntent; label: string; activeColor: string }[] = [
-  { key: 'support_behind_ball', label: 'SUPPORT', activeColor: 'bg-emerald-500' },
-  { key: 'lateral_unmark',      label: 'UNMARK',  activeColor: 'bg-yellow-500'  },
-  { key: 'forward_penetration', label: 'RUN',     activeColor: 'bg-red-500'     },
-  { key: 'width_gain',          label: 'WIDTH',   activeColor: 'bg-violet-500'  },
+  { key: 'offer_support', label: 'SUPPORT', activeColor: 'bg-emerald-500' },
+  { key: 'hold_space',    label: 'SHAPE',   activeColor: 'bg-violet-500'  },
+  { key: 'make_run',      label: 'RUN',     activeColor: 'bg-red-500'     },
 ];
 
 const INTENT_TEXT_COLOR: Record<OffBallIntent, string> = {
-  support_behind_ball: 'text-emerald-400',
-  lateral_unmark:      'text-yellow-400',
-  forward_penetration: 'text-red-400',
-  width_gain:          'text-violet-400',
+  offer_support: 'text-emerald-400',
+  hold_space:    'text-violet-400',
+  make_run:      'text-red-400',
 };
 
 const INTENT_LABEL: Record<OffBallIntent, string> = {
-  support_behind_ball: 'SUPPORT',
-  lateral_unmark:      'UNMARK',
-  forward_penetration: 'RUN',
-  width_gain:          'WIDTH',
+  offer_support: 'SUPPORT',
+  hold_space:    'SHAPE',
+  make_run:      'RUN',
 };
 
 const DEF_INTENT_ROWS: { key: DefIntent; label: string; activeColor: string }[] = [

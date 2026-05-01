@@ -19,10 +19,9 @@ import type { TeamPassWeights, TeamCarryWeights } from '@/GameEngine/Configs/Att
 
 /** Off-ball intent names (kept inline to avoid circular imports with OffBallMovement). */
 type OffBallIntentName =
-  | 'support_behind_ball'
-  | 'lateral_unmark'
-  | 'forward_penetration'
-  | 'width_gain';
+  | 'offer_support'
+  | 'hold_space'
+  | 'make_run';
 
 /**
  * Effects an intent can declare. All fields optional — omitted fields mean
@@ -47,7 +46,7 @@ const NO_EFFECT: IntentEffects = {};
  * counter_attack — bias long forward passes, forward carries, and forward runs.
  *   Boost PROGRESS, tolerate longer DISTANCE, accept tighter LANE.
  *   Carry leans on PROGRESS over CLEARANCE.
- *   Off-ball strongly biases forward_penetration over support_behind_ball.
+ *   Off-ball strongly biases make_run over offer_support and hold_space.
  *   Tiny shoot bonus to keep behaviour predictable (no forced shooting).
  */
 const INTENT_EFFECTS: Record<TeamIntent, IntentEffects> = {
@@ -67,8 +66,9 @@ const INTENT_EFFECTS: Record<TeamIntent, IntentEffects> = {
     },
     shoot: { scoreBonus: 0.05 },
     offBall: {
-      forward_penetration: 1.3,
-      support_behind_ball: 0.8,
+      make_run:      1.4,
+      hold_space:    0.8,
+      offer_support: 0.8,
     },
   },
 };

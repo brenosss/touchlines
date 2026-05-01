@@ -21,7 +21,7 @@ import type { TestScenario } from "@/GameEngine/Suport/TestCases";
 import { createMatchState } from "@/GameEngine/Domain/gameState";
 import { teamLineup } from "@/GameEngine/Domain/TeamLineup";
 import { getRuntimeLineup, normalizeGameState } from "@/GameEngine/Domain/RuntimeLineup";
-import { gameBus } from "@/GameEngine/Infrastructure/EventBus";
+import { gameBus, type GameEvents } from "@/GameEngine/Infrastructure/EventBus";
 import { applyTeamTacticsConfig } from "@/GameEngine/Configs/DefenseConfig";
 import { applyTeamAttackConfig } from "@/GameEngine/Configs/AttackConfig";
 import { DEFAULT_TACTICAL_STYLE, TACTICAL_STYLE_OPTIONS } from "@/types/tacticsTypes";
@@ -104,6 +104,14 @@ const DECISION_BADGE: Record<PlayerDecision["type"], { label: string; cls: strin
   idle:                 { label: "IDLE",    cls: "text-muted-foreground/30 border-muted-foreground/20" },
 };
 
+/** Off-ball intent → badge — shown when decision.type is `support_run`. */
+type OffBallIntentKey = GameEvents['offBallScores']['intent'];
+const OFF_BALL_INTENT_BADGE: Record<OffBallIntentKey, { label: string; cls: string }> = {
+  offer_support: { label: "SUPPORT", cls: "text-emerald-400 border-emerald-400/50" },
+  hold_space:    { label: "SHAPE",   cls: "text-violet-400 border-violet-400/50"   },
+  make_run:      { label: "RUN",     cls: "text-red-400 border-red-400/50"         },
+};
+
 type RolesJson = Record<string, {
   engine:    { ballSupportScale: number; yRange: number; bounds: { minX: number; maxX: number } };
   dpWeights: Record<string, number>;
@@ -157,15 +165,22 @@ function applyAttrOverride(players: GamePlayer[], a: number, b: number): GamePla
 // ── Sub-components ────────────────────────────────────────────────────────────
 
 function PlayerRow({
-  player, decision, isHolder, isSelected, onClick,
+  player, decision, offBallIntent, isHolder, isSelected, onClick,
 }: {
-  player:     GamePlayer;
-  decision?:  PlayerDecision;
-  isHolder:   boolean;
-  isSelected: boolean;
-  onClick:    (p: GamePlayer) => void;
+  player:        GamePlayer;
+  decision?:     PlayerDecision;
+  offBallIntent?: OffBallIntentKey;
+  isHolder:      boolean;
+  isSelected:    boolean;
+  onClick:       (p: GamePlayer) => void;
 }) {
-  const badge = decision ? DECISION_BADGE[decision.type] : null;
+  // For support_run we substitute the actual off-ball intent badge so the row
+  // can distinguish offer_support / hold_space / make_run instead of always "RUN".
+  const badge = decision
+    ? (decision.type === 'support_run' && offBallIntent
+        ? OFF_BALL_INTENT_BADGE[offBallIntent]
+        : DECISION_BADGE[decision.type])
+    : null;
   const dot   = player.team === 'A' ? 'bg-blue-500' : 'bg-red-500';
   return (
     <button
@@ -194,14 +209,15 @@ function PlayerRow({
 }
 
 function TeamList({
-  team, players, decisions, ballHolderId, selectedId, onSelect,
+  team, players, decisions, offBallIntents, ballHolderId, selectedId, onSelect,
 }: {
-  team:         'A' | 'B';
-  players:      GamePlayer[];
-  decisions:    Record<number, PlayerDecision>;
-  ballHolderId: number;
-  selectedId:   number | null;
-  onSelect:     (p: GamePlayer) => void;
+  team:           'A' | 'B';
+  players:        GamePlayer[];
+  decisions:      Record<number, PlayerDecision>;
+  offBallIntents: Record<number, OffBallIntentKey>;
+  ballHolderId:   number;
+  selectedId:     number | null;
+  onSelect:       (p: GamePlayer) => void;
 }) {
   const label     = team === 'A' ? 'Team A' : 'Team B';
   const labelCls  = team === 'A' ? 'text-blue-400' : 'text-red-400';
@@ -216,6 +232,7 @@ function TeamList({
             key={p.id}
             player={p}
             decision={decisions[p.id]}
+            offBallIntent={offBallIntents[p.id]}
             isHolder={p.id === ballHolderId}
             isSelected={p.id === selectedId}
             onClick={onSelect}
@@ -311,6 +328,7 @@ export function TestScreen() {
   const [selectedPlayerId, setSelectedPlayerId] = useState<number | null>(null);
   const [playerList, setPlayerList]             = useState<GamePlayer[]>([]);
   const [liveDecisions, setLiveDecisions]       = useState<Record<number, PlayerDecision>>({});
+  const [liveOffBallIntents, setLiveOffBallIntents] = useState<Record<number, OffBallIntentKey>>({});
   const [liveBallHolder, setLiveBallHolder]     = useState<number>(-1);
   const [liveGameState, setLiveGameState]       = useState<GameState | null>(null);
   const liveStateRef = useRef<GameState | null>(null);
@@ -463,6 +481,9 @@ export function TestScreen() {
 
   useEffect(() => gameBus.on('offBallScores', e => {
     lastOffBallScoresRef.current[e.playerId] = e;
+    setLiveOffBallIntents(prev =>
+      prev[e.playerId] === e.intent ? prev : { ...prev, [e.playerId]: e.intent }
+    );
   }), []);
 
   // ── Sync config state → URL ───────────────────────────────────────────────
@@ -1025,6 +1046,7 @@ export function TestScreen() {
             team="A"
             players={teamA}
             decisions={liveDecisions}
+            offBallIntents={liveOffBallIntents}
             ballHolderId={liveBallHolder}
             selectedId={selectedPlayerId}
             onSelect={handlePlayerClick}
@@ -1064,6 +1086,7 @@ export function TestScreen() {
             team="B"
             players={teamB}
             decisions={liveDecisions}
+            offBallIntents={liveOffBallIntents}
             ballHolderId={liveBallHolder}
             selectedId={selectedPlayerId}
             onSelect={handlePlayerClick}

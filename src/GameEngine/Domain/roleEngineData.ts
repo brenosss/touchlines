@@ -21,10 +21,9 @@ export interface RoleEngineTuning {
   };
   /** Base weights for off-ball intent selection — scaled by tactic multipliers and context. */
   offBallIntentWeights: {
-    support_behind_ball: number;
-    lateral_unmark:      number;
-    forward_penetration: number;
-    width_gain:          number;
+    offer_support: number;
+    hold_space:    number;
+    make_run:      number;
   };
   /** Base weights for defensive intent selection — scaled by tactic multipliers and context. */
   defensiveIntentWeights: {

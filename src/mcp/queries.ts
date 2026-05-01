@@ -12,6 +12,7 @@ import { evaluateCarryLane, rot } from '@/GameEngine/Domain/CarryLaneEval';
 import { evaluateDefensiveDecision } from '@/GameEngine/Domain/DefensivePositioning';
 import { evaluateOffBall } from '@/GameEngine/Domain/OffBallMovement';
 import { computeOffsideLine } from '@/GameEngine/Domain/Offside';
+import { computeCrowdGrid } from '@/GameEngine/Infrastructure/CrowdGrid';
 import { getTeamCarryConfig, getTeamPassConfig, getTeamWidth, getTeamBuildUp } from '@/GameEngine/Configs/AttackConfig';
 import {
   computeXG,
@@ -209,7 +210,8 @@ export function queryOffBall(
   }
 
   const offsideLine = computeOffsideLine(player.attackDir, state.players, player.team, holder.x);
-  const decision = evaluateOffBall(player, holder, state.players, offsideLine);
+  const crowdGrid   = computeCrowdGrid(state);
+  const decision = evaluateOffBall(player, holder, state.players, offsideLine, 'balanced', crowdGrid);
 
   const storedScores = storedScoresMap?.get(playerId)?.offBallScores ?? null;
 

@@ -31,7 +31,7 @@ import {
   POSSESSION_PATIENCE,
   CROWD_AWARE_DEFENSE,
 } from '@/GameEngine/Configs/DefensiveIntentConfig';
-import { sampleCellSum, SAMPLE_PER_PLAYER_3x3, type CrowdGrid, type GridMatrix } from '@/GameEngine/Infrastructure/CrowdGrid';
+import { sampleCellSumExcluding, type CrowdGrid, type GridMatrix } from '@/GameEngine/Infrastructure/CrowdGrid';
 import { PITCH_LENGTH, PITCH_WIDTH, GOAL_Y_MIN, GOAL_Y_MAX } from '@/GameEngine/Domain/pitch';
 import { GK_MIN_COME_OUT, GK_MAX_COME_OUT, GK_COME_OUT_DIST } from '@/GameEngine/Infrastructure/ActionOutcomes';
 import type { PressingStyle } from '@/types/tacticsTypes';
@@ -373,9 +373,10 @@ function computeOppDanger(
 
   let isolation = 0.5; // neutral when no grid available
   if (attackerOutfield) {
-    const sample      = sampleCellSum(attackerOutfield, opp.x, opp.y);
-    const extra       = Math.max(0, sample - SAMPLE_PER_PLAYER_3x3); // exclude self
-    isolation         = Math.max(0, 1 - extra / CROWD_AWARE_DEFENSE.ISOLATION_FULL_RANGE);
+    // Exact self-subtraction — opp's own footprint depends on subcell offset,
+    // so the constant SAMPLE_PER_PLAYER_3x3 was a coarse approximation.
+    const extra = sampleCellSumExcluding(attackerOutfield, opp.x, opp.y, opp.x, opp.y, 1);
+    isolation   = Math.max(0, 1 - extra / CROWD_AWARE_DEFENSE.ISOLATION_FULL_RANGE);
   }
   return threat * isolation;
 }
@@ -645,7 +646,9 @@ function buildDefensiveIntentContext(
   let markDangerScore = 0;
   if (crowdGrid && ballHolder) {
     const defenderOutfield = player.team === 'A' ? crowdGrid.teamAOutfield : crowdGrid.teamBOutfield;
-    pressLoad = sampleCellSum(defenderOutfield, ballHolder.x, ballHolder.y);
+    // Exclude self — pressLoad represents *other* defenders crowding the holder.
+    // The current player is deciding whether to add to that load.
+    pressLoad = sampleCellSumExcluding(defenderOutfield, ballHolder.x, ballHolder.y, player.x, player.y, 1);
   }
   if (markTarget) {
     const attackerOutfield = crowdGrid

@@ -154,6 +154,61 @@ export function sampleCellSum(grid: GridMatrix, x: number, y: number, radius = 1
 /** Approximate "single player contribution" to a 3×3 sample — see sampleCellSum. */
 export const SAMPLE_PER_PLAYER_3x3 = 17;
 
+/**
+ * Exact contribution that a player at (selfX, selfY) makes to a `(2·radius+1)²`
+ * cell window centred on (sampleX, sampleY). Computed by intersecting the
+ * sample window with the player's 6×6 concentric footprint — cells outside
+ * the footprint contribute 0; otherwise they contribute the matching ring
+ * score (CORE / MID / OUTER).
+ *
+ * Use when a player is sampling a grid they themselves contribute to (own
+ * teammate density, own pressing load) — subtracting this value gives the
+ * "everyone else" density. O(radius²) per call.
+ */
+export function selfFootprintContribution(
+  sampleX: number, sampleY: number,
+  selfX:   number, selfY:   number,
+  radius = 1,
+): number {
+  const { col: sCol, row: sRow } = getCellIndex(sampleX, sampleY);
+  const { col: aCol, row: aRow } = getInfluenceAnchor(selfX, selfY);
+  let total = 0;
+  for (let dr = -radius; dr <= radius; dr++) {
+    for (let dc = -radius; dc <= radius; dc++) {
+      const r = sRow + dr;
+      const c = sCol + dc;
+      if (r < 0 || r >= GRID_ROWS || c < 0 || c >= GRID_COLS) continue;
+      const drP = r - aRow;
+      const dcP = c - aCol;
+      // Outside the 6×6 footprint → no contribution at this cell.
+      if (drP < -2 || drP > 3 || dcP < -2 || dcP > 3) continue;
+      const inCore = drP >= 0 && drP <= 1 && dcP >= 0 && dcP <= 1;
+      const inMid  = drP >= -1 && drP <= 2 && dcP >= -1 && dcP <= 2;
+      total += inCore ? SCORE_CORE : inMid ? SCORE_MID : SCORE_OUTER;
+    }
+  }
+  return total;
+}
+
+/**
+ * Like `sampleCellSum` but subtracts the contribution of the player at
+ * (selfX, selfY). The result is clamped at 0 to guard against rounding.
+ *
+ * Use when a player is evaluating grid density for itself (e.g. an off-ball
+ * runner sampling teammate density to decide where to move) so the player's
+ * own footprint doesn't inflate the "crowding" signal.
+ */
+export function sampleCellSumExcluding(
+  grid:    GridMatrix,
+  sampleX: number, sampleY: number,
+  selfX:   number, selfY:   number,
+  radius = 1,
+): number {
+  const sum  = sampleCellSum(grid, sampleX, sampleY, radius);
+  const self = selfFootprintContribution(sampleX, sampleY, selfX, selfY, radius);
+  return Math.max(0, sum - self);
+}
+
 export function maxValue(grid: GridMatrix): number {
   let max = 0;
   for (let r = 0; r < GRID_ROWS; r++) {
