@@ -76,6 +76,9 @@ function emptyTeamRaw(): TeamRawStats {
     wins: 0, goals: 0, shots: 0, xg: 0, assists: 0,
     passesAttempted: 0, passesCompleted: 0, passesFailed: 0,
     tackles: 0, interceptions: 0, dribblesWon: 0, dribblesLost: 0,
+    throughBallsAttempted: 0, throughBallsCompleted: 0,
+    throughBallsLostInFlight: 0, throughBallsLostInRace: 0,
+    throughBallsLostInDuel: 0, looseBallsWon: 0,
   };
 }
 
@@ -122,6 +125,12 @@ self.onmessage = async (e: MessageEvent<WorkerInput>) => {
       teamA.interceptions   += sA.interceptions;   teamB.interceptions   += sB.interceptions;
       teamA.dribblesWon     += sA.dribblesWon;     teamB.dribblesWon     += sB.dribblesWon;
       teamA.dribblesLost    += sA.dribblesLost;    teamB.dribblesLost    += sB.dribblesLost;
+      teamA.throughBallsAttempted    += sA.throughBallsAttempted;    teamB.throughBallsAttempted    += sB.throughBallsAttempted;
+      teamA.throughBallsCompleted    += sA.throughBallsCompleted;    teamB.throughBallsCompleted    += sB.throughBallsCompleted;
+      teamA.throughBallsLostInFlight += sA.throughBallsLostInFlight; teamB.throughBallsLostInFlight += sB.throughBallsLostInFlight;
+      teamA.throughBallsLostInRace   += sA.throughBallsLostInRace;   teamB.throughBallsLostInRace   += sB.throughBallsLostInRace;
+      teamA.throughBallsLostInDuel   += sA.throughBallsLostInDuel;   teamB.throughBallsLostInDuel   += sB.throughBallsLostInDuel;
+      teamA.looseBallsWon            += sA.looseBallsWon;            teamB.looseBallsWon            += sB.looseBallsWon;
 
       if (r.score.A > r.score.B) teamA.wins++;
       else if (r.score.B > r.score.A) teamB.wins++;

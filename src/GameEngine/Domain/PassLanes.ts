@@ -138,34 +138,44 @@ function getVisionRangePenalty(holder: GamePlayer, receiver: GamePlayer): number
   return overrun <= 0 ? 0 : Math.min(1, overrun / horizon);
 }
 
-const ATTACKING_THIRD = PITCH_LENGTH / 3; // ~38 yards from goal
-
 /**
  * Goal proximity bonus — 0..1 based on how dangerous the receiver's
  * position is relative to the opponent's goal.
  *
  * Combines two factors:
- *   - Distance to goal (quadratic ramp inside the attacking third)
+ *   - Distance to goal (quadratic ramp inside GOAL_PROXIMITY_HORIZON)
  *   - Open angle to goal (how central the receiver is — wider angle = better)
  *
  * Angle is weighted more heavily (0.65 vs 0.35) because two players at the
  * same distance can have vastly different threat levels based on their
  * lateral position — a central player near the posts has a far better
- * shooting opportunity than one out wide.
+ * shooting opportunity than one out wide. The angle bonus is **also scaled
+ * by proximity** — a clear view of goal from 50 yards away doesn't translate
+ * to a real shooting threat (the receiver still has to cover that distance).
+ * Without this gate, soft-cliff pass scoring overestimates passes into space
+ * outside the box because of the open-angle bonus.
+ *
+ * Soft cliff: previously the function returned 0 for any receiver outside the
+ * attacking third (38.33 yds). That binary cutoff penalised passes into space
+ * just outside the third even when the receiver had a clear run to goal. The
+ * horizon now extends to GOAL_PROXIMITY_HORIZON (55 yds) — same shape, just
+ * stretched — so partial credit applies through the middle third.
  */
 function getGoalProximityBonus(holder: GamePlayer, receiver: GamePlayer): number {
   const goalX = holder.attackDir === 1 ? PITCH_LENGTH : 0;
   const receiverDist = Math.abs(goalX - receiver.x);
 
-  if (receiverDist > ATTACKING_THIRD) return 0;
+  if (receiverDist > PASS_CONFIG.GOAL_PROXIMITY_HORIZON) return 0;
 
-  const proximity = 1 - receiverDist / ATTACKING_THIRD;
+  const proximity = 1 - receiverDist / PASS_CONFIG.GOAL_PROXIMITY_HORIZON;
   const distFactor = proximity * proximity;
 
   const openAngle = computeOpenAngle(receiver.x, receiver.y, goalX);
   const angleFactor = Math.min(1, openAngle / MAX_OPEN_ANGLE);
 
-  return distFactor * 0.35 + angleFactor * 0.65;
+  // Angle gated by proximity: a wide-open angle from 50 yds out is not the
+  // same threat as the same angle from the penalty spot.
+  return distFactor * 0.35 + angleFactor * proximity * 0.65;
 }
 
 /**

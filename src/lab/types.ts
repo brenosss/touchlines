@@ -100,6 +100,13 @@ export interface TeamRawStats {
   interceptions: number;
   dribblesWon: number;
   dribblesLost: number;
+  // Through-ball family — separate from passes; see Statistics.ts.
+  throughBallsAttempted: number;
+  throughBallsCompleted: number;
+  throughBallsLostInFlight: number;
+  throughBallsLostInRace: number;
+  throughBallsLostInDuel: number;
+  looseBallsWon: number;
 }
 
 export interface PairRaw {
@@ -133,6 +140,12 @@ export interface PerMatchView {
   avgDribblesWon: number;
   avgDribblesLost: number;
   dribbleSuccessPct: number;
+  /** Through-ball attempts per match. */
+  avgThroughBalls: number;
+  /** Through-ball completion rate (0–100). */
+  throughBallCompletionPct: number;
+  /** Loose balls won per match. */
+  avgLooseBallsWon: number;
 }
 
 export interface PairResult {
@@ -169,6 +182,9 @@ export interface VariantSummary {
   avgDribblesWon: number;
   avgDribblesLost: number;
   dribbleSuccessPct: number;
+  avgThroughBalls: number;
+  throughBallCompletionPct: number;
+  avgLooseBallsWon: number;
 }
 
 export interface ScenarioResult {

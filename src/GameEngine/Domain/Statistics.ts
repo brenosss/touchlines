@@ -29,21 +29,22 @@ export interface PlayerStats {
   xg:              number;
   dribblesWon:     number;
   dribblesLost:    number;
+  // ── Through-ball family (kept distinct from passes — failure modes differ) ──
+  /** Through balls played (counted on `throughBallStarted`). */
+  throughBallsAttempted:    number;
+  /** Through balls retained by the playing team (any same-team player picks up). */
+  throughBallsCompleted:    number;
+  /** Through balls intercepted by an opponent mid-flight. */
+  throughBallsLostInFlight: number;
+  /** Through balls won by a defender in the loose-ball race / arrival. */
+  throughBallsLostInRace:   number;
+  /** Through balls lost in a contested loose-ball duel (Phase 5). */
+  throughBallsLostInDuel:   number;
+  /** Loose balls won by this player (any winner — intended or otherwise — on any through ball). */
+  looseBallsWon:            number;
 }
 
-export interface TeamStats {
-  passesAttempted: number;
-  passesCompleted: number;
-  passesFailed:    number;
-  shots:           number;
-  goals:           number;
-  assists:         number;
-  interceptions:   number;
-  tackles:         number;
-  xg:              number;
-  dribblesWon:     number;
-  dribblesLost:    number;
-}
+export type TeamStats = PlayerStats;
 
 function emptyStats(): PlayerStats {
   return {
@@ -58,6 +59,12 @@ function emptyStats(): PlayerStats {
     xg:              0,
     dribblesWon:     0,
     dribblesLost:    0,
+    throughBallsAttempted:    0,
+    throughBallsCompleted:    0,
+    throughBallsLostInFlight: 0,
+    throughBallsLostInRace:   0,
+    throughBallsLostInDuel:   0,
+    looseBallsWon:            0,
   };
 }
 
@@ -103,6 +110,35 @@ gameBus.on('dribble',      e => {
   notify();
 });
 
+// ── Through-ball stats ────────────────────────────────────────────────────────
+gameBus.on('throughBallStarted', e => {
+  get(e.player).throughBallsAttempted++;
+  notify();
+});
+gameBus.on('throughBallCompleted', e => {
+  get(e.player).throughBallsCompleted++;
+  get(e.winnerId).looseBallsWon++;
+  notify();
+});
+gameBus.on('throughBallLostInFlight', e => {
+  get(e.player).throughBallsLostInFlight++;
+  // The interceptor's `interceptions` counter is bumped by the existing
+  // `interception` event subscription — don't double-count here.
+  notify();
+});
+gameBus.on('throughBallLostInRace', e => {
+  get(e.player).throughBallsLostInRace++;
+  notify();
+});
+gameBus.on('throughBallLostInDuel', e => {
+  get(e.player).throughBallsLostInDuel++;
+  notify();
+});
+gameBus.on('looseBallWon', e => {
+  get(e.winnerId).looseBallsWon++;
+  notify();
+});
+
 // ── Public API ────────────────────────────────────────────────────────────────
 
 /**
@@ -125,11 +161,7 @@ export function getPlayerStats(id: number): PlayerStats {
 
 /** Team stats derived from the sum of all player stats for that team. */
 export function getTeamStats(team: TeamId): TeamStats {
-  const result: TeamStats = {
-    passesAttempted: 0, passesCompleted: 0, passesFailed: 0,
-    shots: 0, goals: 0, assists: 0, interceptions: 0, tackles: 0, xg: 0,
-    dribblesWon: 0, dribblesLost: 0,
-  };
+  const result: TeamStats = emptyStats();
   for (const [id, stats] of store) {
     if (playerTeam.get(id) !== team) continue;
     result.passesAttempted += stats.passesAttempted;
@@ -143,6 +175,12 @@ export function getTeamStats(team: TeamId): TeamStats {
     result.xg              += stats.xg;
     result.dribblesWon     += stats.dribblesWon;
     result.dribblesLost    += stats.dribblesLost;
+    result.throughBallsAttempted    += stats.throughBallsAttempted;
+    result.throughBallsCompleted    += stats.throughBallsCompleted;
+    result.throughBallsLostInFlight += stats.throughBallsLostInFlight;
+    result.throughBallsLostInRace   += stats.throughBallsLostInRace;
+    result.throughBallsLostInDuel   += stats.throughBallsLostInDuel;
+    result.looseBallsWon            += stats.looseBallsWon;
   }
   return result;
 }

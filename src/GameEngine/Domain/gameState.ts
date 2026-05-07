@@ -16,6 +16,13 @@ import {
 } from '@/GameEngine/Domain/RuntimeLineup';
 import { evaluatePassLanes } from '@/GameEngine/Domain/PassLanes';
 import { PASS_CONFIG } from '@/GameEngine/Configs/PassConfig';
+import {
+  THROUGH_BALL_CONFIG,
+  CHASE_LOOSE_BALL_WEIGHT_ATTACK,
+  CHASE_LOOSE_BALL_WEIGHT_DEFEND,
+} from '@/GameEngine/Configs/ThroughBallConfig';
+import { isInGoalScoreArea } from '@/GameEngine/Domain/pitch';
+import { debugLog, isDebugEnabled } from '@/GameEngine/Suport/DebugLog';
 import type { RosterPlayer } from '@/types/playerTypes';
 import { Player } from '@/Domain/Player';
 import { computeBuffedStats } from '@/Domain/PlayerBuffs';
@@ -29,7 +36,7 @@ import {
   CARRY_ACCEL_SPEED_BOOST,
   MAX_INTERCEPTION_CORRIDOR, playerInterceptionCorridor,
   computeShotAim, computeXG, computeOpenAngle, computeWeightedPressure,
-  resolveShot, resolveTackle, resolveInterception, resolveDribble,
+  resolveShot, resolveTackle, resolveInterception, resolveDribble, resolveLooseBallDuel,
 } from '@/GameEngine/Infrastructure/ActionOutcomes';
 import { getInterceptionPerpDist } from './PositionalAwareness';
 import { computeCrowdGrid } from '@/GameEngine/Infrastructure/CrowdGrid';
@@ -305,6 +312,7 @@ export function createMatchState(
     ballHolderId:          kickoffHolder.id,
     pass:                  null,
     shot:                  null,
+    looseBall:             null,
     score:                 { A: 0, B: 0 },
     tackleCooldown:        0,
     setPiece:              { type: 'kickoff', takerId: kickoffHolder.id, countdown: 2 },
@@ -558,8 +566,21 @@ function teamHasBall(state: GameState, teamId: GamePlayer['team']): boolean {
   const holder = state.players.find(p => p.id === state.ballHolderId);
   if (!holder) return false;
   if (state.pass) {
+    // Through ball — toId is null; possession during flight stays with the passer's team
+    // until the loose ball is contested at landing.
+    if (state.pass.kind === 'through' || state.pass.toId === null) {
+      const passer = state.players.find(p => p.id === state.pass!.fromId);
+      return passer?.team === teamId;
+    }
     const receiver = state.players.find(p => p.id === state.pass!.toId);
     return receiver?.team === teamId;
+  }
+  // Loose ball — attribute "team with ball" to the team that played it
+  // (so the off-ball / defensive paths still work; a chaser on the passer's
+  // team is still in TEAM_WITH_BALL path during the wait, opposing chasers
+  // stay in TEAM_WITHOUT_BALL).
+  if (state.looseBall) {
+    return state.looseBall.fromTeamLastTouch === teamId;
   }
   return holder.team === teamId;
 }
@@ -626,6 +647,7 @@ function resetToKickoff(state: GameState, kickoffTeam: import('../types').TeamId
     ballHolderId:  kickoffHolder.id,
     pass:          null,
     shot:          null,
+    looseBall:     null,
     setPiece:      { type: 'kickoff', takerId: kickoffHolder.id, countdown: 2 },
     possessionTime: 0,
     lastPasserId: null,
@@ -685,6 +707,7 @@ function switchSides(state: GameState): GameState {
     ballHolderId:          kickoffHolder.id,
     pass:                  null,
     shot:                  null,
+    looseBall:             null,
     matchPhase:            'secondHalf',
     matchTime:             0,
     presentationCountdown: 0,
@@ -770,8 +793,327 @@ function startPass(state: GameState): GameState {
   // Clear any active set piece — once the pass leaves the taker's foot, play is live
   return {
     ...state,
-    pass: { fromId: state.ballHolderId, toId: to.id, t: 0, distance, receiverOffside },
+    pass: {
+      fromId: state.ballHolderId,
+      toId: to.id,
+      toX: to.x,
+      toY: to.y,
+      kind: 'regular',
+      t: 0,
+      distance,
+      receiverOffside,
+      intendedRunnerId: null,
+    },
     setPiece: null,
+  };
+}
+
+/**
+ * Sprint speed for a chasing player (yards/second). Re-uses pressSpeed and
+ * applies heavier acceleration / top-end boosts than press to model an all-out
+ * sprint. Mirrors the formula in ThroughBallCells.effectiveSprintSpeed.
+ */
+function chaseSprintSpeed(p: GamePlayer): number {
+  const wb = p.runtimeStats.withoutBall;
+  return (
+    wb.pressSpeed +
+    wb.acceleration * THROUGH_BALL_CONFIG.SPRINT_ACCEL_BOOST +
+    wb.speed        * THROUGH_BALL_CONFIG.SPRINT_TOP_BOOST
+  );
+}
+
+/**
+ * Override `state.decisions` for the top-N chasers from each team — they leave
+ * their current decision (off-ball intent, defensive intent) to sprint to the
+ * loose-ball landing point.
+ *
+ * Algorithm:
+ *   1. Rank candidates by ETA (distance / sprint speed)
+ *   2. Apply role weight (CHASE_LOOSE_BALL_WEIGHT_ATTACK/DEFEND) and ETA horizon gate
+ *   3. Override the top MAX_CHASERS_PER_TEAM per team with `chase_loose_ball`
+ *   4. Bump commitTicks so the chase doesn't flicker mid-sprint
+ *
+ * GK chase is permitted only when the landing point is inside that GK's own box.
+ */
+function commitLooseBallChasers(
+  state:    GameState,
+  passerId: number,
+  toX:      number,
+  toY:      number,
+): GameState {
+  const passer = state.players.find(p => p.id === passerId);
+  if (!passer) return state;
+  const passerTeam = passer.team;
+
+  type Cand = { id: number; team: TeamId; eta: number; role: PlayerRole };
+  const collect = (team: TeamId, isAttacking: boolean): Cand[] => {
+    const out: Cand[] = [];
+    for (const p of state.players) {
+      if (p.team !== team) continue;
+      if (p.id === passerId) continue;
+      if (isPlayerInRecovery(p)) continue;
+      // Role weight gate
+      const weights = isAttacking ? CHASE_LOOSE_BALL_WEIGHT_ATTACK : CHASE_LOOSE_BALL_WEIGHT_DEFEND;
+      let weight = weights[p.role];
+      // Sweeper-keeper: only chase if the cell is in our own box
+      if (p.role === 'GK') {
+        const ownGoalX = p.attackDir === 1 ? 0 : PITCH_LENGTH;
+        weight = isInGoalScoreArea(toX, toY, ownGoalX) ? 1.0 : 0;
+      }
+      if (weight < THROUGH_BALL_CONFIG.ROLE_CHASE_THRESHOLD) continue;
+      const dist = Math.hypot(p.x - toX, p.y - toY);
+      const speed = chaseSprintSpeed(p);
+      const eta = speed > 0.01 ? dist / speed : Infinity;
+      out.push({ id: p.id, team, eta, role: p.role });
+    }
+    out.sort((a, b) => a.eta - b.eta);
+    return out;
+  };
+
+  const teamA = collect('A', passerTeam === 'A');
+  const teamB = collect('B', passerTeam === 'B');
+
+  const pickTop = (arr: Cand[]): Cand[] => {
+    if (arr.length === 0) return [];
+    const bestEta = arr[0]!.eta;
+    return arr
+      .filter(c => c.eta - bestEta <= THROUGH_BALL_CONFIG.ETA_HORIZON)
+      .slice(0, THROUGH_BALL_CONFIG.MAX_CHASERS_PER_TEAM);
+  };
+
+  const chasers = [...pickTop(teamA), ...pickTop(teamB)];
+  if (chasers.length === 0) return state;
+
+  if (isDebugEnabled()) {
+    gameBus.emit('chaseCommit', {
+      toX, toY,
+      chasers: chasers.map(c => ({ id: c.id, team: c.team, eta: c.eta })),
+    });
+  }
+
+  const newDecisions = { ...state.decisions };
+  const newPlayers = state.players.map(p => {
+    const c = chasers.find(x => x.id === p.id);
+    if (!c) return p;
+    const chaseDecision: PlayerDecision = { type: 'chase_loose_ball', toX, toY };
+    newDecisions[p.id] = chaseDecision;
+    // Path must reflect the team relationship to the *passer* (current ballHolder)
+    // so the next tick's commit-reuse path-check passes — without it pathChanged
+    // would force a fresh decide() and lose the chase decision.
+    const path: DecisionPath = p.team === passerTeam ? 'TEAM_WITH_BALL' : 'TEAM_WITHOUT_BALL';
+    return {
+      ...p,
+      decisionMemory: {
+        path,
+        decision:    chaseDecision,
+        commitTicks: COMMIT_TICKS.chase_loose_ball,
+      },
+    };
+  });
+  return { ...state, decisions: newDecisions, players: newPlayers };
+}
+
+/**
+ * Start a through ball — pass into space at (cellX, cellY).
+ *
+ * The ball is in flight to a position, not a player. Phase 3: on landing the
+ * nearest player picks it up. Phase 5 will replace this with a sprint race +
+ * loose-ball duel.
+ */
+function startThroughBall(
+  state:    GameState,
+  decision: { cellX: number; cellY: number; intendedRunnerId: number | null },
+): GameState {
+  const holder = state.players.find(p => p.id === state.ballHolderId)!;
+
+  // Pass-error model — Gaussian noise on landing point scaled by (1 − passingSkill).
+  // Box-Muller approximation.
+  const skill   = holder.runtimeStats.withBall.passingSkill;
+  const sigma   = (1 - skill) * THROUGH_BALL_CONFIG.MAX_THROUGH_BALL_ERROR / 2;
+  const u1      = Math.max(1e-6, Math.random());
+  const u2      = Math.random();
+  const z0      = Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+  const z1      = Math.sqrt(-2 * Math.log(u1)) * Math.sin(2 * Math.PI * u2);
+  const landingX = decision.cellX + z0 * sigma;
+  const landingY = decision.cellY + z1 * sigma;
+
+  // Offside snapshot — for the intended runner, at kick time. Phase 3 v1: only
+  // the intended runner's offside status is snapshotted. If a non-intended
+  // teammate (who happened to be onside) ends up nearest at landing, no offside.
+  const intendedRunner = decision.intendedRunnerId
+    ? state.players.find(p => p.id === decision.intendedRunnerId) ?? null
+    : null;
+  const runnerOffside = intendedRunner
+    ? checkReceiverOffside(holder, intendedRunner, state.players)
+    : false;
+
+  const distance = Math.sqrt((landingX - holder.x) ** 2 + (landingY - holder.y) ** 2);
+
+  gameBus.emit('passAttempted', { player: holder.id, toId: holder.id, distance });
+  gameBus.emit('throughBallStarted', {
+    player:           holder.id,
+    toX:              landingX,
+    toY:              landingY,
+    intendedRunnerId: decision.intendedRunnerId,
+  });
+  debugLog('throughBall', `${holder.name} plays through ball to (${landingX.toFixed(0)}, ${landingY.toFixed(0)})`, {
+    playerId: holder.id,
+    data:     { intendedRunnerId: decision.intendedRunnerId, distance: Math.round(distance) },
+  });
+
+  const stateWithPass: GameState = {
+    ...state,
+    pass: {
+      fromId:           state.ballHolderId,
+      toId:             null,
+      toX:              landingX,
+      toY:              landingY,
+      kind:             'through',
+      t:                0,
+      distance,
+      receiverOffside:  runnerOffside,
+      intendedRunnerId: decision.intendedRunnerId,
+    },
+    setPiece: null,
+  };
+
+  // Phase 4: commit chasers from both teams. Their decisions are overridden to
+  // `chase_loose_ball` so they sprint at full pace toward the landing point
+  // (no formation pull, only pitch bounds).
+  return commitLooseBallChasers(stateWithPass, holder.id, landingX, landingY);
+}
+
+/**
+ * Tick the loose-ball phase — the ball is sitting in space at `state.looseBall`
+ * after a through ball lands. Players continue sprinting (their `chase_loose_ball`
+ * decisions are pinned by the decision loop). Each tick we check who's within
+ * `LOOSE_BALL_TOUCH_RADIUS` of the ball:
+ *
+ *   • 0 players in touch → ball sits indefinitely until someone arrives.
+ *   • 1 player in touch (or top-2 are same-team / gap > DUEL_GAP_TRIGGER) →
+ *     clean pickup, possession transfers.
+ *   • 2 opposing players within DUEL_RADIUS and gap ≤ DUEL_GAP_TRIGGER →
+ *     contested duel (resolveLooseBallDuel), both enter recovery.
+ *
+ * Offside enforcement runs at pickup time only when the *intended runner* is
+ * the one who collects.
+ */
+function handleLooseBall(s: GameState): TickResult {
+  const lb = s.looseBall!;
+  const cfg = THROUGH_BALL_CONFIG;
+  const passer = s.players.find(p => p.id === lb.fromPasserId);
+
+  // Sort players by distance to the loose ball
+  const ranked = s.players
+    .filter(p => !isPlayerInRecovery(p))
+    .map(p => ({ p, dist: Math.hypot(p.x - lb.x, p.y - lb.y) }))
+    .sort((a, b) => a.dist - b.dist);
+
+  // Players within touch radius — they can pick up
+  const inTouch = ranked.filter(r => r.dist <= cfg.LOOSE_BALL_TOUCH_RADIUS);
+
+  // ── No one in reach yet — ball sits indefinitely ───────────────────────
+  if (inTouch.length === 0) {
+    return { state: s, passCompleted: false, tackled: false, goalScored: null };
+  }
+
+  // ── Someone arrived — clean pickup OR contested duel ───────────────────
+  let winner: GamePlayer;
+  let duelLost = false;
+
+  if (
+    inTouch.length >= 2 &&
+    inTouch[0]!.p.team !== inTouch[1]!.p.team &&
+    inTouch[1]!.dist <= cfg.DUEL_RADIUS &&
+    inTouch[1]!.dist - inTouch[0]!.dist <= cfg.DUEL_GAP_TRIGGER
+  ) {
+    const a = inTouch[0]!.p;
+    const b = inTouch[1]!.p;
+    const gap = inTouch[1]!.dist - inTouch[0]!.dist;
+    const { winnerId, probA } = resolveLooseBallDuel(a, b, gap);
+    winner = winnerId === a.id ? a : b;
+    debugLog('throughBall', `Loose-ball duel: ${a.name} vs ${b.name} → ${winner.name} (probA=${probA.toFixed(2)})`, {
+      playerId: winner.id, data: { fromId: lb.fromPasserId, gap: Math.round(gap * 10) / 10 },
+    });
+    s = {
+      ...s,
+      players: s.players.map(p => {
+        if (p.id === a.id || p.id === b.id) return { ...p, recoveryTime: DUEL_TACKLE_WIN_RECOVERY };
+        return p;
+      }),
+    };
+    if (winner.team !== lb.fromTeamLastTouch) {
+      gameBus.emit('throughBallLostInDuel', { player: lb.fromPasserId, defenderWinnerId: winner.id });
+      duelLost = true;
+    }
+  } else {
+    winner = inTouch[0]!.p;
+  }
+
+  // ── Offside enforcement — only if the intended runner is the one who collects
+  const flaggedOffside =
+    lb.receiverOffside &&
+    lb.intendedRunnerId !== null &&
+    winner.id === lb.intendedRunnerId;
+
+  if (flaggedOffside) {
+    gameBus.emit('offsideCalled', { team: winner.team, receiverId: winner.id });
+    gameBus.emit('throughBallLostInFlight', { player: lb.fromPasserId, interceptorId: winner.id });
+    const defenders = s.players.filter(p => p.team !== winner.team);
+    const nearestDefender = defenders.reduce((best, p) => {
+      const d  = (p.x - lb.x) ** 2 + (p.y - lb.y) ** 2;
+      const bd = (best.x - lb.x) ** 2 + (best.y - lb.y) ** 2;
+      return d < bd ? p : best;
+    });
+    const prevHolderId = s.ballHolderId;
+    return {
+      state: onPossessionTransfer({
+        ...s,
+        looseBall: null,
+        ballHolderId: nearestDefender.id,
+        possessionTime: 0,
+        lastPasserId: null,
+        setPiece: { type: 'offside_fk', takerId: nearestDefender.id, countdown: 2, position: { x: lb.x, y: lb.y } },
+      }, prevHolderId),
+      passCompleted: false, tackled: false, goalScored: null,
+    };
+  }
+
+  const wonByTeam = winner.team === lb.fromTeamLastTouch;
+  void passer;
+
+  if (wonByTeam) {
+    const isIntended = lb.intendedRunnerId === winner.id;
+    gameBus.emit('throughBallCompleted', { player: lb.fromPasserId, winnerId: winner.id, intendedRunnerId: lb.intendedRunnerId });
+    debugLog('throughBall', `Loose ball collected by ${winner.name}${isIntended ? ' (intended runner)' : ''}`, {
+      playerId: winner.id, data: { fromId: lb.fromPasserId },
+    });
+    return {
+      state: {
+        ...s,
+        ballHolderId: winner.id,
+        looseBall: null,
+        lastPasserId: lb.fromPasserId,
+        players: s.players.map(p => p.id === winner.id ? { ...p, justReceivedTicks: 4 } : p),
+      },
+      passCompleted: true, tackled: false, goalScored: null,
+    };
+  }
+
+  // Defender wins
+  if (!duelLost) {
+    gameBus.emit('throughBallLostInRace', { player: lb.fromPasserId, defenderWinnerId: winner.id });
+  }
+  debugLog('throughBall', `Loose ball won by defender ${winner.name}`, {
+    playerId: winner.id, data: { fromId: lb.fromPasserId },
+  });
+  const prevHolderId = s.ballHolderId;
+  return {
+    state: onPossessionTransfer(
+      { ...s, looseBall: null, ballHolderId: winner.id, possessionTime: 0, lastPasserId: null },
+      prevHolderId,
+    ),
+    passCompleted: false, tackled: true, goalScored: null,
   };
 }
 
@@ -841,7 +1183,7 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
       return noop({
         ...state, matchTime: newMatchTime,
         matchPhase: 'halfTime', presentationCountdown: PRESENTATION_DURATION,
-        pass: null, shot: null,
+        pass: null, shot: null, looseBall: null,
       });
     } else {
       // Second half over → match end
@@ -936,6 +1278,19 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
   const newDecisions: Record<number, PlayerDecision> = {};
   const updatedMemory: Record<number, import('./DecisionTree').DecisionMemory> = {};
 
+  // Through ball in flight OR loose ball sitting? Chasers stay PINNED to
+  // chase_loose_ball — without this, decide() runs fresh next tick and replaces
+  // the injected chase decision with a normal off-ball / defensive intent, so
+  // the players never actually sprint and the duel resolves on whoever
+  // happened to be near.
+  const tbInFlight   = s.pass?.kind === 'through';
+  const looseBallSit = s.looseBall != null;
+  const chaseTarget = tbInFlight
+    ? { x: s.pass!.toX, y: s.pass!.toY }
+    : looseBallSit
+      ? { x: s.looseBall!.x, y: s.looseBall!.y }
+      : null;
+
   for (const p of s.players) {
     const isBallHolder = p.id === s.ballHolderId;
     const currentPath: DecisionPath = isBallHolder
@@ -945,6 +1300,25 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
         : 'TEAM_WITHOUT_BALL';
 
     const mem = p.decisionMemory ?? EMPTY_DECISION_MEMORY;
+
+    // ── Pin chasers during through-ball flight + loose-ball wait ──────────
+    // Override anything else: if this player was committed to chase, refresh
+    // their commitment with the (possibly updated) target so they keep running.
+    if (chaseTarget && !isBallHolder && mem.decision?.type === 'chase_loose_ball') {
+      const chaseDecision: PlayerDecision = {
+        type: 'chase_loose_ball',
+        toX:  chaseTarget.x,
+        toY:  chaseTarget.y,
+      };
+      newDecisions[p.id] = chaseDecision;
+      updatedMemory[p.id] = {
+        path:        currentPath,
+        decision:    chaseDecision,
+        commitTicks: COMMIT_TICKS.chase_loose_ball,
+      };
+      continue;
+    }
+
     const pathChanged = mem.path !== currentPath;
 
     // Reuse committed decision if path is stable and ticks remain.
@@ -1028,9 +1402,33 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
       const isPressing = decision?.type === 'press';
       const isOffBallRun = phase === 'attacking'
         && (decision?.type === 'support_run' || decision?.type === 'create_space');
+      const isChasingLooseBall = decision?.type === 'chase_loose_ball';
       const formation = player.team === 'A' ? s.formationA : s.formationB;
 
       let target: { x: number; y: number };
+      // Chase-loose-ball — sprint to a fixed point, no formation pull, only pitch bounds.
+      if (isChasingLooseBall && (decision.type === 'chase_loose_ball')) {
+        const sprintSpeed =
+            player.runtimeStats.withoutBall.pressSpeed
+          + player.runtimeStats.withoutBall.acceleration * THROUGH_BALL_CONFIG.SPRINT_ACCEL_BOOST
+          + player.runtimeStats.withoutBall.speed        * THROUGH_BALL_CONFIG.SPRINT_TOP_BOOST;
+        const targetPt = {
+          x: Math.max(0, Math.min(PITCH_LENGTH, decision.toX)),
+          y: Math.max(0, Math.min(PITCH_WIDTH,  decision.toY)),
+        };
+        const cdx = targetPt.x - player.x;
+        const cdy = targetPt.y - player.y;
+        const cdist = Math.hypot(cdx, cdy);
+        if (cdist < 0.01) return { ...player, targetPosition: targetPt };
+        const recoveryMult = player.recoveryTime > 0 ? DUEL_RECOVERY_SPEED_FACTOR : 1;
+        const step = Math.min(sprintSpeed * recoveryMult * dt, cdist);
+        return {
+          ...player,
+          x: player.x + (cdx / cdist) * step,
+          y: player.y + (cdy / cdist) * step,
+          targetPosition: targetPt,
+        };
+      }
       if (isPressing) {
         const holderDecision = s.decisions[holder.id];
         if (holderDecision?.type === 'carry') {
@@ -1184,6 +1582,13 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
     };
   }
 
+  // ── Loose-ball wait — ball sits in space until someone arrives ──────────
+  // Replaces holder dispatch entirely while the through ball is uncollected.
+  // Players' chase decisions are pinned by the decision loop above.
+  if (s.looseBall) {
+    return handleLooseBall(s);
+  }
+
   // Only evaluate press/tackle while the ball is held (not in flight)
   if (!s.pass) {
     // ── 2. Tackle check ───────────────────────────────────────────────────
@@ -1275,6 +1680,13 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
 
     if (holderDecision?.type === 'shoot') {
       return { state: startShot(s), passCompleted: false, tackled: false, goalScored: null };
+    }
+
+    // Through balls fire IMMEDIATELY — they're a release decision that doesn't
+    // benefit from the post-reception burst (the burst exists to create space
+    // before deciding what to play; TB has already decided to play into space).
+    if (holderDecision?.type === 'through_ball') {
+      return { state: startThroughBall(s, holderDecision), passCompleted: false, tackled: false, goalScored: null };
     }
 
     // ── Post-reception burst — "receive and turn" ─────────────────────────────
@@ -1410,11 +1822,14 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
     ? PASS_YARDS_PER_SEC / activePass.distance
     : passSpeed;
 
-  // Interception check — defender geometrically between ball and receiver gets a chance
+  // Interception check — defender geometrically between ball and target gets a chance
   // scaled by how close they are to the passing lane (perpDist) and pass speed.
+  // For through balls the "target" is the landing position, not a player.
   if (s.tackleCooldown === 0) {
     const ballPos      = getBallPos(s);
-    const passReceiver = s.players.find(p => p.id === activePass.toId)!;
+    const targetPos    = activePass.kind === 'through' || activePass.toId === null
+      ? { x: activePass.toX, y: activePass.toY }
+      : (s.players.find(p => p.id === activePass.toId) ?? { x: activePass.toX, y: activePass.toY });
     for (const player of s.players) {
       if (player.team === holder.team) continue;
       // Pre-filter: must be within the maximum possible corridor of the ball
@@ -1422,7 +1837,7 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
       if (d > MAX_INTERCEPTION_CORRIDOR) continue;
 
       const corridor = playerInterceptionCorridor(player);
-      const perpDist = getInterceptionPerpDist(player, ballPos, passReceiver, corridor);
+      const perpDist = getInterceptionPerpDist(player, ballPos, targetPos, corridor);
       if (perpDist === null) continue; // outside this player's corridor or not on the pass line
 
       s = {
@@ -1436,7 +1851,14 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
       const { success, chance } = resolveInterception(interceptorNow, perpDist, corridor, passerSkill);
       gameBus.emit('interception', { player: player.id, success, chance });
       if (success) {
-        gameBus.emit('passFailed', { player: activePass.fromId, toId: activePass.toId });
+        if (activePass.kind === 'through') {
+          gameBus.emit('throughBallLostInFlight', { player: activePass.fromId, interceptorId: player.id });
+          debugLog('throughBall', `Through ball intercepted by ${interceptorNow.name}`, {
+            playerId: player.id, data: { from: activePass.fromId },
+          });
+        } else {
+          gameBus.emit('passFailed', { player: activePass.fromId, toId: activePass.toId ?? activePass.fromId });
+        }
         const prevHolderId = s.ballHolderId;
         return {
           state: onPossessionTransfer(
@@ -1452,14 +1874,51 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
 
   const newT = activePass.t + dt * distanceSpeed;
   if (newT >= 1) {
-    const receiver = s.players.find(p => p.id === activePass.toId)!;
+    // ── Through-ball landing — convert pass to LooseBallState ────────────────
+    // The ball SITS at the landing point. Players' chase decisions are pinned by
+    // the decision loop, so they keep sprinting. handleLooseBall (called at the
+    // top of subsequent ticks) resolves possession when someone is within touch.
+    if (activePass.kind === 'through') {
+      const landingX = activePass.toX;
+      const landingY = activePass.toY;
+      const passerTeam = s.players.find(p => p.id === activePass.fromId)?.team ?? 'A';
+
+      gameBus.emit('looseBallStarted', {
+        x: landingX,
+        y: landingY,
+        fromPasserId: activePass.fromId,
+      });
+      debugLog('throughBall', `Through ball lands → loose ball at (${landingX.toFixed(1)}, ${landingY.toFixed(1)})`, {
+        playerId: activePass.fromId,
+      });
+
+      return {
+        state: {
+          ...s,
+          pass: null,
+          looseBall: {
+            x: landingX,
+            y: landingY,
+            startTime: s.matchTime,
+            fromPasserId: activePass.fromId,
+            fromTeamLastTouch: passerTeam,
+            intendedRunnerId: activePass.intendedRunnerId,
+            receiverOffside: activePass.receiverOffside,
+          },
+        },
+        passCompleted: false, tackled: false, goalScored: null,
+      };
+    }
+
+    // ── Regular pass landing ─────────────────────────────────────────────────
+    const receiver = s.players.find(p => p.id === activePass.toId!)!;
 
     // ── Offside enforcement ─────────────────────────────────────────────────
     // The offside position was determined when the pass was played (at t=0).
     // Enforce only at the moment the receiver would touch the ball (t=1).
     if (activePass.receiverOffside) {
       gameBus.emit('offsideCalled', { team: receiver.team, receiverId: receiver.id });
-      gameBus.emit('passFailed', { player: activePass.fromId, toId: activePass.toId });
+      gameBus.emit('passFailed', { player: activePass.fromId, toId: activePass.toId! });
       // Award possession to the defending team's player nearest to the receiver
       const defenders = s.players.filter(p => p.team !== receiver.team);
       const nearestDefender = defenders.reduce((best, p) => {
@@ -1500,12 +1959,12 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
       };
     }
 
-    gameBus.emit('passCompleted', { player: activePass.fromId, toId: activePass.toId });
+    gameBus.emit('passCompleted', { player: activePass.fromId, toId: activePass.toId! });
     // Pass complete is same-team — onPossessionTransfer is a no-op, skip the call.
     return {
       state: {
         ...s,
-        ballHolderId: activePass.toId,
+        ballHolderId: activePass.toId!,
         pass: null,
         lastPasserId: activePass.fromId,
         players: s.players.map(p =>
@@ -1534,16 +1993,27 @@ export function getBallPos(state: GameState): { x: number; y: number } {
       y: fromY + (toY - fromY) * eased,
     };
   }
+  // Loose ball — ball is sitting in space at the through-ball landing point.
+  if (state.looseBall) {
+    return { x: state.looseBall.x, y: state.looseBall.y };
+  }
   if (!state.pass) {
     const holder = state.players.find(p => p.id === state.ballHolderId);
     return holder ? { x: holder.x, y: holder.y } : { x: PITCH_LENGTH / 2, y: PITCH_WIDTH / 2 };
   }
   const from  = state.players.find(p => p.id === state.pass!.fromId)!;
-  const to    = state.players.find(p => p.id === state.pass!.toId)!;
   const t     = state.pass.t;
   const eased = t * t * (3 - 2 * t);
+  // Through balls track to a position; regular passes track to the receiver's
+  // current position (so the ball follows a moving runner).
+  const toX = state.pass.kind === 'through' || state.pass.toId === null
+    ? state.pass.toX
+    : (state.players.find(p => p.id === state.pass!.toId)?.x ?? state.pass.toX);
+  const toY = state.pass.kind === 'through' || state.pass.toId === null
+    ? state.pass.toY
+    : (state.players.find(p => p.id === state.pass!.toId)?.y ?? state.pass.toY);
   return {
-    x: from.x + (to.x - from.x) * eased,
-    y: from.y + (to.y - from.y) * eased,
+    x: from.x + (toX - from.x) * eased,
+    y: from.y + (toY - from.y) * eased,
   };
 }

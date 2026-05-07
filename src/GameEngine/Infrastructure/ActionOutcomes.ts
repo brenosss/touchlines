@@ -337,6 +337,53 @@ export function resolveDribble(attacker: GamePlayer, defender: GamePlayer, press
   return { attackerWins: Math.random() < winProb, winProb };
 }
 
+// ── Loose-ball duel (through balls) ───────────────────────────────────────────
+
+export interface LooseBallDuelResult {
+  /** Player who wins possession. */
+  winnerId: number;
+  /** Win probability of `a` (the first player passed). */
+  probA:    number;
+}
+
+/**
+ * Resolve a contested loose-ball arrival — two opposing players reach the
+ * landing point near-simultaneously. This is NOT a tackle (no ball-at-feet
+ * angle modifiers, no role-fit) and NOT a dribble (no skill-vs-skill 1v1) —
+ * it's a 50/50 collision weighted by physical traits + arrival margin.
+ *
+ *   playerScore =
+ *       strength      × 0.40
+ *     + dribbling     × 0.25  // first-touch control on the contested ball
+ *     + acceleration  × 0.20
+ *     + arrivalBonus          // +0..0.10 for arriving cleaner
+ *     + 0.15                  // base parity
+ *
+ * Both participants enter brief recovery (handled by the caller).
+ */
+export function resolveLooseBallDuel(
+  a:          GamePlayer,
+  b:          GamePlayer,
+  arrivalGap: number, // |distA - distB| in yards (smaller = closer arrival)
+): LooseBallDuelResult {
+  const score = (p: GamePlayer, distAdv: boolean): number => {
+    const wb  = p.runtimeStats.withBall;
+    const wnb = p.runtimeStats.withoutBall;
+    const arrivalBonus = distAdv ? Math.max(0, 0.10 * (1 - Math.min(1, arrivalGap / 2))) : 0;
+    return (
+      (wnb.strength ?? 0.5) * 0.40 +
+      wb.dribbling          * 0.25 +
+      wnb.acceleration      * 0.20 +
+      arrivalBonus +
+      0.15
+    );
+  };
+  const sA = score(a, true);
+  const sB = score(b, false);
+  const probA = sA / (sA + sB + 0.001);
+  return { winnerId: Math.random() < probA ? a.id : b.id, probA };
+}
+
 // ── Tackle ───────────────────────────────────────────────────────────────────
 
 /**

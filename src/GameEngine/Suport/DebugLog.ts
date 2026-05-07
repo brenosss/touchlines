@@ -19,7 +19,8 @@ export type DebugCategory =
   | 'shot'          // shot attempts and outcomes (goal / save / miss)
   | 'possession'    // ball ownership changes
   | 'offside'       // offside violations
-  | 'dribble';      // dribble attempt outcomes
+  | 'dribble'       // dribble attempt outcomes
+  | 'throughBall';  // through-ball lifecycle (started, race, contested, won)
 
 export interface DebugEntry {
   id:        number;

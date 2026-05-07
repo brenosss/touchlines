@@ -101,6 +101,7 @@ function buildState(players: GamePlayer[], ballHolderId: number): GameState {
     ballHolderId,
     pass:                  null,
     shot:                  null,
+    looseBall:             null,
     score:                 { A: 0, B: 0 },
     tackleCooldown:        0,
     setPiece:              null,
@@ -221,6 +222,24 @@ export const TEST_SCENARIOS: TestScenario[] = [
         makePlayer('Reyes',    'A', 'RW',  72, 60, WINGER),
         makePlayer('Silva',    'B', 'CB',  85, 28, DEFENDER),
         makePlayer('Okeke',    'B', 'CB',  85, 46, DEFENDER),
+        makePlayer('Kowalski', 'B', 'GK', 110, 37, GOALKEEPER),
+      ], 1);
+    },
+  },
+
+  {
+    id:          'through-ball-channel',
+    name:        'Through Ball — Channel Run',
+    description: 'CM with ball, ST holding the line, two CBs and a deeper CDM. The cell heatmap should highlight the channel between the CBs as the best through-ball target. Toggle "TB Cells" to see scored candidates.',
+    createState() {
+      _nextId = 1;
+      return buildState([
+        makePlayer('Garcia',   'A', 'CM', 50, 37, MIDFIELDER),  // passer
+        makePlayer('Santos',   'A', 'ST', 70, 37, STRIKER),     // intended runner
+        makePlayer('Chen',     'A', 'LW', 65, 12, WINGER),      // wide alt
+        makePlayer('Silva',    'B', 'CB', 78, 32, DEFENDER),
+        makePlayer('Okeke',    'B', 'CB', 78, 42, DEFENDER),
+        makePlayer('Diallo',   'B', 'CDM', 60, 37, MIDFIELDER), // sits between passer and runner
         makePlayer('Kowalski', 'B', 'GK', 110, 37, GOALKEEPER),
       ], 1);
     },

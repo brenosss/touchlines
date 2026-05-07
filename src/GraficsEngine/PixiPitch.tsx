@@ -202,6 +202,7 @@ export interface DebugOverlays {
   movementTargets:       boolean;
   interceptionCorridors: boolean;
   marking:               boolean;
+  throughBallCells:      boolean;
 }
 
 export const DEFAULT_DEBUG_OVERLAYS: DebugOverlays = {
@@ -210,6 +211,7 @@ export const DEFAULT_DEBUG_OVERLAYS: DebugOverlays = {
   movementTargets:       false,
   interceptionCorridors: true,
   marking:               false,
+  throughBallCells:      false,
 };
 
 interface Props {
@@ -353,6 +355,11 @@ export function PixiPitch({
       const movementTargetsGfx = new Graphics();
       app.stage.addChild(movementTargetsGfx);
 
+      // Through-ball candidate cells (debug only — heatmap of scored target cells)
+      const throughBallGfx = new Graphics();
+      throughBallGfx.eventMode = 'none';
+      app.stage.addChild(throughBallGfx);
+
       // Score labels for each lane — pool of 11 (max teammates), reused every tick
       const laneScoreStyle = new TextStyle({
         fontSize:   9,
@@ -395,6 +402,25 @@ export function PixiPitch({
       // benches, etc.). Keep the Pixi simulation ref aligned on every snapshot.
       const unsubMatchStateSync = gameBus.on("matchStateSync", (s) => {
         stateRef.current = normalizeGameState(s);
+      });
+
+      // ── Through-ball cells cache ──
+      // Engine emits `throughBallScores` from decideBallHolder when debug is on.
+      // We cache the latest payload so the ticker can render the heatmap without
+      // re-computing the candidate cells.
+      type TbCells = import('../GameEngine/Infrastructure/EventBus').GameEvents['throughBallScores']['cells'];
+      let lastTbCells: TbCells = [];
+      let lastTbHolder: number | null = null;
+      const unsubTbScores = gameBus.on('throughBallScores', (e) => {
+        lastTbCells  = e.cells;
+        lastTbHolder = e.playerId;
+      });
+
+      // ── Through-ball chase commits cache ──
+      type ChaseCommit = import('../GameEngine/Infrastructure/EventBus').GameEvents['chaseCommit'];
+      let lastChase: ChaseCommit | null = null;
+      const unsubChase = gameBus.on('chaseCommit', (e) => {
+        lastChase = e;
       });
 
       // ── Player graphics ──
@@ -548,11 +574,70 @@ export function PixiPitch({
         // Debug overlays
         passLinesGfx.clear();
         movementTargetsGfx.clear();
+        throughBallGfx.clear();
         for (const lbl of laneLabelPool) lbl.visible = false;
         shotLbl.visible = false;
         if (debugModeRef.current) {
           const ovl        = debugOverlaysRef.current;
           const ballHolder = stateRef.current.players.find(p => p.id === stateRef.current.ballHolderId);
+
+          // ── Through-ball candidate cells — heatmap of scored target cells ──
+          // Red (low) → yellow (mid) → green (high). Alpha scales with score so weak
+          // cells barely show. Best cell gets a gold marker on top.
+          if (
+            ovl.throughBallCells &&
+            !stateRef.current.pass &&
+            !stateRef.current.shot &&
+            ballHolder &&
+            lastTbHolder === ballHolder.id &&
+            lastTbCells.length > 0
+          ) {
+            const cellW = CELL_W * m.scale;
+            const cellH = CELL_H * m.scale;
+            for (let i = 0; i < lastTbCells.length; i++) {
+              const cell = lastTbCells[i]!;
+              const s = cell.score;
+              // Red (low) → yellow (0.5) → green (high)
+              const cr = s < 0.5 ? 255 : Math.round((1 - s) * 2 * 255);
+              const cg = s < 0.5 ? Math.round(s * 2 * 255) : 255;
+              const cb = 80;
+              const color = (cr << 16) | (cg << 8) | cb;
+              const alpha = 0.18 + s * 0.45;
+              const px0 = m.marginX + (cell.x - CELL_W / 2) * m.scale;
+              const py0 = m.marginY + (cell.y - CELL_H / 2) * m.scale;
+              throughBallGfx.rect(px0, py0, cellW, cellH).fill({ color, alpha });
+            }
+            // Best cell — gold ring
+            const best = lastTbCells[0]!;
+            const { px: bx, py: by } = toPixel(best.x, best.y);
+            throughBallGfx
+              .circle(bx, by, Math.max(cellW, cellH) * 0.7)
+              .stroke({ width: 2, color: 0xffcc00, alpha: 0.95 });
+          }
+
+          // ── Sprint paths during through-ball flight — chasers' lines to landing ──
+          if (ovl.throughBallCells && stateRef.current.pass?.kind === 'through') {
+            const pass = stateRef.current.pass;
+            const { px: lx, py: ly } = toPixel(pass.toX, pass.toY);
+            // Pulsing landing marker
+            throughBallGfx
+              .circle(lx, ly, 6)
+              .stroke({ width: 2, color: 0xffcc00, alpha: 0.9 });
+            throughBallGfx
+              .circle(lx, ly, 12)
+              .stroke({ width: 1, color: 0xffcc00, alpha: 0.4 });
+
+            // Sprint paths for each player currently chasing
+            for (const player of stateRef.current.players) {
+              const dec = stateRef.current.decisions[player.id];
+              if (dec?.type !== 'chase_loose_ball') continue;
+              const { px: cx, py: cy } = toPixel(player.x, player.y);
+              const color = player.team === 'A' ? 0x66aaff : 0xff7777;
+              throughBallGfx.moveTo(cx, cy).lineTo(lx, ly).stroke({ width: 1.8, color, alpha: 0.65 });
+              // Small triangle near the chaser as predicted-winner marker
+              throughBallGfx.circle(cx, cy, 4).stroke({ width: 1.5, color, alpha: 0.9 });
+            }
+          }
 
           // ── Interception corridors — rings around each defending player ──
           if (ovl.interceptionCorridors && ballHolder) {
@@ -856,6 +941,7 @@ export function PixiPitch({
             ballHolderId: cmd.id,
             pass: null,
             shot: null,
+            looseBall: null,
             teamIntent,
           };
         } else if (cmd.type === 'patchPlayers') {
@@ -872,6 +958,7 @@ export function PixiPitch({
               presentationCountdown: 4,
               pass: null,
               shot: null,
+              looseBall: null,
             };
             gameBus.emit('halfTime', {
               score: stateRef.current.score,
@@ -909,6 +996,8 @@ export function PixiPitch({
         unsubMatchStateSync();
         unsubTestCmd();
         unsubTactics();
+        unsubTbScores();
+        unsubChase();
       };
     };
 

@@ -27,18 +27,21 @@ export function PairDetail({ result, aId, bId, labelFor }: Props) {
   const drawPct = (pair.draws / pair.matches) * 100;
 
   const rows: { stat: string; key: keyof PerMatchView }[] = [
-    { stat: "Avg goals",     key: "avgGoals" },
-    { stat: "Avg xG",        key: "avgXg" },
-    { stat: "Avg shots",     key: "avgShots" },
-    { stat: "Shot conv%",    key: "shotConversionPct" },
-    { stat: "Avg assists",   key: "avgAssists" },
-    { stat: "Pass attempts", key: "avgPassesAttempted" },
-    { stat: "Pass acc%",     key: "passAccuracyPct" },
-    { stat: "Avg tackles",   key: "avgTackles" },
-    { stat: "Avg intercept", key: "avgInterceptions" },
-    { stat: "Dribbles won",  key: "avgDribblesWon" },
-    { stat: "Dribbles lost", key: "avgDribblesLost" },
-    { stat: "Drib success%", key: "dribbleSuccessPct" },
+    { stat: "Avg goals",         key: "avgGoals" },
+    { stat: "Avg xG",            key: "avgXg" },
+    { stat: "Avg shots",         key: "avgShots" },
+    { stat: "Shot conv%",        key: "shotConversionPct" },
+    { stat: "Avg assists",       key: "avgAssists" },
+    { stat: "Pass attempts",     key: "avgPassesAttempted" },
+    { stat: "Pass acc%",         key: "passAccuracyPct" },
+    { stat: "Through balls",     key: "avgThroughBalls" },
+    { stat: "TB completion%",    key: "throughBallCompletionPct" },
+    { stat: "Loose balls won",   key: "avgLooseBallsWon" },
+    { stat: "Avg tackles",       key: "avgTackles" },
+    { stat: "Avg intercept",     key: "avgInterceptions" },
+    { stat: "Dribbles won",      key: "avgDribblesWon" },
+    { stat: "Dribbles lost",     key: "avgDribblesLost" },
+    { stat: "Drib success%",     key: "dribbleSuccessPct" },
   ];
 
   const data = {

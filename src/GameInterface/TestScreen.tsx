@@ -93,11 +93,13 @@ const DECISION_BADGE: Record<PlayerDecision["type"], { label: string; cls: strin
   carry:                { label: "CARRY",   cls: "text-emerald-400 border-emerald-400/50" },
   shoot:                { label: "SHOOT",   cls: "text-red-400 border-red-400/50" },
   pass:                 { label: "PASS",    cls: "text-blue-400 border-blue-400/50" },
+  through_ball:         { label: "TB",      cls: "text-purple-400 border-purple-400/50" },
   dribble:              { label: "DRIBBLE", cls: "text-fuchsia-400 border-fuchsia-400/50" },
   tackle:               { label: "TACKLE",  cls: "text-orange-400 border-orange-400/50" },
   press:                { label: "PRESS",   cls: "text-yellow-400 border-yellow-400/50" },
   support_run:          { label: "RUN",     cls: "text-cyan-400 border-cyan-400/50" },
   create_space:         { label: "SPACE",   cls: "text-purple-400 border-purple-400/50" },
+  chase_loose_ball:     { label: "CHASE",   cls: "text-amber-400 border-amber-400/50" },
   hold_shape:           { label: "SHAPE",   cls: "text-blue-400 border-blue-400/50" },
   track_mark:           { label: "MARK",    cls: "text-cyan-400 border-cyan-400/50" },
   step_into_carry_lane: { label: "STEP",    cls: "text-red-400 border-red-400/50" },
@@ -992,6 +994,7 @@ export function TestScreen() {
               { key: 'movementTargets'        as const, label: 'Move Targets',  color: 'text-cyan-400'    },
               { key: 'interceptionCorridors'  as const, label: 'Intercept',     color: 'text-sky-400'     },
               { key: 'marking'               as const, label: 'Marking',       color: 'text-orange-400'  },
+              { key: 'throughBallCells'      as const, label: 'TB Cells',      color: 'text-purple-400'  },
             ] as const
           ).map(({ key, label, color }) => (
             <button
@@ -1097,6 +1100,29 @@ export function TestScreen() {
             selectedId={selectedPlayerId}
             onSelect={handlePlayerClick}
           />
+        )}
+
+        {/* Right column: Decision Scores (top) + Debug Log (bottom) */}
+        {debug && (
+          <div className="w-56 shrink-0 flex flex-col gap-2 self-stretch">
+            <div className="shrink-0">
+              <DebugPanel
+                gameState={liveGameState ?? activeState ?? undefined}
+                selectedPlayerId={selectedPlayerId}
+                ballHolderId={liveBallHolder}
+                slot="scores"
+              />
+            </div>
+            <div className="flex-1 min-h-0">
+              <DebugPanel
+                gameState={liveGameState ?? activeState ?? undefined}
+                selectedPlayerId={selectedPlayerId}
+                ballHolderId={liveBallHolder}
+                slot="log"
+                logHeightClass="h-[260px]"
+              />
+            </div>
+          </div>
         )}
       </div>
 
@@ -1204,7 +1230,6 @@ export function TestScreen() {
         </div>
       )}
 
-      {debug && <DebugPanel gameState={liveGameState ?? activeState ?? undefined} selectedPlayerId={selectedPlayerId} ballHolderId={liveBallHolder} />}
     </div>
   );
 }

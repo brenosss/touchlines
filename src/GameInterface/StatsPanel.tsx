@@ -22,6 +22,16 @@ const COLS: Col[] = [
         ? `${Math.round((s.passesCompleted / s.passesAttempted) * 100)}%`
         : "—",
   },
+  { label: "TB",   title: "Through Balls Attempted",   value: (s) => s.throughBallsAttempted },
+  { label: "TBC",  title: "Through Balls Completed",   value: (s) => s.throughBallsCompleted },
+  {
+    label: "TB%",
+    title: "Through Ball Completion %",
+    value: (s) =>
+      s.throughBallsAttempted > 0
+        ? `${Math.round((s.throughBallsCompleted / s.throughBallsAttempted) * 100)}%`
+        : "—",
+  },
   { label: "TK", title: "Tackles Won", value: (s) => s.tackles },
   { label: "IN", title: "Interceptions", value: (s) => s.interceptions },
 ];
@@ -38,6 +48,12 @@ const EMPTY_STATS: PlayerStats = {
   xg: 0,
   dribblesWon: 0,
   dribblesLost: 0,
+  throughBallsAttempted: 0,
+  throughBallsCompleted: 0,
+  throughBallsLostInFlight: 0,
+  throughBallsLostInRace: 0,
+  throughBallsLostInDuel: 0,
+  looseBallsWon: 0,
 };
 
 function TeamTable({

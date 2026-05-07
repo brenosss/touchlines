@@ -16,13 +16,15 @@ const CATEGORY_CLASS: Record<DebugEntry["category"], string> = {
   possession:   "text-emerald-400",
   offside:      "text-purple-400",
   dribble:      "text-fuchsia-400",
+  throughBall:  "text-purple-400",
 };
 
-const ACTION_ROWS: { key: keyof Omit<GameEvents['decisionScores'], 'playerName' | 'playerId' | 'best'>; label: string; color: string }[] = [
-  { key: 'shoot',   label: 'SHOOT',   color: 'bg-red-500' },
-  { key: 'pass',    label: 'PASS',    color: 'bg-blue-500' },
-  { key: 'carry',   label: 'CARRY',   color: 'bg-emerald-500' },
-  { key: 'dribble', label: 'DRIBBLE', color: 'bg-fuchsia-500' },
+const ACTION_ROWS: { key: keyof Omit<GameEvents['decisionScores'], 'playerName' | 'playerId' | 'best'>; label: string; color: string; bestKey: GameEvents['decisionScores']['best'] }[] = [
+  { key: 'shoot',       label: 'SHOOT',   color: 'bg-red-500',     bestKey: 'shoot' },
+  { key: 'pass',        label: 'PASS',    color: 'bg-blue-500',    bestKey: 'pass' },
+  { key: 'carry',       label: 'CARRY',   color: 'bg-emerald-500', bestKey: 'carry' },
+  { key: 'dribble',     label: 'DRIBBLE', color: 'bg-fuchsia-500', bestKey: 'dribble' },
+  { key: 'throughBall', label: 'TB',      color: 'bg-purple-500',  bestKey: 'through_ball' },
 ];
 
 type OffBallIntent = GameEvents['offBallScores']['intent'];
@@ -70,19 +72,29 @@ interface Props {
   gameState?: GameState;
   selectedPlayerId?: number | null;
   ballHolderId?: number;
+  /**
+   * Which sub-panel to render. `"both"` (default) preserves the original
+   * combined layout. `"log"` renders only the debug-log/state column.
+   * `"scores"` renders only the live decision-scores column.
+   */
+  slot?: 'both' | 'log' | 'scores';
+  /** Optional explicit height for the log scroll area. Defaults to h-44. */
+  logHeightClass?: string;
 }
 
-export function DebugPanel({ gameState, selectedPlayerId, ballHolderId }: Props) {
+export function DebugPanel({ gameState, selectedPlayerId, ballHolderId, slot = 'both', logHeightClass = 'h-44' }: Props) {
   const [entries, setEntries]         = useState<DebugEntry[]>(getDebugLog);
   const [tab, setTab]                 = useState<"log" | "state">("log");
   const [scores, setScores]           = useState<GameEvents['decisionScores'] | null>(null);
   const [offBallMap, setOffBallMap]   = useState<Map<number, GameEvents['offBallScores']>>(new Map);
   const [defMap, setDefMap]           = useState<Map<number, GameEvents['defensiveScores']>>(new Map);
+  const [tbScores, setTbScores]       = useState<GameEvents['throughBallScores'] | null>(null);
   const selectedPlayerIdRef = useRef(selectedPlayerId);
   useEffect(() => { selectedPlayerIdRef.current = selectedPlayerId; }, [selectedPlayerId]);
 
   useEffect(() => onDebugLog(setEntries), []);
   useEffect(() => gameBus.on('decisionScores', setScores), []);
+  useEffect(() => gameBus.on('throughBallScores', setTbScores), []);
   useEffect(() => gameBus.on('offBallScores', data => {
     setOffBallMap(prev => {
       const next = new Map(prev);
@@ -111,50 +123,52 @@ export function DebugPanel({ gameState, selectedPlayerId, ballHolderId }: Props)
   // Show 'defensive' as soon as we know the player is defending — don't wait for first event
   const rightPanelMode  = showBallHolder ? 'holder' : (isDefending ? 'defensive' : (offBallData ? 'offball' : 'none'));
 
-  return (
-    <div className="mt-3 card-arcade rounded-xl overflow-hidden flex">
-
-      {/* ── Left: log / state ─────────────────────────────── */}
-      <div className="flex-1 min-w-0 border-r border-border">
-        <div className="flex items-center border-b border-border">
-          {(["log", ...(gameState ? ["state"] : [])] as ("log" | "state")[]).map(t => (
-            <button
-              key={t}
-              onClick={() => setTab(t)}
-              className={`px-4 py-1.5 text-[10px] font-bold tracking-widest uppercase transition-colors cursor-pointer ${
-                tab === t
-                  ? "text-foreground border-b-2 border-primary -mb-px"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              {t === "log" ? "Debug Log" : "Game State"}
-            </button>
-          ))}
-        </div>
-
-        {tab === "log" ? (
-          <div className="h-44 overflow-y-auto py-1.5 font-mono">
-            {entries.map(e => (
-              <div key={e.id} className="flex gap-2 px-3 py-px text-[11px] leading-relaxed">
-                <span className="text-muted-foreground/40 shrink-0 w-14">
-                  {new Date(e.time).toISOString().slice(17, 23)}
-                </span>
-                <span className={`shrink-0 w-20 font-bold ${CATEGORY_CLASS[e.category]}`}>
-                  {e.category.toUpperCase()}
-                </span>
-                <span className="text-foreground/70">{e.message}</span>
-              </div>
-            ))}
-          </div>
-        ) : gameState ? (
-          <div className="h-44 overflow-y-auto px-2 py-1.5 text-[11px]">
-            <JsonView data={gameState} style={darkStyles} />
-          </div>
-        ) : null}
+  const logSection = (
+    <div className={`min-w-0 ${slot === 'both' ? 'flex-1 border-r border-border' : 'flex-1'}`}>
+      <div className="flex items-center border-b border-border">
+        {(["log", ...(gameState ? ["state"] : [])] as ("log" | "state")[]).map(t => (
+          <button
+            key={t}
+            onClick={() => setTab(t)}
+            className={`px-4 py-1.5 text-[10px] font-bold tracking-widest uppercase transition-colors cursor-pointer ${
+              tab === t
+                ? "text-foreground border-b-2 border-primary -mb-px"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            {t === "log" ? "Debug Log" : "Game State"}
+          </button>
+        ))}
       </div>
 
-      {/* ── Right: live decision scores ───────────────────── */}
-      <div className="w-52 shrink-0 flex flex-col">
+      {tab === "log" ? (
+        <div className={`${logHeightClass} overflow-y-auto py-1.5 font-mono`}>
+          {entries.map(e => (
+            <div key={e.id} className="flex gap-2 px-3 py-px text-[11px] leading-relaxed">
+              <span className="text-muted-foreground/40 shrink-0 w-14">
+                {new Date(e.time).toISOString().slice(17, 23)}
+              </span>
+              <span className={`shrink-0 w-20 font-bold ${CATEGORY_CLASS[e.category]}`}>
+                {e.category.toUpperCase()}
+              </span>
+              <span className="text-foreground/70">{e.message}</span>
+            </div>
+          ))}
+        </div>
+      ) : gameState ? (
+        <div className={`${logHeightClass} overflow-y-auto px-2 py-1.5 text-[11px]`}>
+          <JsonView data={gameState} style={darkStyles} />
+        </div>
+      ) : null}
+    </div>
+  );
+
+  if (slot === 'log') {
+    return <div className="card-arcade rounded-xl overflow-hidden flex">{logSection}</div>;
+  }
+
+  const scoresSection = (
+    <div className={`${slot === 'both' ? 'w-52 shrink-0' : 'w-full'} flex flex-col`}>
         <div className="px-3 py-1.5 border-b border-border text-[10px] font-bold tracking-widest uppercase text-muted-foreground">
           {rightPanelMode === 'holder' ? 'Decision Scores' : rightPanelMode === 'offball' ? 'Off-Ball Scores' : rightPanelMode === 'defensive' ? 'Defensive Scores' : 'Scores'}
         </div>
@@ -166,9 +180,9 @@ export function DebugPanel({ gameState, selectedPlayerId, ballHolderId }: Props)
               <div className="text-[11px] font-semibold text-foreground/80 truncate mb-1">
                 {scores.playerName}
               </div>
-              {ACTION_ROWS.map(({ key, label, color }) => {
+              {ACTION_ROWS.map(({ key, label, color, bestKey }) => {
                 const val    = scores[key] as number;
-                const isBest = scores.best === key;
+                const isBest = scores.best === bestKey;
                 return (
                   <div key={key} className="flex items-center gap-2">
                     <span className={`text-[10px] w-12 font-bold shrink-0 ${isBest ? 'text-foreground' : 'text-muted-foreground'}`}>
@@ -184,6 +198,32 @@ export function DebugPanel({ gameState, selectedPlayerId, ballHolderId }: Props)
                   </div>
                 );
               })}
+              {/* ── Through-ball best cell breakdown ── */}
+              {tbScores && tbScores.playerId === scores.playerId && tbScores.cells.length > 0 && (() => {
+                const best = tbScores.cells[0]!;
+                return (
+                  <div className="mt-1 pt-1.5 border-t border-white/5 space-y-0.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[9px] font-bold tracking-widest uppercase text-purple-400/80">TB Cell (raw)</span>
+                      <span className="text-[10px] font-bold tabular-nums text-purple-400">{(best.score * 100).toFixed(0)}%</span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-x-2 text-[9px] tabular-nums text-muted-foreground/70">
+                      <span>race  <span className="text-emerald-400/80">+{best.raceMarginScore.toFixed(2)}</span></span>
+                      <span>space <span className="text-emerald-400/80">+{best.spaceQualityScore.toFixed(2)}</span></span>
+                      <span>goal  <span className="text-emerald-400/80">+{best.goalThreatScore.toFixed(2)}</span></span>
+                      <span>skill <span className="text-emerald-400/80">+{best.passerSkillScore.toFixed(2)}</span></span>
+                      <span>path  <span className="text-emerald-400/80">+{best.pathClearScore.toFixed(2)}</span></span>
+                      <span>lane  <span className="text-rose-400/80">−{best.laneRiskPenalty.toFixed(2)}</span></span>
+                      <span>off   <span className="text-rose-400/80">−{best.offsideRiskPenalty.toFixed(2)}</span></span>
+                    </div>
+                    <div className="text-[9px] tabular-nums text-muted-foreground/50">
+                      Δeta {best.raceMargin >= 0 ? '+' : ''}{best.raceMargin.toFixed(2)}s
+                      <span className="ml-2">A:{Number.isFinite(best.bestAttackerEta) ? best.bestAttackerEta.toFixed(1) : '∞'}s</span>
+                      <span className="ml-1">D:{Number.isFinite(best.bestDefenderEta) ? best.bestDefenderEta.toFixed(1) : '∞'}s</span>
+                    </div>
+                  </div>
+                );
+              })()}
             </>
           ) : (
             <span className="text-[11px] text-muted-foreground/40">waiting…</span>
@@ -321,7 +361,16 @@ export function DebugPanel({ gameState, selectedPlayerId, ballHolderId }: Props)
         })()}
 
       </div>
+  );
 
+  if (slot === 'scores') {
+    return <div className="card-arcade rounded-xl overflow-hidden flex">{scoresSection}</div>;
+  }
+
+  return (
+    <div className="mt-3 card-arcade rounded-xl overflow-hidden flex">
+      {logSection}
+      {scoresSection}
     </div>
   );
 }

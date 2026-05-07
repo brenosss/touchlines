@@ -17,6 +17,28 @@ export interface GameEvents {
   /** Emitted when an opponent intercepts the pass in flight. */
   passFailed:     { player: number; toId: number };
 
+  // ── Through-ball events ──────────────────────────────────────────────────
+  /** Emitted when the holder plays a through ball. `toX`/`toY` is the landing point (post-error). */
+  throughBallStarted:      { player: number; toX: number; toY: number; intendedRunnerId: number | null };
+  /** Emitted when the through ball lands and becomes a loose ball — players continue sprinting until one arrives. */
+  looseBallStarted:        { x: number; y: number; fromPasserId: number };
+  /** Emitted when an attacker collects the loose ball. `winnerId` may differ from intendedRunnerId. */
+  throughBallCompleted:    { player: number; winnerId: number; intendedRunnerId: number | null };
+  /** Emitted when an opponent intercepts the through ball mid-flight. */
+  throughBallLostInFlight: { player: number; interceptorId: number };
+  /** Emitted when a defender collects the loose ball at landing (Phase 3) or wins the race (Phase 5). */
+  throughBallLostInRace:   { player: number; defenderWinnerId: number };
+  /** Emitted when a contested loose-ball duel resolves against the through-ball team (Phase 5). */
+  throughBallLostInDuel:   { player: number; defenderWinnerId: number };
+  /** Emitted whenever any player wins a contested loose ball — counts both intended and unexpected runners. */
+  looseBallWon:            { winnerId: number; team: TeamId; fromPasserId: number };
+  /** Emitted when chasers are committed to a through ball — debug-only payload for the /test sprint-path overlay. */
+  chaseCommit: {
+    toX: number;
+    toY: number;
+    chasers: Array<{ id: number; team: TeamId; eta: number }>;
+  };
+
   // ── Shot event ───────────────────────────────────────────────────────────
   /** Emitted the moment a player takes a shot. */
   shot: { player: number; xg: number };
@@ -50,7 +72,8 @@ export interface GameEvents {
     pass: number;
     carry: number;
     dribble: number;
-    best: 'shoot' | 'pass' | 'carry' | 'dribble';
+    throughBall: number;
+    best: 'shoot' | 'pass' | 'carry' | 'dribble' | 'through_ball';
   };
   /** Emitted every tick for each defending player when debug mode is on. */
   defensiveScores: {
@@ -80,6 +103,36 @@ export interface GameEvents {
       make_run:      number;
     };
     decision:         'support_run' | 'create_space' | 'idle';
+  };
+
+  /**
+   * Emitted every tick for the ball holder when debug mode is on — top-N
+   * through-ball candidate cells with full score breakdowns. Drives the
+   * /test screen heatmap overlay and the score-breakdown panel.
+   */
+  throughBallScores: {
+    playerId:    number;
+    playerName:  string;
+    /** Highest cell score across all candidates. 0 when no candidate is viable. */
+    bestScore:   number;
+    /** Up to MAX_CANDIDATES cells, sorted by score descending. */
+    cells: Array<{
+      x:                  number;
+      y:                  number;
+      score:              number;
+      raceMargin:         number;
+      bestAttackerId:     number | null;
+      bestAttackerEta:    number;
+      bestDefenderId:     number | null;
+      bestDefenderEta:    number;
+      raceMarginScore:    number;
+      spaceQualityScore:  number;
+      goalThreatScore:    number;
+      passerSkillScore:   number;
+      pathClearScore:     number;
+      laneRiskPenalty:    number;
+      offsideRiskPenalty: number;
+    }>;
   };
 
   // ── Test / debug commands ────────────────────────────────────────────────

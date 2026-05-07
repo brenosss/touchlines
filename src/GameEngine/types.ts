@@ -246,17 +246,69 @@ export interface GamePlayer {
   decisionMemory: import('./Domain/DecisionTree').DecisionMemory;
 }
 
+/**
+ * Pass kind discriminator.
+ *   'regular' — pass to a teammate's feet; on landing the named receiver collects.
+ *   'through' — pass into space (a cell). On landing, possession is contested
+ *               (Phase 3: nearest player picks up; Phase 5: sprint race + duel).
+ */
+export type PassKind = 'regular' | 'through';
+
 export interface PassState {
   fromId: number;
-  toId: number;
+  /**
+   * Receiver player ID. ALWAYS set for regular passes; ALWAYS null for through balls
+   * (the ball goes to a position, not a player). Use `kind` to discriminate.
+   */
+  toId: number | null;
+  /**
+   * Target position — always set for both kinds.
+   * Regular pass: snapshotted from the receiver's position at kick time.
+   * Through ball: the target cell centre (with optional Gaussian error).
+   */
+  toX: number;
+  toY: number;
+  /** 'regular' | 'through' — see PassKind. */
+  kind: PassKind;
   /** 0..1 interpolation progress */
   t: number;
-  /** Straight-line distance in yards from passer to receiver at kick moment. */
+  /** Straight-line distance in yards from passer to target at kick moment. */
   distance: number;
   /**
    * Whether the receiver was in an offside position at the moment the pass was played.
-   * Checked at completion; enforcement occurs only when the player receives the ball.
+   * For regular passes: the named receiver. For through balls: the intended runner.
+   * Checked at completion; enforcement occurs only when an offside player touches the ball.
    */
+  receiverOffside: boolean;
+  /**
+   * Through balls only — the attacker the holder *targeted* with the cell pick.
+   * This player is informational; the engine does NOT force them to receive — whoever
+   * arrives first wins the loose ball (Phase 5). Null for regular passes.
+   */
+  intendedRunnerId: number | null;
+}
+
+/**
+ * Loose-ball state — ball sitting in space after a through ball lands. Persists
+ * until a player physically reaches it (within LOOSE_BALL_TOUCH_RADIUS) or the
+ * settle timeout expires.
+ *
+ * `state.pass` is null during this phase. `ballHolderId` continues to reference
+ * the last toucher (the passer) for stat attribution and team-with-ball checks.
+ */
+export interface LooseBallState {
+  /** Where the ball is sitting (yards). */
+  x: number;
+  y: number;
+  /** Match-time (game seconds) when the ball became loose — settle-timeout reference. */
+  startTime: number;
+  /** Engine ID of the passer who played the through ball — for stat attribution. */
+  fromPasserId: number;
+  /** Team that played the through ball — needed for through-ball-lost vs through-ball-completed accounting. */
+  fromTeamLastTouch: TeamId;
+  /** The runner the passer targeted at decision time (informational). */
+  intendedRunnerId: number | null;
+  /** Snapshot of intended runner's offside status at kick time. Enforced if the intended runner picks up. */
   receiverOffside: boolean;
 }
 
@@ -300,6 +352,13 @@ export interface GameState {
   pass: PassState | null;
   /** Active shot in flight; null when not shooting */
   shot: ShotState | null;
+  /**
+   * Loose ball sitting in space (after a through ball lands and before a player
+   * arrives to collect). Mutually exclusive with `pass` and `shot`. While
+   * non-null, no team has true possession — `ballHolderId` references the last
+   * toucher only.
+   */
+  looseBall: LooseBallState | null;
   score: { A: number; B: number };
   /** Seconds until the next tackle window opens (global cooldown) */
   tackleCooldown: number;

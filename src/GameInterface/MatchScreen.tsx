@@ -361,7 +361,8 @@ export function MatchScreen() {
   const teamA = gameState.players.filter((p) => p.team === "A");
   const teamB = gameState.players.filter((p) => p.team === "B");
   const passFromId = gameState.pass?.fromId;
-  const passToId = gameState.pass?.toId;
+  // toId is null during a through ball — the receiver is undetermined until landing.
+  const passToId = gameState.pass?.toId ?? undefined;
   const score = gameState.score ?? { A: 0, B: 0 };
   const decisions = gameState.decisions;
 

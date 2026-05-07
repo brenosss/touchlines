@@ -41,6 +41,18 @@ export const PASS_CONFIG = {
   RECEIVER_SPACE_RADIUS: 8,
 
   /**
+   * Soft horizon for the goal-proximity score. Replaces the old hard cliff at
+   * `PITCH_LENGTH/3`. Inside this distance a quadratic ramp rewards proximity
+   * to goal; beyond it the bonus is 0. Wider value = softer cliff.
+   *
+   * 55 yds reaches roughly the halfway-line area when shooting at the far goal,
+   * so a pass into space at x=74 (Team A) — previously zero-credited — now gets
+   * partial goal threat. See `getGoalProximityBonus` in PassLanes.ts and
+   * `goalThreatScore` in ThroughBallCells.ts.
+   */
+  GOAL_PROXIMITY_HORIZON: 55,
+
+  /**
    * Exponent for proportional target selection in startPass().
    * Scores are raised to this power before weighted random roll.
    * Higher = stronger bias toward the top lane; lower = more even distribution.

@@ -168,6 +168,9 @@ function perMatchView(t: TeamRawStats, matches: number): PerMatchView {
     avgDribblesWon: r2(t.dribblesWon / matches),
     avgDribblesLost: r2(t.dribblesLost / matches),
     dribbleSuccessPct: pct(t.dribblesWon, dribblesTotal),
+    avgThroughBalls: r2(t.throughBallsAttempted / matches),
+    throughBallCompletionPct: pct(t.throughBallsCompleted, t.throughBallsAttempted),
+    avgLooseBallsWon: r2(t.looseBallsWon / matches),
   };
 }
 
@@ -187,6 +190,9 @@ function emptyTotals(): VariantTotals {
     goals: 0, shots: 0, xg: 0, assists: 0,
     passesAttempted: 0, passesCompleted: 0, passesFailed: 0,
     tackles: 0, interceptions: 0, dribblesWon: 0, dribblesLost: 0,
+    throughBallsAttempted: 0, throughBallsCompleted: 0,
+    throughBallsLostInFlight: 0, throughBallsLostInRace: 0,
+    throughBallsLostInDuel: 0, looseBallsWon: 0,
     goalsConceded: 0, shotsConceded: 0, xgConceded: 0, assistsConceded: 0,
   };
 }
@@ -207,6 +213,12 @@ function addInto(dst: VariantTotals, src: TeamRawStats, opp: TeamRawStats, draws
   dst.interceptions   += src.interceptions;
   dst.dribblesWon     += src.dribblesWon;
   dst.dribblesLost    += src.dribblesLost;
+  dst.throughBallsAttempted    += src.throughBallsAttempted;
+  dst.throughBallsCompleted    += src.throughBallsCompleted;
+  dst.throughBallsLostInFlight += src.throughBallsLostInFlight;
+  dst.throughBallsLostInRace   += src.throughBallsLostInRace;
+  dst.throughBallsLostInDuel   += src.throughBallsLostInDuel;
+  dst.looseBallsWon            += src.looseBallsWon;
   dst.goalsConceded   += opp.goals;
   dst.shotsConceded   += opp.shots;
   dst.xgConceded      += opp.xg;
@@ -241,6 +253,9 @@ function summarise(variantId: string, label: string, totals: VariantTotals): Var
     avgDribblesWon: r2(totals.dribblesWon / games),
     avgDribblesLost: r2(totals.dribblesLost / games),
     dribbleSuccessPct: pct(totals.dribblesWon, dribbles),
+    avgThroughBalls: r2(totals.throughBallsAttempted / games),
+    throughBallCompletionPct: pct(totals.throughBallsCompleted, totals.throughBallsAttempted),
+    avgLooseBallsWon: r2(totals.looseBallsWon / games),
   };
 }
 

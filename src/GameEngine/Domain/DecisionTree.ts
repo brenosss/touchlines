@@ -38,6 +38,8 @@ import {
 } from '@/GameEngine/Infrastructure/ActionOutcomes';
 import { PITCH_LENGTH, GOAL_Y_MIN, GOAL_Y_MAX } from '@/GameEngine/Domain/pitch';
 import { evaluatePassLanes } from '@/GameEngine/Domain/PassLanes';
+import { enumerateCandidateCells } from '@/GameEngine/Domain/ThroughBallCells';
+import { computeOffsideLine } from '@/GameEngine/Domain/Offside';
 import { debugLog, isDebugEnabled } from '@/GameEngine/Suport/DebugLog';
 import { gameBus } from '@/GameEngine/Infrastructure/EventBus';
 
@@ -45,11 +47,13 @@ export type PlayerDecision =
   | { type: 'carry'; dx: number; dy: number }          // withBall  → advancing with the ball
   | { type: 'shoot' }                                   // withBall  → will shoot
   | { type: 'pass' }                                    // withBall  → will pass to a teammate
+  | { type: 'through_ball'; cellX: number; cellY: number; intendedRunnerId: number | null } // withBall → ball into space
   | { type: 'dribble'; targetId: number }               // withBall  → attempt to beat a close defender 1v1
   | { type: 'tackle'; targetId: number }                // withoutBall → close enough to attempt a tackle
   | { type: 'press';  targetId: number }                // withoutBall → sprinting toward the ball holder
   | { type: 'support_run';  dx: number; dy: number }   // offBall   → move into receiving position
   | { type: 'create_space'; dx: number; dy: number }   // offBall   → move away from pressure
+  | { type: 'chase_loose_ball'; toX: number; toY: number } // both → sprint to a contested loose ball
   | { type: 'hold_shape' }                              // defending → maintain formation shape
   | { type: 'track_mark'; markTargetId: number }        // defending → track assigned mark
   | { type: 'step_into_carry_lane' }                    // defending → block carry path to goal
@@ -77,11 +81,13 @@ export const COMMIT_TICKS: Record<PlayerDecision['type'], number> = {
   shoot:                0,
   carry:                5,
   pass:                 0,
+  through_ball:         0,
   dribble:              4,
   tackle:               0,
   press:                8,
   support_run:          5,
   create_space:         5,
+  chase_loose_ball:     6,
   hold_shape:           8,
   track_mark:           10,
   step_into_carry_lane: 6,
@@ -120,7 +126,9 @@ const PASS_STRONG_RAW    = 1;
  * Dribble raw = roleTendency×0.6 + forwardBlock×0.4, max 1.0.
  * A winger (carryBias≈0.7) with defender fully ahead → raw≈0.82 → score 0.632.
  */
-const DRIBBLE_STRONG_RAW = 0.8;
+const DRIBBLE_STRONG_RAW      = 0.8;
+/** Through-ball raw scoring: a strong cell (race margin ≈1s, open, central, skilled passer) ≈ 0.9 → 0.632. */
+const THROUGH_BALL_STRONG_RAW = 0.9;
 
 // ── Carry lane scoring (from CarryLaneEval) ───────────────────────────────────
 // evaluateCarryLane and rot are imported from CarryLaneEval.ts and re-exported
@@ -258,11 +266,14 @@ function getBestCarryLane(
 const MIN_ACTION_SCORE = 0.15;
 
 interface ActionScore {
-  type: 'shoot' | 'pass' | 'carry' | 'dribble';
+  type: 'shoot' | 'pass' | 'carry' | 'dribble' | 'through_ball';
   score: number;
   targetId?: number;
   dx?: number;
   dy?: number;
+  cellX?: number;
+  cellY?: number;
+  intendedRunnerId?: number | null;
 }
 
 
@@ -331,6 +342,35 @@ function evalCarry(
   return { type: 'carry', score: compress(lane.score, CARRY_STRONG_RAW), dx: lane.dx, dy: lane.dy };
 }
 
+/**
+ * Evaluate through-ball candidates for the holder. Returns an ActionScore with
+ * the best cell + intended runner, plus the full ranked cell list so the debug
+ * emit can reuse it without re-scoring.
+ */
+function evalThroughBall(
+  player:     GamePlayer,
+  allPlayers: GamePlayer[],
+  crowdGrid:  CrowdGrid | null,
+): { action: ActionScore; cells: ReturnType<typeof enumerateCandidateCells> } {
+  const offsideLine = computeOffsideLine(player.attackDir, allPlayers, player.team, player.x);
+  const cells = enumerateCandidateCells(player, allPlayers, crowdGrid, offsideLine);
+  if (cells.length === 0) {
+    return { action: { type: 'through_ball', score: 0 }, cells };
+  }
+  const best = cells[0]!;
+  const score = compress(best.score, THROUGH_BALL_STRONG_RAW);
+  return {
+    action: {
+      type: 'through_ball',
+      score,
+      cellX: best.x,
+      cellY: best.y,
+      intendedRunnerId: best.components.bestAttackerId,
+    },
+    cells,
+  };
+}
+
 function evalDribble(player: GamePlayer, opponents: GamePlayer[]): ActionScore {
   if (roleEngine(player.role).carryBias < DRIBBLE_MIN_BIAS) {
     return { type: 'dribble', score: 0 };
@@ -381,19 +421,47 @@ function decideBallHolder(
   const ps = evalPass(player, opponents, allPlayers, intent);
   const ca = evalCarry(player, outfieldOpponents, allPlayers, defendingOutfield, intent);  // GK excluded — handled by shoot decision
   const dr = evalDribble(player, outfieldOpponents); // GK excluded — don't dribble the GK
-  const actions: ActionScore[] = [sh, ca, ps, dr];
+  const tbResult = evalThroughBall(player, allPlayers, crowdGrid);
+  const tb = tbResult.action;
+  const actions: ActionScore[] = [sh, ca, ps, dr, tb];
 
   const best = actions.reduce((a, b) => b.score > a.score ? b : a);
 
   if (isDebugEnabled()) {
     gameBus.emit('decisionScores', {
-      playerName: player.name,
+      playerName:  player.name,
+      playerId:    player.id,
+      shoot:       sh.score,
+      pass:        ps.score,
+      carry:       ca.score,
+      dribble:     dr.score,
+      throughBall: tb.score,
+      best:        best.type,
+    });
+
+    // Emit through-ball candidate cells (re-uses the same cells already scored
+    // by evalThroughBall — no double work).
+    gameBus.emit('throughBallScores', {
       playerId:   player.id,
-      shoot:      sh.score,
-      pass:       ps.score,
-      carry:      ca.score,
-      dribble:    dr.score,
-      best:       best.type,
+      playerName: player.name,
+      bestScore:  tbResult.cells.length > 0 ? tbResult.cells[0]!.score : 0,
+      cells: tbResult.cells.map(c => ({
+        x:                  c.x,
+        y:                  c.y,
+        score:              c.score,
+        raceMargin:         c.components.raceMargin,
+        bestAttackerId:     c.components.bestAttackerId,
+        bestAttackerEta:    c.components.bestAttackerEta,
+        bestDefenderId:     c.components.bestDefenderId,
+        bestDefenderEta:    c.components.bestDefenderEta,
+        raceMarginScore:    c.components.raceMarginScore,
+        spaceQualityScore:  c.components.spaceQualityScore,
+        goalThreatScore:    c.components.goalThreatScore,
+        passerSkillScore:   c.components.passerSkillScore,
+        pathClearScore:     c.components.pathClearScore,
+        laneRiskPenalty:    c.components.laneRiskPenalty,
+        offsideRiskPenalty: c.components.offsideRiskPenalty,
+      })),
     });
   }
 
@@ -404,10 +472,16 @@ function decideBallHolder(
   }
 
   switch (best.type) {
-    case 'shoot':   return { type: 'shoot' };
-    case 'pass':    return { type: 'pass' };
-    case 'carry':   return { type: 'carry', dx: best.dx!, dy: best.dy! };
-    case 'dribble': return { type: 'dribble', targetId: best.targetId! };
+    case 'shoot':         return { type: 'shoot' };
+    case 'pass':          return { type: 'pass' };
+    case 'carry':         return { type: 'carry', dx: best.dx!, dy: best.dy! };
+    case 'dribble':       return { type: 'dribble', targetId: best.targetId! };
+    case 'through_ball':  return {
+      type: 'through_ball',
+      cellX:            best.cellX!,
+      cellY:            best.cellY!,
+      intendedRunnerId: best.intendedRunnerId ?? null,
+    };
   }
 }
 
