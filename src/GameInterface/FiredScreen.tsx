@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { XCircle, TrendingDown, Calendar, Trophy, ArrowRight } from "lucide-react";
 
 export interface FiringData {
@@ -29,6 +30,7 @@ const mockData: FiringData = {
 };
 
 export function FiredScreen() {
+  const { t } = useTranslation();
   const data = mockData;
 
   return (
@@ -50,10 +52,10 @@ export function FiredScreen() {
           {/* Title */}
           <div>
             <h1 className="text-4xl font-black font-display uppercase tracking-wider text-destructive m-0">
-              You've Been Fired!
+              {t("fired.youveFired")}
             </h1>
             <p className="text-muted-foreground mt-2 m-0">
-              The board of <span className="text-foreground font-semibold">{data.clubName}</span> has decided to terminate your contract.
+              {t("fired.boardTerminated")} <span className="text-foreground font-semibold">{data.clubName}</span> {t("fired.boardTerminated2")}
             </p>
           </div>
 
@@ -63,7 +65,7 @@ export function FiredScreen() {
               "{data.boardReason}"
             </p>
             <p className="text-xs text-destructive mt-2 font-semibold uppercase tracking-wider m-0">
-              - Club Chairman
+              {t("fired.chairmanQuote")}
             </p>
           </div>
 
@@ -72,21 +74,21 @@ export function FiredScreen() {
             <div className="card-arcade rounded-lg p-3 border-glow">
               <Calendar className="w-5 h-5 text-primary mx-auto mb-1" />
               <p className="text-lg font-bold font-display m-0">{data.tenure}</p>
-              <p className="text-xs text-muted-foreground uppercase m-0">Tenure</p>
+              <p className="text-xs text-muted-foreground uppercase m-0">{t("fired.tenure")}</p>
             </div>
             <div className="card-arcade rounded-lg p-3 border-glow">
               <Trophy className="w-5 h-5 text-primary mx-auto mb-1" />
               <p className="text-lg font-bold font-display m-0">{data.matchesManaged}</p>
-              <p className="text-xs text-muted-foreground uppercase m-0">Matches</p>
+              <p className="text-xs text-muted-foreground uppercase m-0">{t("fired.matches")}</p>
             </div>
             <div className="card-arcade rounded-lg p-3 border-glow">
               <TrendingDown className="w-5 h-5 text-destructive mx-auto mb-1" />
               <p className="text-lg font-bold font-display m-0">{data.winRate}%</p>
-              <p className="text-xs text-muted-foreground uppercase m-0">Win Rate</p>
+              <p className="text-xs text-muted-foreground uppercase m-0">{t("fired.winRate")}</p>
             </div>
             <div className="card-arcade rounded-lg p-3 border-glow">
               <p className="text-lg font-bold font-display text-destructive m-0">{data.lastPosition}th</p>
-              <p className="text-xs text-muted-foreground uppercase mt-1 m-0">Final Position</p>
+              <p className="text-xs text-muted-foreground uppercase mt-1 m-0">{t("fired.finalPosition")}</p>
             </div>
           </div>
 
@@ -94,22 +96,22 @@ export function FiredScreen() {
           <div className="flex justify-center gap-6 text-sm">
             <div>
               <span className="text-primary font-bold">{data.wins}</span>
-              <span className="text-muted-foreground ml-1">Wins</span>
+              <span className="text-muted-foreground ml-1">{t("fired.wins")}</span>
             </div>
             <div>
               <span className="text-yellow-500 font-bold">{data.draws}</span>
-              <span className="text-muted-foreground ml-1">Draws</span>
+              <span className="text-muted-foreground ml-1">{t("fired.draws")}</span>
             </div>
             <div>
               <span className="text-destructive font-bold">{data.losses}</span>
-              <span className="text-muted-foreground ml-1">Losses</span>
+              <span className="text-muted-foreground ml-1">{t("fired.losses")}</span>
             </div>
           </div>
 
           {/* Achievements */}
           {data.achievements.length > 0 && (
             <div className="space-y-2">
-              <p className="text-xs text-muted-foreground uppercase tracking-wider m-0">Achievements During Tenure</p>
+              <p className="text-xs text-muted-foreground uppercase tracking-wider m-0">{t("fired.achievementsDuringTenure")}</p>
               <div className="flex flex-wrap justify-center gap-2">
                 {data.achievements.map((achievement, i) => (
                   <span
@@ -129,13 +131,13 @@ export function FiredScreen() {
               href="/start"
               className="flex-1 py-3 rounded-xl border border-border text-foreground hover:border-primary font-bold text-sm uppercase tracking-wider transition-all no-underline text-center"
             >
-              Return to Menu
+              {t("fired.returnToMenu")}
             </a>
             <a
               href="/coming-soon"
               className="flex-1 py-3 rounded-xl bg-primary text-primary-foreground font-bold text-sm uppercase tracking-wider glow-primary hover:scale-[1.02] transition-all no-underline text-center inline-flex items-center justify-center gap-2"
             >
-              Find New Club
+              {t("fired.findNewClub")}
               <ArrowRight className="w-4 h-4" />
             </a>
           </div>

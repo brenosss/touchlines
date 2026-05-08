@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   ChevronDown,
   Play,
@@ -14,77 +15,67 @@ import {
   Github,
 } from "lucide-react";
 
-const navLinks = [
-  { name: "Home", href: "#" },
-  { name: "Play", href: "/start" },
-  { name: "Features", href: "#features" },
-  { name: "FAQ", href: "#faq" },
+const getNavLinks = (t: any) => [
+  { name: t("landing.navHome"), href: "#" },
+  { name: t("landing.navPlay"), href: "/start" },
+  { name: t("landing.navFeatures"), href: "#features" },
+  { name: t("landing.navFaq"), href: "#faq" },
 ];
 
-const stats = [
-  { label: "Managers Online", value: "142,892" },
-  { label: "Transfer Volume", value: "€1.2B+" },
-  { label: "Sim Efficiency", value: "S++" },
-  { label: "Match Speed", value: "HYPER" },
+const getStats = (t: any) => [
+  { label: t("landing.managersOnline"), value: "142,892" },
+  { label: t("landing.transferVolume"), value: "€1.2B+" },
+  { label: t("landing.simEfficiency"), value: "S++" },
+  { label: t("landing.matchSpeed"), value: "HYPER" },
 ];
 
-const features = [
+const getFeatures = (t: any) => [
   {
     icon: Shield,
-    title: "Manage Your Dream Club",
-    description:
-      "Take the reins of any club and lead them to glory through tactical masterclasses and strategic growth.",
+    title: t("landing.featureManageTitle"),
+    description: t("landing.featureManageDescription"),
   },
   {
     icon: Search,
-    title: "Scout & Develop Talent",
-    description:
-      "Unearth future stars and watch them evolve through intensive training and crucial match experience.",
+    title: t("landing.featureScoutTitle"),
+    description: t("landing.featureScoutDescription"),
   },
   {
     icon: BarChart3,
-    title: "Financial Strategy",
-    description:
-      "Balance the books, navigate the transfer market, and build a sustainable footballing empire.",
+    title: t("landing.featureFinanceTitle"),
+    description: t("landing.featureFinanceDescription"),
   },
   {
     icon: Zap,
-    title: "Arcade Simulation",
-    description:
-      "Experience fast-paced match results with high-octane visual highlights that skip the boredom.",
+    title: t("landing.featureArcadeTitle"),
+    description: t("landing.featureArcadeDescription"),
   },
 ];
 
-const faqs = [
+const getFaqs = (t: any) => [
   {
-    question: "What makes FutSim different?",
-    answer:
-      "FutSim focuses on the arcade experience - quick decisions, instant feedback, and satisfying progression without the 90-minute match simulations. It's football management distilled to pure fun.",
+    question: t("landing.faqQ1"),
+    answer: t("landing.faqA1"),
   },
   {
-    question: "Do I need to watch 90-min matches?",
-    answer:
-      "Never! Our arcade simulation gives you match highlights and key moments in seconds, not hours. You control the pace of your career.",
+    question: t("landing.faqQ2"),
+    answer: t("landing.faqA2"),
   },
   {
-    question: "Can I manage any club?",
-    answer:
-      "Choose from 50+ clubs across 10+ leagues worldwide. From giants to underdogs, write your own story.",
+    question: t("landing.faqQ3"),
+    answer: t("landing.faqA3"),
   },
   {
-    question: "Does it work on mobile?",
-    answer:
-      "Yes! FutSim is designed to work seamlessly across desktop and mobile browsers. Manage your club anywhere.",
+    question: t("landing.faqQ4"),
+    answer: t("landing.faqA4"),
   },
   {
-    question: "How does player development work?",
-    answer:
-      "Players grow through training sessions, match experience, and mentoring. Watch young talents become legends under your guidance.",
+    question: t("landing.faqQ5"),
+    answer: t("landing.faqA5"),
   },
   {
-    question: "Is there multiplayer?",
-    answer:
-      "Multiplayer leagues and head-to-head matches are coming soon. For now, build your dynasty in single-player mode.",
+    question: t("landing.faqQ6"),
+    answer: t("landing.faqA6"),
   },
 ];
 
@@ -95,7 +86,13 @@ const OUTLINE_BUTTON =
   "inline-flex items-center justify-center gap-2 rounded-xl border border-border/50 bg-transparent text-foreground font-bold uppercase tracking-wider transition-all hover:border-foreground/50 hover:bg-card/30 no-underline cursor-pointer";
 
 export function LandingScreen() {
+  const { t } = useTranslation();
   const [openFaq, setOpenFaq] = useState<number | null>(null);
+
+  const navLinks = getNavLinks(t);
+  const stats = getStats(t);
+  const features = getFeatures(t);
+  const faqs = getFaqs(t);
 
   return (
     <div className="min-h-screen bg-background text-foreground">
@@ -126,7 +123,7 @@ export function LandingScreen() {
           </div>
 
           <a href="/start" className={`${PRIMARY_BUTTON} h-9 px-4 text-sm`}>
-            Play Now
+            {t("landing.playNow")}
           </a>
         </nav>
       </header>
@@ -142,7 +139,7 @@ export function LandingScreen() {
           {/* Badge */}
           <div className="inline-block mb-6">
             <span className="px-4 py-1.5 bg-primary/20 border border-primary/50 rounded text-xs font-bold uppercase tracking-widest text-primary">
-              The Ultimate Management Sim
+              {t("landing.heroBadge")}
             </span>
           </div>
 
@@ -150,23 +147,22 @@ export function LandingScreen() {
           <h1 className="text-4xl sm:text-5xl lg:text-7xl font-black font-display uppercase leading-tight mb-6">
             FutSim: Arcade
             <br />
-            <span className="text-primary glow-text">Management Reborn</span>
+            <span className="text-primary glow-text">{t("landing.heroHeadline2")}</span>
           </h1>
 
           {/* Subtitle */}
           <p className="text-muted-foreground text-lg max-w-2xl mx-auto mb-10 leading-relaxed">
-            Forget the spreadsheets. Experience the kinetic flow of high-speed football management
-            and explosive arcade matches.
+            {t("landing.heroSubtitle")}
           </p>
 
           {/* CTAs */}
           <div className="flex items-center justify-center gap-4 mb-16">
             <a href="/start" className={`${PRIMARY_BUTTON} h-11 px-8`}>
-              Start Your Legacy
+              {t("landing.startYourLegacy")}
             </a>
             <button className={`${OUTLINE_BUTTON} h-11 px-8`}>
               <Play className="w-4 h-4 mr-2 fill-current" />
-              View Trailer
+              {t("landing.viewTrailer")}
             </button>
           </div>
 
@@ -192,11 +188,10 @@ export function LandingScreen() {
           {/* Section Header */}
           <div className="mb-8">
             <h2 className="text-3xl lg:text-4xl font-black font-display uppercase mb-3">
-              Tactical <span className="text-primary italic">Dominance</span>
+              {t("landing.tacticalDominance1")} <span className="text-primary italic">{t("landing.tacticalDominance2")}</span>
             </h2>
             <p className="text-muted-foreground text-sm max-w-lg">
-              Watch the simulation unfold. Hyper-speed highlights and instant tactical adjustments
-              redefined.
+              {t("landing.tacticalDescription")}
             </p>
           </div>
 
@@ -386,13 +381,13 @@ export function LandingScreen() {
         <div className="max-w-3xl mx-auto">
           <div className="text-center mb-12">
             <h2 className="text-3xl lg:text-4xl font-black font-display uppercase mb-3">
-              The Intel{" "}
+              {t("landing.faqTitle1")}{" "}
               <span className="text-primary italic underline underline-offset-4 decoration-2">
-                Base
+                {t("landing.faqTitle2")}
               </span>
             </h2>
             <p className="text-muted-foreground text-sm">
-              Everything you need to know before the kick-off.
+              {t("landing.faqSubtitle")}
             </p>
           </div>
 
@@ -447,19 +442,19 @@ export function LandingScreen() {
 
         <div className="relative z-10 max-w-3xl mx-auto text-center">
           <h2 className="text-3xl lg:text-5xl font-black font-display uppercase mb-4">
-            Ready For The <span className="text-primary glow-text italic">Ultimate Kick</span>?
+            {t("landing.readyKick1")} <span className="text-primary glow-text italic">{t("landing.readyKick2")}</span>?
           </h2>
           <p className="text-muted-foreground mb-8 max-w-lg mx-auto text-sm">
-            Join the arcade revolution today and define the future of digital football management.
+            {t("landing.joinArcadeRevolution")}
           </p>
 
           <a href="/start" className={`${PRIMARY_BUTTON} h-11 px-10`}>
-            Start Playing Free
+            {t("landing.startPlayingFree")}
           </a>
 
           <div className="flex items-center justify-center gap-4 mt-10">
             <span className="text-[10px] text-muted-foreground uppercase tracking-wider">
-              Available on:
+              {t("landing.availableOn")}
             </span>
             <div className="flex items-center gap-3 text-muted-foreground/70">
               <Monitor className="w-4 h-4" />
@@ -488,25 +483,25 @@ export function LandingScreen() {
               href="#"
               className="text-[10px] text-muted-foreground hover:text-foreground transition-colors uppercase tracking-wider no-underline"
             >
-              Terms of Service
+              {t("landing.termsOfService")}
             </a>
             <a
               href="#"
               className="text-[10px] text-muted-foreground hover:text-foreground transition-colors uppercase tracking-wider no-underline"
             >
-              Privacy Policy
+              {t("landing.privacyPolicy")}
             </a>
             <a
               href="#"
               className="text-[10px] text-muted-foreground hover:text-foreground transition-colors uppercase tracking-wider no-underline"
             >
-              Support
+              {t("landing.support")}
             </a>
             <a
               href="#"
               className="text-[10px] text-muted-foreground hover:text-foreground transition-colors uppercase tracking-wider no-underline"
             >
-              Press Kit
+              {t("landing.pressKit")}
             </a>
             <div className="flex items-center gap-2 ml-2">
               <a

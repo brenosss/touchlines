@@ -1,8 +1,10 @@
 import { useState, useEffect, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { CheckCircle2, XCircle } from "lucide-react";
 import { loadSession } from "@/GameInterface/gameSession";
 import { useGameSave } from "@/GameInterface/GameSaveProvider";
 import { Modal } from "@/GameInterface/Components/Modal";
+import { translateTransferReason } from "@/GameInterface/Transfers/transferShared";
 import type { DisplayPlayer } from "@/GameInterface/playerHelpers";
 import type { TransferRecord } from "@/types/transferTypes";
 
@@ -42,6 +44,7 @@ interface Props {
 }
 
 export function PlayerOfferModal({ player, onClose, onTransferComplete }: Props) {
+  const { t } = useTranslation();
   const { squad } = useGameSave();
   const budget = squad?.finances?.budget ?? 0;
   const [offerFee, setOfferFee] = useState(0);
@@ -124,7 +127,7 @@ export function PlayerOfferModal({ player, onClose, onTransferComplete }: Props)
       <div className="flex flex-col">
         <div className="px-6 py-4 border-b border-border bg-card/50">
           <h2 className="text-lg font-black font-display text-foreground uppercase tracking-wider m-0">
-            Make an Offer
+            {t("transfers.makeOffer")}
           </h2>
           <p className="text-xs text-muted-foreground m-0 mt-0.5">
             {player.name} · {player.pos} · {player.age}y · {player.club}
@@ -136,15 +139,15 @@ export function PlayerOfferModal({ player, onClose, onTransferComplete }: Props)
             <>
               <div>
                 <label className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-2">
-                  Transfer Fee
+                  {t("transfers.fee")}
                 </label>
                 <p className="text-[11px] text-muted-foreground mb-2 m-0">
-                  Available budget:{" "}
+                  {t("transfers.availableBudget")}:{" "}
                   <span className="text-primary font-semibold">{formatTransferFee(budget)}</span>
                 </p>
                 {!slider.canOffer ? (
                   <p className="text-sm text-red-400 m-0">
-                    You have insufficient budget to make an offer. Sell players or increase revenue.
+                    {t("transfers.insufficientBudget")}
                   </p>
                 ) : (
                   <div className="flex items-center gap-3">
@@ -163,7 +166,7 @@ export function PlayerOfferModal({ player, onClose, onTransferComplete }: Props)
                   </div>
                 )}
                 <p className="text-[11px] text-muted-foreground mt-1 m-0">
-                  Est. value: <span className="text-foreground/80 font-semibold">{player.value}</span>
+                  {t("transfers.estValue")}: <span className="text-foreground/80 font-semibold">{player.value}</span>
                 </p>
               </div>
 
@@ -173,7 +176,7 @@ export function PlayerOfferModal({ player, onClose, onTransferComplete }: Props)
                   onClick={onClose}
                   className="flex-1 py-2.5 rounded-xl border border-border text-sm font-bold uppercase tracking-wider text-muted-foreground hover:bg-muted/30 transition-colors cursor-pointer bg-transparent"
                 >
-                  Cancel
+                  {t("common.cancel")}
                 </button>
                 <button
                   type="button"
@@ -181,7 +184,7 @@ export function PlayerOfferModal({ player, onClose, onTransferComplete }: Props)
                   disabled={submitting || !slider.canOffer}
                   className="flex-1 py-2.5 rounded-xl bg-primary text-primary-foreground text-sm font-bold uppercase tracking-wider glow-primary hover:scale-[1.02] transition-all cursor-pointer border-0 disabled:opacity-60"
                 >
-                  {submitting ? "Sending…" : "Send Offer"}
+                  {submitting ? t("transfers.sending") : t("transfers.sendOffer")}
                 </button>
               </div>
             </>
@@ -190,16 +193,16 @@ export function PlayerOfferModal({ player, onClose, onTransferComplete }: Props)
               {result.status === "accepted" ? (
                 <>
                   <CheckCircle2 className="w-12 h-12 text-emerald-400 mx-auto mb-3" />
-                  <p className="text-base font-black text-emerald-400 m-0">{result.reason}</p>
+                  <p className="text-base font-black text-emerald-400 m-0">{translateTransferReason(t, result.reason, true)}</p>
                   <p className="text-sm text-muted-foreground mt-1 m-0">
-                    {player.name} has joined your squad for {formatTransferFee(result.fee)}.
+                    {t("transfers.acceptedSummary", { name: player.name, fee: formatTransferFee(result.fee) })}
                   </p>
                 </>
               ) : (
                 <>
                   <XCircle className="w-12 h-12 text-red-400 mx-auto mb-3" />
-                  <p className="text-base font-black text-red-400 m-0">Offer Rejected</p>
-                  <p className="text-sm text-muted-foreground mt-1 m-0">{result.reason}</p>
+                  <p className="text-base font-black text-red-400 m-0">{t("transfers.offerRejected")}</p>
+                  <p className="text-sm text-muted-foreground mt-1 m-0">{translateTransferReason(t, result.reason, false)}</p>
                 </>
               )}
               <button
@@ -207,7 +210,7 @@ export function PlayerOfferModal({ player, onClose, onTransferComplete }: Props)
                 onClick={onClose}
                 className="mt-5 px-6 py-2.5 rounded-xl bg-primary text-primary-foreground font-bold text-sm uppercase tracking-wider glow-primary cursor-pointer border-0"
               >
-                Close
+                {t("common.close")}
               </button>
             </div>
           )}

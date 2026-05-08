@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { useTranslation } from "react-i18next";
 import { ChevronLeft, ChevronRight, Trophy, X, Star, ArrowRightLeft } from "lucide-react";
 import { Modal } from "@/GameInterface/Components/Modal";
 import { PageHeadline } from "@/GameInterface/Components/PageHeadline";
@@ -59,20 +60,21 @@ function StandingsTable({
   zones: LeagueZone[];
   onClickSquad: (row: StandingRow) => void;
 }) {
+  const { t } = useTranslation();
   return (
     <div className="card-arcade rounded-xl overflow-hidden border-glow">
       <div className="grid grid-cols-[40px_1fr_50px_40px_40px_40px_40px_40px_50px_60px_120px] gap-2 px-4 py-3 bg-secondary/30 border-b border-border text-xs font-bold uppercase tracking-wider text-muted-foreground">
-        <div className="text-center">#</div>
-        <div>Club</div>
-        <div className="text-center">MP</div>
-        <div className="text-center">W</div>
-        <div className="text-center">D</div>
-        <div className="text-center">L</div>
-        <div className="text-center">GF</div>
-        <div className="text-center">GA</div>
-        <div className="text-center">GD</div>
-        <div className="text-center font-display">PTS</div>
-        <div className="text-center">Last 5</div>
+        <div className="text-center">{t("leagues.rank")}</div>
+        <div>{t("leagues.club")}</div>
+        <div className="text-center">{t("leagues.matches")}</div>
+        <div className="text-center">{t("leagues.won")}</div>
+        <div className="text-center">{t("leagues.drawn")}</div>
+        <div className="text-center">{t("leagues.lost")}</div>
+        <div className="text-center">{t("leagues.goalsFor")}</div>
+        <div className="text-center">{t("leagues.goalsAgainst")}</div>
+        <div className="text-center">{t("leagues.goalDifference")}</div>
+        <div className="text-center font-display">{t("leagues.points")}</div>
+        <div className="text-center">{t("leagues.lastFive")}</div>
       </div>
 
       <div className="divide-y divide-border/50">
@@ -144,6 +146,7 @@ function FixturesPanel({
   currentDate: string;
   onClickFixture: (fixture: Fixture) => void;
 }) {
+  const { t } = useTranslation();
   const leagueFixtures = fixtures.filter(f => f.competition === activeLeagueSlug);
   const maxRound = leagueFixtures.reduce((m, f) => Math.max(m, f.round), 0);
 
@@ -173,7 +176,7 @@ function FixturesPanel({
   if (leagueFixtures.length === 0) {
     return (
       <p className="text-muted-foreground text-sm p-4">
-        No fixture data available for this league.
+        {t("leagues.noFixtureData")}
       </p>
     );
   }
@@ -198,7 +201,7 @@ function FixturesPanel({
 
         <div className="text-center">
           <p className="text-sm font-black font-display uppercase tracking-wider text-foreground">
-            Matchday {round}
+            {t("leagues.matchday", { round })}
           </p>
           {roundDate && (
             <p className="text-xs text-muted-foreground mt-0.5">{roundDate}</p>
@@ -247,7 +250,7 @@ function FixturesPanel({
                     {f.result!.home} – {f.result!.away}
                   </span>
                 ) : (
-                  <span className="text-xs font-bold text-muted-foreground uppercase tracking-widest">vs</span>
+                  <span className="text-xs font-bold text-muted-foreground uppercase tracking-widest">{t("leagues.vs")}</span>
                 )}
               </div>
 
@@ -345,14 +348,14 @@ function MatchStatsModal({
         <table className="w-full text-xs">
           <thead>
             <tr className="border-b border-border text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-              <th className={`py-2 font-bold ${side === "away" ? "text-right pr-3" : "text-left pl-3"}`}>Player</th>
-              <th className="px-2 text-center">Rating</th>
-              <th className="px-2 text-center">G</th>
-              <th className="px-2 text-center">A</th>
-              <th className="px-2 text-center">Shots</th>
-              <th className="px-2 text-center">Pass%</th>
-              <th className="px-2 text-center">Tkl</th>
-              <th className="px-2 text-center">Int</th>
+              <th className={`py-2 font-bold ${side === "away" ? "text-right pr-3" : "text-left pl-3"}`}>{t("leagues.playerTable.player")}</th>
+              <th className="px-2 text-center">{t("leagues.playerTable.rating")}</th>
+              <th className="px-2 text-center">{t("leagues.playerTable.goals")}</th>
+              <th className="px-2 text-center">{t("leagues.playerTable.assists")}</th>
+              <th className="px-2 text-center">{t("leagues.playerTable.shots")}</th>
+              <th className="px-2 text-center">{t("leagues.playerTable.passAccuracy")}</th>
+              <th className="px-2 text-center">{t("leagues.playerTable.tackles")}</th>
+              <th className="px-2 text-center">{t("leagues.playerTable.interceptions")}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-border/30">
@@ -391,7 +394,7 @@ function MatchStatsModal({
             <X className="w-4 h-4 text-muted-foreground" />
           </button>
           <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-3 text-center">
-            Matchday {event.round}
+            {t("leagues.matchday", { round: event.round })}
           </p>
           <div className="flex items-center justify-center gap-6">
             <div className="flex items-center gap-3 flex-1 justify-end">
@@ -453,7 +456,7 @@ function MatchStatsModal({
             <div className="space-y-2">
               <div className="flex items-center gap-1.5">
                 <ArrowRightLeft className="w-3 h-3 text-muted-foreground" />
-                <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground m-0">Substitutions</p>
+                <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground m-0">{t("leagues.substitutions")}</p>
               </div>
               <div className="space-y-1">
                 {event.substitutions
@@ -481,6 +484,7 @@ function MatchStatsModal({
 }
 
 export function LeagueTableScreen({ leagueSlug }: { leagueSlug?: string }) {
+  const { t } = useTranslation();
   const { session, currentDate } = useGameSave();
   const [leagues, setLeagues] = useState<LeagueData[]>([]);
   const [activeSlug, setActiveSlug] = useState(
@@ -543,7 +547,7 @@ export function LeagueTableScreen({ leagueSlug }: { leagueSlug?: string }) {
   }
 
   if (loading) {
-    return <p className="text-muted-foreground text-sm p-6">Loading leagues...</p>;
+    return <p className="text-muted-foreground text-sm p-6">{t("leagues.loadingLeagues")}</p>;
   }
 
   const handleClickFixture = (fixture: Fixture) => {
@@ -581,18 +585,18 @@ export function LeagueTableScreen({ leagueSlug }: { leagueSlug?: string }) {
             ) : undefined
           }
         >
-          League <span className="text-primary glow-text">Table</span>
+          {t("leagues.title")} <span className="text-primary glow-text">{t("leagues.table")}</span>
         </PageHeadline>
 
         {leagues.length > 0 && (
           <SelectCombobox
-            label="League"
+            label={t("leagues.selectLeague")}
             labelId="league-table-league"
             value={activeSlug}
             onChange={setActiveSlug}
             options={leagues.map((l) => ({ value: l.slug, label: l.name }))}
             leadingIcon={<Trophy className="w-4 h-4 text-primary shrink-0" aria-hidden />}
-            placeholder="Search leagues…"
+            placeholder={t("leagues.searchLeaguesPlaceholder")}
             className="w-full max-w-sm"
           />
         )}
@@ -610,7 +614,7 @@ export function LeagueTableScreen({ leagueSlug }: { leagueSlug?: string }) {
                     : "text-muted-foreground hover:text-foreground bg-transparent"
                 }`}
               >
-                Table
+                {t("leagues.table")}
               </button>
               <button
                 type="button"
@@ -622,7 +626,7 @@ export function LeagueTableScreen({ leagueSlug }: { leagueSlug?: string }) {
                     : "text-muted-foreground hover:text-foreground bg-transparent"
                 }`}
               >
-                Fixtures
+                {t("leagues.fixtures")}
               </button>
             </div>
 

@@ -1,21 +1,23 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Save } from "lucide-react";
 import { useGameSave } from "@/GameInterface/GameSaveProvider";
 import type { TrainingIntensity } from "@/types/developmentTypes";
 import { DEFAULT_MIN_ENERGY_TO_TRAIN, DEFAULT_TRAINING_INTENSITY } from "@/types/developmentTypes";
 import { updateSaveDevelopmentTraining } from "@/GameInterface/gameSession";
 
-const INTENSITY_OPTIONS: { value: TrainingIntensity; label: string; hint: string }[] = [
-  { value: "light",  label: "Light",  hint: "Lower load, gentler gains" },
-  { value: "normal", label: "Normal", hint: "Balanced" },
-  { value: "heavy",  label: "Heavy",  hint: "Stronger gains, more fatigue" },
-];
-
 export function DevelopmentTrainingConfig() {
+  const { t } = useTranslation();
   const { session, save, mergeSession, refresh } = useGameSave();
   const [minEnergy, setMinEnergy] = useState(DEFAULT_MIN_ENERGY_TO_TRAIN);
   const [intensity, setIntensity] = useState<TrainingIntensity>(DEFAULT_TRAINING_INTENSITY);
   const [saving, setSaving] = useState(false);
+
+  const INTENSITY_OPTIONS: { value: TrainingIntensity; label: string; hint: string }[] = useMemo(() => [
+    { value: "light",  label: t("development.intensityLight"),  hint: t("development.intensityLightHint") },
+    { value: "normal", label: t("development.intensityNormal"), hint: t("development.intensityNormalHint") },
+    { value: "heavy",  label: t("development.intensityHeavy"),  hint: t("development.intensityHeavyHint") },
+  ], [t]);
 
   useEffect(() => {
     const m = save?.min_energy_to_train ?? session?.min_energy_to_train ?? DEFAULT_MIN_ENERGY_TO_TRAIN;
@@ -54,17 +56,16 @@ export function DevelopmentTrainingConfig() {
   return (
     <div className="card-arcade rounded-xl p-4 border border-border/50">
       <h3 className="text-xs font-black font-display uppercase tracking-wider text-muted-foreground m-0 mb-3">
-        Training setup
+        {t("development.trainingSetupTitle")}
       </h3>
       <p className="text-[11px] text-muted-foreground m-0 mb-4 leading-relaxed">
-        Applies to your club on rest days: only players at or above the energy floor join the session; intensity
-        scales gains and fatigue.
+        {t("development.trainingSetupDescription")}
       </p>
 
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
           <label htmlFor="dev-min-energy" className="block text-[10px] font-bold uppercase tracking-wide text-muted-foreground mb-2">
-            Min energy to train
+            {t("development.minEnergyLabel")}
           </label>
           <div className="flex items-center gap-3">
             <input
@@ -79,12 +80,12 @@ export function DevelopmentTrainingConfig() {
             />
             <span className="text-sm font-black font-display tabular-nums w-10 text-right text-foreground">{minEnergy}</span>
           </div>
-          <p className="text-[10px] text-muted-foreground mt-1 m-0">0–100 fitness · players below skip the session</p>
+          <p className="text-[10px] text-muted-foreground mt-1 m-0">{t("development.minEnergyHint")}</p>
         </div>
 
         <div>
           <span className="block text-[10px] font-bold uppercase tracking-wide text-muted-foreground mb-2">
-            Intensity
+            {t("development.intensityLabel")}
           </span>
           <div className="flex flex-wrap gap-1.5">
             {INTENSITY_OPTIONS.map((opt) => {
@@ -112,7 +113,7 @@ export function DevelopmentTrainingConfig() {
 
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border/40 pt-4">
         <p className="text-[10px] text-muted-foreground m-0">
-          {dirty ? "You have unsaved changes." : "Saved to your career file."}
+          {dirty ? t("development.unsavedChanges") : t("development.savedToFile")}
         </p>
         <button
           type="button"
@@ -121,7 +122,7 @@ export function DevelopmentTrainingConfig() {
           className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-primary text-primary-foreground font-black text-xs uppercase tracking-widest glow-primary hover:scale-[1.02] active:scale-[0.98] transition-transform border-0 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:scale-100 disabled:hover:scale-100"
         >
           <Save className="w-3.5 h-3.5 shrink-0" strokeWidth={2.5} />
-          {saving ? "Saving…" : "Save"}
+          {saving ? t("development.savingButton") : t("development.saveButton")}
         </button>
       </div>
     </div>

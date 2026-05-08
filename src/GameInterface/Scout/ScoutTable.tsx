@@ -1,4 +1,5 @@
 import { useState, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { ChevronUp, ChevronDown, UserPlus, Tag } from "lucide-react";
 import type { ScoutFilterState } from "@/GameInterface/Scout/scoutFilterState";
 import type { DisplayPlayer, StatusLevel } from "@/GameInterface/playerHelpers";
@@ -31,6 +32,7 @@ interface Props {
 }
 
 export function ScoutTable({ filters, players, loading, filtering, mySquadId, onOffer, sellListedIds = new Set() }: Props) {
+  const { t } = useTranslation();
   const [sortKey, setSortKey] = useState<string>("avg");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
 
@@ -82,7 +84,7 @@ export function ScoutTable({ filters, players, loading, filtering, mySquadId, on
   if (loading) {
     return (
       <div className="flex-1 card-arcade rounded-xl flex items-center justify-center p-12">
-        <p className="text-muted-foreground text-sm m-0">Loading players...</p>
+        <p className="text-muted-foreground text-sm m-0">{t("scout.table.loadingPlayers")}</p>
       </div>
     );
   }
@@ -91,7 +93,7 @@ export function ScoutTable({ filters, players, loading, filtering, mySquadId, on
     return (
       <div className="flex-1 card-arcade rounded-xl flex flex-col items-center justify-center gap-3 p-12">
         <div className="w-8 h-8 rounded-full border-2 border-primary border-t-transparent animate-spin" />
-        <p className="text-muted-foreground text-sm m-0">Applying filters…</p>
+        <p className="text-muted-foreground text-sm m-0">{t("scout.table.applyingFilters")}</p>
       </div>
     );
   }
@@ -100,7 +102,7 @@ export function ScoutTable({ filters, players, loading, filtering, mySquadId, on
     <div className="flex-1 card-arcade rounded-xl overflow-hidden flex flex-col">
       <div className="px-4 py-3 bg-muted/20 border-b border-border flex items-center justify-between">
         <span className="text-xs text-muted-foreground font-semibold uppercase tracking-wider">
-          Found <span className="text-primary font-black font-display">{filteredPlayers.length}</span> players
+          {t("scout.table.foundPlayers", { count: filteredPlayers.length })}
         </span>
       </div>
 
@@ -120,13 +122,13 @@ export function ScoutTable({ filters, players, loading, filtering, mySquadId, on
               ))}
           </button>
         ))}
-        <div className="w-20 px-3 py-3 text-center">Action</div>
+        <div className="w-20 px-3 py-3 text-center">{t("scout.table.action")}</div>
       </div>
 
       <div className="flex-1 overflow-y-auto">
         {sortedPlayers.length === 0 ? (
           <div className="flex items-center justify-center h-32 text-muted-foreground text-sm font-medium">
-            No players found matching your criteria
+            {t("scout.table.noPlayersFound")}
           </div>
         ) : (
           sortedPlayers.map((player, index) => (
@@ -145,7 +147,7 @@ export function ScoutTable({ filters, players, loading, filtering, mySquadId, on
               </div>
               <div className="px-3 py-2.5 flex-1 min-w-[140px] font-semibold truncate flex items-center gap-1.5">
                 {sellListedIds.has(player.id) && (
-                  <Tag className="w-3 h-3 text-primary shrink-0" title="For sale" />
+                  <Tag className="w-3 h-3 text-primary shrink-0" title={t("scout.table.forSale")} />
                 )}
                 {player.leagueSlug && player.clubSlug ? (
                   <a
@@ -197,7 +199,7 @@ export function ScoutTable({ filters, players, loading, filtering, mySquadId, on
                     e.stopPropagation();
                     onOffer?.(player);
                   }}
-                  title={!!mySquadId && player.squadId === mySquadId ? "Your player" : "Make an offer"}
+                  title={!!mySquadId && player.squadId === mySquadId ? t("scout.table.yourPlayer") : t("scout.table.makeAnOffer")}
                   className={`flex items-center gap-1.5 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider border rounded-lg transition-all ${
                     !!mySquadId && player.squadId === mySquadId
                       ? "bg-muted/30 text-muted-foreground border-border cursor-not-allowed opacity-60"
@@ -205,7 +207,7 @@ export function ScoutTable({ filters, players, loading, filtering, mySquadId, on
                   }`}
                 >
                   <UserPlus className="w-3 h-3" />
-                  Offer
+                  {t("scout.table.offer")}
                 </button>
               </div>
             </div>
@@ -216,6 +218,8 @@ export function ScoutTable({ filters, players, loading, filtering, mySquadId, on
   );
 }
 
+// Note: These strings are not translated here because this is a helper outside the React component.
+// For production, consider moving this to a helper function that accepts `t` as parameter.
 const statusLabels: Record<StatusLevel, string> = { 1: "Bad", 2: "Poor", 3: "OK", 4: "Good", 5: "Top" };
 const statusColors: Record<StatusLevel, string> = {
   1: "bg-destructive/20 text-destructive border-destructive/40",

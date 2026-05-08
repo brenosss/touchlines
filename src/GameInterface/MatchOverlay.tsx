@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { DEFAULT_TEAM_KIT_HEX } from "@/GameInterface/matchTeamColors";
 
 interface Props {
@@ -9,13 +10,14 @@ interface Props {
 }
 
 export function MatchOverlay({ kind, score, kitColorA, kitColorB }: Props) {
+  const { t } = useTranslation();
   if (!kind) return null;
 
   const a = kitColorA ?? DEFAULT_TEAM_KIT_HEX.A;
   const b = kitColorB ?? DEFAULT_TEAM_KIT_HEX.B;
 
-  const title = kind === "halfTime" ? "Half Time" : "Full Time";
-  const subtitle = kind === "halfTime" ? "Second half starting soon…" : "Match over";
+  const title = kind === "halfTime" ? t("matchOverlay.halfTime") : t("matchOverlay.fullTime");
+  const subtitle = kind === "halfTime" ? t("matchOverlay.secondHalfStarting") : t("matchOverlay.matchOver");
 
   return (
     <div className="fixed inset-0 flex items-center justify-center z-50 pointer-events-none">

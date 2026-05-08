@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { useTranslation } from "react-i18next";
 import { ClubSidebar } from "@/GameInterface/Dashboard/ClubSidebar";
 import { SquadTable } from "@/GameInterface/Dashboard/SquadTable";
 import { WeekCalendar } from "@/GameInterface/Dashboard/WeekCalendar";

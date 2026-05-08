@@ -1,4 +1,5 @@
 import { useState, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { Trophy, Dumbbell, ChevronLeft, ChevronRight, Moon } from "lucide-react";
 import type { Fixture } from "@/types/calendarTypes";
 import type { LeagueData } from "@/types/playerTypes";
@@ -6,6 +7,8 @@ import { teamDisplayNameFromLeagues } from "@/GameInterface/teamDisplayName";
 
 const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
 const MONTH_NAMES = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"] as const;
+
+// Note: day names and month names are date/time localization, not translatable strings
 
 type MatchOutcome = "W" | "D" | "L";
 type DayEventType = "match" | "training" | "rest";
@@ -50,6 +53,7 @@ interface Props {
 }
 
 export function WeekCalendar({ fixtures, restDays, mySquadId, currentDate, leagues, onToggleDayType }: Props) {
+  const { t } = useTranslation();
   const [weekOffset, setWeekOffset] = useState(0);
   const restSet = useMemo(() => new Set(restDays), [restDays]);
 
@@ -84,10 +88,10 @@ export function WeekCalendar({ fixtures, restDays, mySquadId, currentDate, leagu
         ({ label, outcome } = matchEventLabel(myFixture, opponentName, isHome));
       } else if (isRest) {
         eventType = "rest";
-        label = "Rest Day";
+        label = t("weekCalendar.restDay");
       } else {
         eventType = "training";
-        label = "Training";
+        label = t("weekCalendar.training");
       }
 
       return {
@@ -115,7 +119,7 @@ export function WeekCalendar({ fixtures, restDays, mySquadId, currentDate, leagu
     <div className="h-full flex flex-col">
       <div className="flex items-center justify-between mb-1">
         <h3 className="text-sm font-black text-foreground font-display uppercase tracking-wider m-0">
-          Week Schedule
+          {t("weekCalendar.weekSchedule")}
         </h3>
         <div className="flex items-center gap-1">
           <button
@@ -176,7 +180,7 @@ export function WeekCalendar({ fixtures, restDays, mySquadId, currentDate, leagu
                 </div>
                 {day.isToday && (
                   <span className="text-[10px] font-black text-primary-foreground bg-primary px-2 py-0.5 rounded-md uppercase tracking-wider">
-                    Today
+                    {t("weekCalendar.today")}
                   </span>
                 )}
               </div>
@@ -192,12 +196,12 @@ export function WeekCalendar({ fixtures, restDays, mySquadId, currentDate, leagu
                     ? () => onToggleDayType(day.dateStr, day.eventType === "rest" ? "training" : "rest")
                     : undefined
                 }
-                title={day.isToggleable ? (day.eventType === "rest" ? "Switch to Training" : "Switch to Rest") : undefined}
+                title={day.isToggleable ? (day.eventType === "rest" ? t("weekCalendar.switchToTraining") : t("weekCalendar.switchToRest")) : undefined}
               >
                 <Icon className="w-3.5 h-3.5 shrink-0" />
                 <span className="truncate min-w-0 flex-1">{day.label}</span>
                 {day.isToggleable && (
-                  <span className="text-[9px] opacity-50 shrink-0">tap to switch</span>
+                  <span className="text-[9px] opacity-50 shrink-0">{t("weekCalendar.tapToSwitch")}</span>
                 )}
               </div>
             </div>
@@ -209,15 +213,15 @@ export function WeekCalendar({ fixtures, restDays, mySquadId, currentDate, leagu
         <div className="grid grid-cols-3 gap-2 text-[10px]">
           <div className="flex items-center gap-1.5">
             <Trophy className="w-3 h-3 text-primary" />
-            <span className="text-muted-foreground font-medium">Match</span>
+            <span className="text-muted-foreground font-medium">{t("weekCalendar.match")}</span>
           </div>
           <div className="flex items-center gap-1.5">
             <Dumbbell className="w-3 h-3 text-muted-foreground" />
-            <span className="text-muted-foreground font-medium">Training</span>
+            <span className="text-muted-foreground font-medium">{t("weekCalendar.training")}</span>
           </div>
           <div className="flex items-center gap-1.5">
             <Moon className="w-3 h-3 text-indigo-400" />
-            <span className="text-muted-foreground font-medium">Rest</span>
+            <span className="text-muted-foreground font-medium">{t("weekCalendar.restDay")}</span>
           </div>
         </div>
       </div>

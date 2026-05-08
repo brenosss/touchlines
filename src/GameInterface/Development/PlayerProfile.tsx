@@ -1,6 +1,7 @@
+import { useTranslation } from "react-i18next";
 import { User, TrendingUp, TrendingDown, Minus } from "lucide-react";
 
-export type AgePhase = "Developing" | "Approaching Peak" | "At Peak" | "Declining";
+export type AgePhase = "developing" | "approachingPeak" | "atPeak" | "declining";
 export type DevStatus = "improving" | "stable" | "declining";
 
 interface PlayerProfileProps {
@@ -14,21 +15,24 @@ interface PlayerProfileProps {
 }
 
 /** Shared with Development squad list — age band (not DP-based improving/stable). */
-export const AGE_PHASE_DISPLAY: Record<AgePhase, { label: string; color: string }> = {
-  Developing:         { label: "Developing",        color: "text-blue-400" },
-  "Approaching Peak": { label: "Approaching Peak",   color: "text-yellow-400" },
-  "At Peak":          { label: "At Peak",            color: "text-muted-foreground" },
-  Declining:          { label: "Declining",          color: "text-red-400" },
-};
+export const getAgePhaseDisplay = (t: (key: string) => string): Record<AgePhase, { label: string; color: string }> => ({
+  developing:         { label: t("developmentScreen.agePhases.developing"),      color: "text-blue-400" },
+  approachingPeak:    { label: t("developmentScreen.agePhases.approachingPeak"), color: "text-yellow-400" },
+  atPeak:             { label: t("developmentScreen.agePhases.atPeak"),          color: "text-muted-foreground" },
+  declining:          { label: t("developmentScreen.agePhases.declining"),       color: "text-red-400" },
+});
 
-const statusConfig: Record<DevStatus, { label: string; icon: typeof TrendingUp; color: string }> = {
-  improving: { label: "Improving", icon: TrendingUp,  color: "text-green-400" },
-  stable:    { label: "Stable",    icon: Minus,       color: "text-muted-foreground" },
-  declining: { label: "Declining", icon: TrendingDown, color: "text-red-400" },
-};
+const getStatusConfig = (t: (key: string) => string): Record<DevStatus, { label: string; icon: typeof TrendingUp; color: string }> => ({
+  improving: { label: t("development.statusLabels.improving"), icon: TrendingUp,  color: "text-green-400" },
+  stable:    { label: t("development.statusLabels.stable"),    icon: Minus,       color: "text-muted-foreground" },
+  declining: { label: t("development.statusLabels.declining"), icon: TrendingDown, color: "text-red-400" },
+});
 
 export function PlayerProfile({ player }: PlayerProfileProps) {
-  const phase = AGE_PHASE_DISPLAY[player.agePhase];
+  const { t } = useTranslation();
+  const agePhaseDisplay = getAgePhaseDisplay(t);
+  const phase = agePhaseDisplay[player.agePhase];
+  const statusConfig = getStatusConfig(t);
   const status = statusConfig[player.developmentStatus];
   const StatusIcon = status.icon;
 
@@ -46,11 +50,11 @@ export function PlayerProfile({ player }: PlayerProfileProps) {
 
       <div className="grid grid-cols-2 gap-3">
         <div className="bg-background/50 rounded-lg p-3 border border-border/30">
-          <p className="text-xs text-muted-foreground uppercase tracking-wider mb-1 m-0">Age</p>
+          <p className="text-xs text-muted-foreground uppercase tracking-wider mb-1 m-0">{t("development.profileAge")}</p>
           <p className="text-2xl font-bold font-display m-0">{player.age}</p>
         </div>
         <div className="bg-background/50 rounded-lg p-3 border border-border/30">
-          <p className="text-xs text-muted-foreground uppercase tracking-wider mb-1 m-0">Phase</p>
+          <p className="text-xs text-muted-foreground uppercase tracking-wider mb-1 m-0">{t("development.profilePhase")}</p>
           <p className={`text-sm font-bold m-0 ${phase.color}`}>{phase.label}</p>
         </div>
       </div>
@@ -58,7 +62,7 @@ export function PlayerProfile({ player }: PlayerProfileProps) {
       <div className="mt-4 rounded-lg p-4 bg-background/50 border border-border/30">
         <div className="flex items-center justify-between">
           <div>
-            <p className="text-xs text-muted-foreground uppercase tracking-wider mb-1 m-0">Development Status</p>
+            <p className="text-xs text-muted-foreground uppercase tracking-wider mb-1 m-0">{t("development.profileStatus")}</p>
             <p className={`text-lg font-bold m-0 ${status.color}`}>{status.label}</p>
           </div>
           <div className="w-12 h-12 rounded-full border border-border/40 bg-muted/20 flex items-center justify-center">

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Loader2, Tag, Trash2 } from "lucide-react";
 import { loadSession } from "@/GameInterface/gameSession";
 import type { SellCandidate } from "@/types/transferMarketTypes";
@@ -6,6 +7,7 @@ import type { RosterPlayer, Squad } from "@/types/playerTypes";
 import { getMainRole, getPositionColor, MAIN_ROLE_ABBR } from "@/GameInterface/positionHelpers";
 
 export function MySellList() {
+  const { t } = useTranslation();
   const session = loadSession();
   const saveId = session?.saveId;
   const leagueSlug = session?.leagueSlug;
@@ -37,7 +39,7 @@ export function MySellList() {
       setCandidates(list);
       setSquad(sq);
     } catch {
-      setError("Something went wrong loading your list.");
+      setError(t("transfers.mySellList.loadingError"));
     } finally {
       setLoading(false);
     }
@@ -61,7 +63,7 @@ export function MySellList() {
       const { playerSellList } = (await res.json()) as { playerSellList: SellCandidate[] };
       setCandidates(playerSellList);
     } catch {
-      setError("Could not update the list. Try again.");
+      setError(t("transfers.mySellList.updateError"));
     } finally {
       setRemovingId(null);
     }
@@ -70,7 +72,7 @@ export function MySellList() {
   if (!session) {
     return (
       <div className="card-arcade rounded-xl p-12 border-glow text-center">
-        <p className="text-muted-foreground text-sm m-0">No save loaded.</p>
+        <p className="text-muted-foreground text-sm m-0">{t("transfers.mySellList.noSaveLoaded")}</p>
       </div>
     );
   }
@@ -79,7 +81,7 @@ export function MySellList() {
     return (
       <div className="card-arcade rounded-xl p-12 text-center flex flex-col items-center gap-3">
         <Loader2 className="w-8 h-8 text-primary animate-spin" aria-hidden />
-        <p className="text-muted-foreground text-sm m-0">Loading your sell list…</p>
+        <p className="text-muted-foreground text-sm m-0">{t("transfers.mySellList.loading")}</p>
       </div>
     );
   }
@@ -93,7 +95,7 @@ export function MySellList() {
           onClick={() => void load()}
           className="text-sm font-bold text-primary hover:underline cursor-pointer"
         >
-          Retry
+          {t("transfers.mySellList.retry")}
         </button>
       </div>
     );
@@ -104,8 +106,8 @@ export function MySellList() {
       <div className="card-arcade rounded-xl p-12 border-glow text-center space-y-2">
         <Tag className="w-10 h-10 mx-auto text-muted-foreground opacity-50" aria-hidden />
         <p className="text-muted-foreground text-sm m-0 max-w-md mx-auto">
-          No players listed for sale. Open the dashboard, pick a player in your squad, and use{" "}
-          <strong className="text-foreground">List for sale</strong> to add them here.
+          {t("transfers.mySellList.instructions.part1")}{" "}
+          <strong className="text-foreground">{t("transfers.mySellList.instructions.listForSale")}</strong> {t("transfers.mySellList.instructions.part2")}
         </p>
       </div>
     );
@@ -123,7 +125,7 @@ export function MySellList() {
         <div className="w-8 h-8 rounded-lg bg-primary/20 flex items-center justify-center">
           <Tag className="w-4 h-4 text-primary" />
         </div>
-        <h3 className="font-bold uppercase tracking-wider text-foreground m-0">Listed for sale</h3>
+        <h3 className="font-bold uppercase tracking-wider text-foreground m-0">{t("transfers.mySellList.listedForSale")}</h3>
         <span className="ml-auto text-xs bg-muted px-2 py-1 rounded-full text-muted-foreground">{candidates.length}</span>
       </div>
       <ul className="divide-y divide-border m-0 p-0 list-none">
@@ -149,7 +151,7 @@ export function MySellList() {
                   {name}
                 </a>
                 <p className="text-[11px] text-muted-foreground m-0 mt-0.5">
-                  Selling priority {Math.round(c.priority * 100)}%
+                  {t("transfers.mySellList.sellingPriority")} {Math.round(c.priority * 100)}%
                 </p>
               </div>
               <button

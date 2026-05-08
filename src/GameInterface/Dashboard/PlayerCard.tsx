@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import type { DisplayPlayer } from "@/GameInterface/playerHelpers";
 import type { PlayerStatsRecord } from "@/types/playerTypes";
 import { ATTRIBUTE_LABELS } from "@/GameInterface/AttributeLabels";
@@ -20,18 +21,6 @@ const STAT_ABBR: Partial<Record<keyof PlayerStatsRecord, string>> = {
   reflex:       "REF",
   jump:         "JMP",
 };
-
-const STAT_GROUPS: { label: string; keys: (keyof PlayerStatsRecord)[] }[] = [
-  { label: "Attack",  keys: ["finishing", "strength", "dribbling"] },
-  { label: "Speed",   keys: ["speed", "acceleration", "stamina"] },
-  { label: "Passing", keys: ["passing", "vision"] },
-  { label: "Defense", keys: ["pressing", "tackling"] },
-];
-
-/** Dashboard card: matches GK weights in roles.json (reflex, jump, passing). */
-const GK_STAT_GROUPS: { label: string; keys: (keyof PlayerStatsRecord)[] }[] = [
-  { label: "Goalkeeping", keys: ["reflex", "jump", "passing"] },
-];
 
 function StatBar({
   statKey,
@@ -101,8 +90,21 @@ export function PlayerCard({
   player: DisplayPlayer;
   layout?: "narrow" | "wide";
 }) {
+  const { t } = useTranslation();
   const mainRole = getMainRole(player.pos);
   const posColor = MAIN_ROLE_BADGE_CLASSES[mainRole] ?? "bg-muted/20 text-muted-foreground border-border";
+
+  const STAT_GROUPS: { label: string; keys: (keyof PlayerStatsRecord)[] }[] = [
+    { label: t("dashboard.playerCard.attack"),  keys: ["finishing", "strength", "dribbling"] },
+    { label: t("dashboard.playerCard.speed"),   keys: ["speed", "acceleration", "stamina"] },
+    { label: t("dashboard.playerCard.passing"), keys: ["passing", "vision"] },
+    { label: t("dashboard.playerCard.defense"), keys: ["pressing", "tackling"] },
+  ];
+
+  const GK_STAT_GROUPS: { label: string; keys: (keyof PlayerStatsRecord)[] }[] = [
+    { label: t("dashboard.playerCard.goalkeeping"), keys: ["reflex", "jump", "passing"] },
+  ];
+
   const statGroups = mainRole === "GK" ? GK_STAT_GROUPS : STAT_GROUPS;
   const paceStat = mainRole === "GK" ? player.stats.reflex : player.stats.speed;
   const heroTint = paceStat >= 7 ? "rgba(163,230,53,0.14)" : "rgba(96,165,250,0.14)";
@@ -134,7 +136,7 @@ export function PlayerCard({
                 {MAIN_ROLE_ABBR[mainRole]}
               </span>
               <span className="text-xs text-muted-foreground">
-                {player.preferredFoot === "right" ? "Right" : "Left"} foot · {player.age} years
+                {player.preferredFoot === "right" ? t("dashboard.playerCard.rightFoot") : t("dashboard.playerCard.leftFoot")} foot · {player.age} {t("dashboard.playerCard.yearsOld")}
               </span>
             </div>
           </div>
@@ -147,22 +149,22 @@ export function PlayerCard({
           <div className="p-6 md:p-8 space-y-6 border-b lg:border-b-0 lg:border-r border-border/50">
             <div className="grid grid-cols-3 gap-4">
               <div className="card-arcade rounded-xl p-4 text-center border border-border/50">
-                <p className="text-[10px] text-muted-foreground uppercase tracking-wider mb-1 m-0">Value</p>
+                <p className="text-[10px] text-muted-foreground uppercase tracking-wider mb-1 m-0">{t("dashboard.playerCard.value")}</p>
                 <p className={`text-lg md:text-xl font-black font-display m-0 ${ratingTextClass10(player.avg)}`}>{player.value}</p>
               </div>
               <div className="card-arcade rounded-xl p-4 text-center border border-border/50">
-                <p className="text-[10px] text-muted-foreground uppercase tracking-wider mb-1 m-0">Salary</p>
+                <p className="text-[10px] text-muted-foreground uppercase tracking-wider mb-1 m-0">{t("dashboard.playerCard.salary")}</p>
                 <p className="text-lg md:text-xl font-black text-foreground font-display m-0">{player.salary}</p>
               </div>
               <div className="card-arcade rounded-xl p-4 text-center border border-border/50">
-                <p className="text-[10px] text-muted-foreground uppercase tracking-wider mb-1 m-0">Energy</p>
+                <p className="text-[10px] text-muted-foreground uppercase tracking-wider mb-1 m-0">{t("dashboard.playerCard.energy")}</p>
                 <p className="text-lg md:text-xl font-black text-foreground font-display m-0">{player.energy}%</p>
               </div>
             </div>
           </div>
 
           <div className="p-6 md:p-8">
-            <p className="text-[10px] font-black text-muted-foreground uppercase tracking-widest mb-4">Attributes</p>
+            <p className="text-[10px] font-black text-muted-foreground uppercase tracking-widest mb-4">{t("dashboard.playerCard.attributes")}</p>
             <div className="grid sm:grid-cols-2 gap-x-8 gap-y-6">
               {statGroups.map((group) => (
                 <div key={group.label}>
@@ -207,7 +209,7 @@ export function PlayerCard({
               {MAIN_ROLE_ABBR[mainRole]}
             </span>
             <span className="text-[9px] text-muted-foreground">
-              {player.preferredFoot === "right" ? "R" : "L"} · {player.age}y
+              {player.preferredFoot === "right" ? t("dashboard.playerCard.rightFoot") : t("dashboard.playerCard.leftFoot")} · {player.age}y
             </span>
           </div>
         </div>
@@ -239,15 +241,15 @@ export function PlayerCard({
       {/* Footer: value / salary / energy */}
       <div className="px-4 pb-4 border-t border-border/50 pt-3 grid grid-cols-3 gap-2">
         <div className="text-center">
-          <p className="text-[9px] text-muted-foreground uppercase tracking-wider mb-0.5">Value</p>
+          <p className="text-[9px] text-muted-foreground uppercase tracking-wider mb-0.5">{t("dashboard.playerCard.value")}</p>
           <p className={`text-xs font-black font-display ${ratingTextClass10(player.avg)}`}>{player.value}</p>
         </div>
         <div className="text-center">
-          <p className="text-[9px] text-muted-foreground uppercase tracking-wider mb-0.5">Salary</p>
+          <p className="text-[9px] text-muted-foreground uppercase tracking-wider mb-0.5">{t("dashboard.playerCard.salary")}</p>
           <p className="text-xs font-black text-foreground font-display">{player.salary}</p>
         </div>
         <div className="text-center">
-          <p className="text-[9px] text-muted-foreground uppercase tracking-wider mb-0.5">Energy</p>
+          <p className="text-[9px] text-muted-foreground uppercase tracking-wider mb-0.5">{t("dashboard.playerCard.energy")}</p>
           <p className="text-xs font-black text-foreground font-display">{player.energy}%</p>
         </div>
       </div>

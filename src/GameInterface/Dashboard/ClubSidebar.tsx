@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { Shield, Zap, Tag, X } from "lucide-react";
 import { useState, useEffect } from "react";
 import type { Squad } from "@/types/playerTypes";
@@ -52,13 +53,14 @@ export function ClubSidebar({
   mySquadId,
   leagues,
 }: Props) {
+  const { t } = useTranslation();
   const money = `€${(session.budget / 1_000_000).toFixed(1)}M`;
   const playerCount = squad?.players.length ?? 0;
   const nextFixture = getNextFixture(fixtures, mySquadId, currentDate);
   const isHome = nextFixture ? nextFixture.home === mySquadId : false;
   const opponentId = nextFixture ? (isHome ? nextFixture.away : nextFixture.home) : "";
   const opponentName = nextFixture ? teamDisplayNameFromLeagues(opponentId, leagues) : "";
-  const venueLabel = nextFixture ? (isHome ? "Home" : "Away") : "";
+  const venueLabel = nextFixture ? (isHome ? t("dashboard.clubSidebar.home") : t("dashboard.clubSidebar.away")) : "";
 
   const [sellListIds, setSellListIds] = useState<Set<string>>(new Set());
   const [sellToggling, setSellToggling] = useState(false);
@@ -108,7 +110,7 @@ export function ClubSidebar({
         />
         <div className="mt-2 text-center">
           <p className="text-[10px] text-muted-foreground uppercase tracking-widest m-0">
-            Manager
+            {t("dashboard.clubSidebar.manager")}
           </p>
           <p className="text-sm text-primary font-bold m-0 mt-0.5">
             {session.manager?.name ?? "—"}
@@ -123,8 +125,8 @@ export function ClubSidebar({
       </div>
 
       <div className="grid grid-cols-2 gap-3">
-        <ConfidenceBar label="Board" value={75} />
-        <ConfidenceBar label="Fans" value={75} />
+        <ConfidenceBar label={t("dashboard.clubSidebar.board")} value={75} />
+        <ConfidenceBar label={t("dashboard.clubSidebar.fans")} value={75} />
       </div>
 
       {selectedPlayer && (
@@ -143,12 +145,12 @@ export function ClubSidebar({
             {isListed ? (
               <>
                 <X className="w-3.5 h-3.5" />
-                Remove from Sale
+                {t("dashboard.clubSidebar.removeFromSale")}
               </>
             ) : (
               <>
                 <Tag className="w-3.5 h-3.5" />
-                List for Sale
+                {t("dashboard.clubSidebar.listForSale")}
               </>
             )}
           </button>
@@ -158,12 +160,12 @@ export function ClubSidebar({
       <div className="mt-auto space-y-3">
         <div className="card-arcade rounded-xl p-4">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Budget</span>
+            <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider">{t("dashboard.clubSidebar.budget")}</span>
             <span className="text-lg font-black text-primary font-display">{money}</span>
           </div>
           <div className="flex items-center justify-between mt-1">
-            <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Squad</span>
-            <span className="text-sm font-bold text-foreground">{playerCount} players</span>
+            <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider">{t("dashboard.clubSidebar.squad")}</span>
+            <span className="text-sm font-bold text-foreground">{playerCount} {t("dashboard.clubSidebar.players")}</span>
           </div>
         </div>
 
@@ -171,12 +173,12 @@ export function ClubSidebar({
           <div className="flex items-center gap-2 mb-3">
             <Zap className="w-4 h-4 text-primary" />
             <span className="text-xs font-black text-primary uppercase tracking-wider font-display">
-              Next Match
+              {t("dashboard.clubSidebar.nextMatch")}
             </span>
           </div>
           {!nextFixture ? (
             <div className="text-center">
-              <p className="text-xs text-muted-foreground italic m-0">No match scheduled yet</p>
+              <p className="text-xs text-muted-foreground italic m-0">{t("dashboard.clubSidebar.noMatchScheduled")}</p>
             </div>
           ) : (
             <div className="flex items-start justify-between gap-3">
@@ -204,7 +206,7 @@ export function ClubSidebar({
           className="w-full py-3.5 bg-primary text-primary-foreground rounded-xl font-black uppercase tracking-wider transition-all hover:scale-[1.01] active:scale-[0.99] flex items-center justify-center gap-2 glow-primary cursor-pointer border-0 no-underline"
         >
           <Shield className="w-5 h-5" />
-          View Full Squad
+          {t("dashboard.clubSidebar.viewFullSquad")}
         </a>
       </div>
     </aside>

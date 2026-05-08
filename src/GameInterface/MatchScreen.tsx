@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useMemo, useCallback, lazy, Suspense } from "react";
+import { useTranslation } from "react-i18next";
 import type { Fixture } from "@/types/calendarTypes";
 import type { Squad } from "@/types/playerTypes";
 import { Pause, Play, BarChart3, Settings, ArrowRightLeft } from "lucide-react";
@@ -86,6 +87,7 @@ function assertSavedMyClubTactics(t: TacticsSave): void {
 }
 
 export function MatchScreen() {
+  const { t } = useTranslation();
   const [gameState, setGameState] = useState<GameState | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [teamAMeta, setTeamAMeta] = useState<TeamMeta | undefined>();
@@ -143,7 +145,7 @@ export function MatchScreen() {
   useEffect(() => {
     const session = loadSession();
     if (!session?.saveId) {
-      setLoadError("No active save — open the game from Continue or New Game first.");
+      setLoadError(t("match.noActiveSave"));
       return;
     }
 
@@ -459,7 +461,7 @@ export function MatchScreen() {
               className="flex items-center gap-2 px-4 py-2 rounded-lg bg-secondary/50 border border-border hover:border-primary/50 transition-all font-semibold text-sm cursor-pointer text-foreground"
             >
               {paused ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
-              {paused ? "Play" : "Pause"}
+              {paused ? t("match.play") : t("match.pause")}
             </button>
             <button
               onClick={() => setGameSpeed((s) => (s === 1 ? 2 : 1))}
@@ -482,7 +484,7 @@ export function MatchScreen() {
               }`}
             >
               <ArrowRightLeft className="w-4 h-4" />
-              Subs {gameState.subsRemainingA}/5
+              {t("match.subs", { remaining: gameState.subsRemainingA })}
             </button>
             <button
               onClick={() => setShowStats((s) => !s)}
@@ -493,7 +495,7 @@ export function MatchScreen() {
               }`}
             >
               <BarChart3 className="w-4 h-4" />
-              Stats
+              {t("nav.stats")}
             </button>
             <button
               onClick={() => setDebug((d) => !d)}
@@ -504,7 +506,7 @@ export function MatchScreen() {
               }`}
             >
               <Settings className="w-4 h-4" />
-              Debug
+              {t("match.debug")}
             </button>
           </div>
         </div>

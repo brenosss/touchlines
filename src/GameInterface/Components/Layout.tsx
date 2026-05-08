@@ -4,6 +4,7 @@ import { StatusBar } from "@/GameInterface/Components/StatusBar";
 import { DaySummaryModal } from "@/GameInterface/Components/DaySummaryModal";
 import { Modal } from "@/GameInterface/Components/Modal";
 import { InboxScreen } from "@/GameInterface/InboxScreen";
+import { SettingsOverlay } from "@/GameInterface/SettingsScreen";
 import { useAdvanceDay } from "@/GameInterface/useAdvanceDay";
 import { useGameSave } from "@/GameInterface/GameSaveProvider";
 import type { LeagueData } from "@/types/playerTypes";
@@ -13,6 +14,7 @@ export function Layout({ children }: { children: ReactNode }) {
   const { handleAdvanceDay, advancing, dayLog, dismissDayLog } = useAdvanceDay();
   const [leagues, setLeagues] = useState<LeagueData[]>([]);
   const [isInboxOpen, setIsInboxOpen] = useState(false);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
   useEffect(() => {
     void fetch("/api/leagues")
@@ -35,7 +37,10 @@ export function Layout({ children }: { children: ReactNode }) {
         {children}
       </main>
 
-      <StatusBar onOpenInbox={() => setIsInboxOpen(true)} />
+      <StatusBar
+        onOpenInbox={() => setIsInboxOpen(true)}
+        onOpenSettings={() => setIsSettingsOpen(true)}
+      />
 
       <Modal
         open={isInboxOpen}
@@ -45,6 +50,8 @@ export function Layout({ children }: { children: ReactNode }) {
       >
         <InboxScreen onClose={() => setIsInboxOpen(false)} />
       </Modal>
+
+      <SettingsOverlay open={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} />
 
       {dayLog && (
         <DaySummaryModal

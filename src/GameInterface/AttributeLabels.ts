@@ -1,7 +1,12 @@
 /**
  * Central definitions for player attribute labels and descriptions.
  * Use these in the UI for tooltips, stat panels, player cards, etc.
+ *
+ * For localized strings, prefer `useAttributeLabel(id)` / `useAttributeDescription(id)`
+ * which read from i18next. The constants below remain as English fallback.
  */
+
+import i18n from "@/i18n/i18n";
 
 export type AttributeId =
   | "passing"
@@ -120,12 +125,24 @@ export const ATTRIBUTE_GROUPS: { title: string; ids: AttributeId[] }[] = [
   },
 ];
 
-/** Get label text for an attribute id. */
+/** Get translated label text for an attribute id. */
 export function getAttributeLabel(id: AttributeId): string {
-  return ATTRIBUTE_LABELS[id].label;
+  return i18n.t(`attributes.${id}.label`, { defaultValue: ATTRIBUTE_LABELS[id].label });
 }
 
-/** Get description for an attribute id. */
+/** Get translated description for an attribute id. */
 export function getAttributeDescription(id: AttributeId): string {
-  return ATTRIBUTE_LABELS[id].description;
+  return i18n.t(`attributes.${id}.description`, { defaultValue: ATTRIBUTE_LABELS[id].description });
+}
+
+/** Translated label for an attribute group title (Technical / Mental / Physical / GK). */
+export function getAttributeGroupTitle(title: string): string {
+  const map: Record<string, string> = {
+    Technical: "attributes.groups.technical",
+    Mental: "attributes.groups.mental",
+    Physical: "attributes.groups.physical",
+    GK: "attributes.groups.gk",
+  };
+  const key = map[title];
+  return key ? i18n.t(key, { defaultValue: title }) : title;
 }

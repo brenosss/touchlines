@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   ArrowLeft,
   Check,
@@ -91,12 +92,13 @@ const countries: CountryEntry[] = Object.values(
   countriesRaw as Record<string, CountryEntry>,
 );
 
+// Steps labels will be set by component using t()
 const steps = [
-  { id: "database", label: "Select Database", icon: Database },
-  { id: "manager",  label: "Create Manager",  icon: UserRound },
-  { id: "country",  label: "Select Territory", icon: Globe },
-  { id: "club",     label: "Choose Club",     icon: Shield },
-  { id: "confirm",  label: "Confirm & Start", icon: Check },
+  { id: "database", icon: Database },
+  { id: "manager",  icon: UserRound },
+  { id: "country",  icon: Globe },
+  { id: "club",     icon: Shield },
+  { id: "confirm",  icon: Check },
 ] as const;
 
 const stripHtml = (s: string) => s.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
@@ -108,6 +110,7 @@ const OUTLINE_BUTTON =
   "inline-flex items-center justify-center gap-2 rounded-xl border border-border/60 bg-transparent text-muted-foreground hover:text-foreground hover:border-primary/40 transition-all font-bold uppercase tracking-wider cursor-pointer";
 
 export function NewGameWizard() {
+  const { t } = useTranslation();
   const [currentStep, setCurrentStep] = useState(0);
   const [selectedDatabase, setSelectedDatabase] = useState<DatabaseEntry | null>(
     databases.find((d) => d.playable) ?? null,
@@ -245,14 +248,17 @@ export function NewGameWizard() {
   }
 
   function footerSelectionLabel(): string {
+    const countryName = selectedCountry
+      ? t(`newGame.countries.${selectedCountry.slug}.name`, { defaultValue: selectedCountry.name })
+      : "";
     if (currentStep === 4 && selectedTeam) {
-      return `${selectedTeam.name} • ${selectedCountry?.name}`;
+      return `${selectedTeam.name} • ${countryName}`;
     }
     if (selectedTeam && currentStep >= 3) return selectedTeam.name;
-    if (selectedCountry && currentStep >= 2) return selectedCountry.name;
+    if (selectedCountry && currentStep >= 2) return countryName;
     if (manager.name && currentStep >= 1) return manager.name;
-    if (selectedDatabase) return selectedDatabase.name;
-    return "No selection";
+    if (selectedDatabase) return t(`newGame.databases.${selectedDatabase.id}.name`, { defaultValue: selectedDatabase.name });
+    return t("newGame.noSelection") ?? "No selection";
   }
 
   return (
@@ -261,10 +267,10 @@ export function NewGameWizard() {
       <div className="w-64 border-r border-border/30 bg-card/30 flex flex-col">
         <div className="p-6 border-b border-border/30">
           <p className="text-xs text-muted-foreground uppercase tracking-wider mb-1">
-            Phase 01: Origin
+            {t("newGame.phase01")}
           </p>
           <h2 className="text-xl font-black font-display text-primary uppercase">
-            Match Prep
+            {t("newGame.matchPrep")}
           </h2>
         </div>
 
@@ -275,6 +281,13 @@ export function NewGameWizard() {
               const isActive    = index === currentStep;
               const isCompleted = index <  currentStep;
               const isDisabled  = index >  currentStep;
+              const stepLabel = [
+                t("newGame.selectDatabase"),
+                t("newGame.createManager"),
+                t("newGame.selectTerritory"),
+                t("newGame.chooseClub"),
+                t("newGame.confirmStart"),
+              ][index];
 
               return (
                 <li key={step.id}>
@@ -300,7 +313,7 @@ export function NewGameWizard() {
                     >
                       {isCompleted ? <Check className="w-4 h-4" /> : <Icon className="w-4 h-4" />}
                     </div>
-                    <span className="font-semibold text-sm">{step.label}</span>
+                    <span className="font-semibold text-sm">{stepLabel}</span>
                   </button>
                 </li>
               );
@@ -314,8 +327,8 @@ export function NewGameWizard() {
               A+
             </div>
             <div>
-              <p className="text-xs text-muted-foreground uppercase">User Rank</p>
-              <p className="font-bold text-sm">Elite Tactician</p>
+              <p className="text-xs text-muted-foreground uppercase">{t("newGame.userRank")}</p>
+              <p className="font-bold text-sm">{t("newGame.eliteTactician")}</p>
             </div>
           </div>
         </div>
@@ -326,7 +339,7 @@ export function NewGameWizard() {
         <header className="h-14 border-b border-border/30 flex items-center justify-between px-6">
           <span className="font-black font-display text-primary text-lg italic">FUTSIM</span>
           <span className="text-xs text-muted-foreground uppercase tracking-wider">
-            Step {currentStep + 1} of {steps.length}
+            {t("newGame.step", { current: currentStep + 1, total: steps.length })}
           </span>
         </header>
 
@@ -387,12 +400,12 @@ export function NewGameWizard() {
         <footer className="h-20 border-t border-border/30 flex items-center justify-between px-6 bg-card/30">
           <button onClick={handleBack} className={`${OUTLINE_BUTTON} h-10 px-5 text-xs`}>
             <ArrowLeft className="w-4 h-4" />
-            Back
+            {t("common.back")}
           </button>
 
           <div className="text-center">
             <p className="text-xs text-muted-foreground uppercase tracking-wider">
-              Currently Selecting
+              {t("newGame.currently")}
             </p>
             <p className="text-sm font-semibold text-primary">{footerSelectionLabel()}</p>
           </div>
@@ -402,7 +415,7 @@ export function NewGameWizard() {
             disabled={!canAdvance || starting}
             className={`${PRIMARY_BUTTON} h-10 px-6 text-xs min-w-[200px]`}
           >
-            {currentStep === 4 ? (starting ? "Creating Save..." : "Start Career") : "Confirm Selection"}
+            {currentStep === 4 ? (starting ? t("newGame.creatingSeave") : t("newGame.startCareer")) : t("newGame.confirmSelection")}
             <Check className="w-4 h-4" />
           </button>
         </footer>
@@ -424,23 +437,23 @@ function DatabaseSelector({
   selected:  DatabaseEntry | null;
   onSelect: (db: DatabaseEntry) => void;
 }) {
+  const { t } = useTranslation();
   return (
     <div className="p-8 flex gap-8">
       <div className="flex-1">
         <div className="flex items-center gap-2 mb-2">
           <span className="w-2 h-2 rounded-full bg-primary animate-pulse" />
           <span className="text-xs font-semibold uppercase tracking-wider text-primary">
-            Data Source Terminal
+            {t("newGame.dataSourceTerminal")}
           </span>
         </div>
 
         <h1 className="text-4xl lg:text-5xl font-black font-display uppercase mb-4">
-          Select <span className="text-primary glow-text">Database</span>
+          {t("newGame.selectDatabaseTitle")} <span className="text-primary glow-text">Database</span>
         </h1>
 
         <p className="text-muted-foreground mb-8 max-w-xl">
-          Choose your data source. Each database contains different player rosters, ratings, and
-          competition structures.
+          {t("newGame.databaseDescription")}
         </p>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 max-w-3xl">
@@ -462,13 +475,13 @@ function DatabaseSelector({
               >
                 {db.isRecommended && (
                   <span className="absolute -top-2 right-4 px-2 py-0.5 text-[10px] font-bold uppercase bg-primary text-primary-foreground rounded">
-                    Recommended
+                    {t("newGame.recommended")}
                   </span>
                 )}
                 {locked && (
                   <span className="absolute top-3 right-3 flex items-center gap-1 text-[9px] font-black uppercase tracking-widest bg-black/70 text-muted-foreground px-2 py-0.5 rounded-full border border-border/30">
                     <Lock className="w-2.5 h-2.5" />
-                    Soon
+                    {t("newGame.soon")}
                   </span>
                 )}
 
@@ -484,7 +497,7 @@ function DatabaseSelector({
                   </div>
                   <div className="flex-1 min-w-0">
                     <h3 className={`font-bold truncate ${isSelected ? "text-primary" : ""}`}>
-                      {db.name}
+                      {t(`newGame.databases.${db.id}.name`, { defaultValue: db.name })}
                     </h3>
                     <div className="flex items-center gap-2 text-xs text-muted-foreground">
                       <User className="w-3 h-3" />
@@ -493,11 +506,11 @@ function DatabaseSelector({
                           db.creatorType === "official" ? "text-primary" : "text-blue-400"
                         }
                       >
-                        {db.creator}
+                        {t(`newGame.databases.${db.id}.creator`, { defaultValue: db.creator })}
                       </span>
                       {db.creatorType === "official" && (
                         <span className="px-1.5 py-0.5 text-[9px] font-bold uppercase bg-primary/20 text-primary rounded">
-                          Official
+                          {t("newGame.official")}
                         </span>
                       )}
                     </div>
@@ -505,13 +518,13 @@ function DatabaseSelector({
                 </div>
 
                 <p className="text-xs text-muted-foreground mb-4 line-clamp-2">
-                  {db.description}
+                  {t(`newGame.databases.${db.id}.description`, { defaultValue: db.description })}
                 </p>
 
                 <div className="grid grid-cols-3 gap-2 text-center">
-                  <Stat label="Countries" value={`${db.playableCountries}/${db.countries}`} />
-                  <Stat label="Leagues"   value={`${db.playableLeagues}/${db.leagues}`} />
-                  <Stat label="Players"   value={`${(db.players / 1000).toFixed(1)}K`} />
+                  <Stat label={t("newGame.countries")} value={`${db.playableCountries}/${db.countries}`} />
+                  <Stat label={t("newGame.leagues")}   value={`${db.playableLeagues}/${db.leagues}`} />
+                  <Stat label={t("newGame.players")}   value={`${(db.players / 1000).toFixed(1)}K`} />
                 </div>
               </button>
             );
@@ -535,35 +548,35 @@ function DatabaseSelector({
                   <Database className="w-6 h-6" />
                 </div>
                 <div>
-                  <h3 className="font-black font-display uppercase">{selected.name}</h3>
+                  <h3 className="font-black font-display uppercase">{t(`newGame.databases.${selected.id}.name`, { defaultValue: selected.name })}</h3>
                   <p className="text-xs text-muted-foreground">v{selected.version}</p>
                 </div>
               </div>
             </div>
 
             <div className="p-5 space-y-4">
-              <DetailRow icon={Calendar} label="Start Date" value={selected.startDate} />
-              <DetailRow icon={User}     label="Creator"    value={selected.creator} />
-              <DetailRow icon={Trophy}   label="Last Updated" value={selected.lastUpdated} />
+              <DetailRow icon={Calendar} label={t("newGame.startDate")}    value={selected.startDate} />
+              <DetailRow icon={User}     label={t("newGame.creator")}      value={t(`newGame.databases.${selected.id}.creator`, { defaultValue: selected.creator })} />
+              <DetailRow icon={Trophy}   label={t("newGame.lastUpdated")}  value={selected.lastUpdated} />
             </div>
 
             <div className="p-5 border-t border-border/30">
               <h4 className="text-xs font-semibold uppercase tracking-wider text-primary mb-3">
-                Database Contents
+                {t("newGame.databaseContents")}
               </h4>
               <div className="space-y-2">
-                <Row label="Total Countries"     value={selected.countries.toString()} />
-                <Row label="Playable Countries"  value={selected.playableCountries.toString()} primary />
-                <Row label="Total Leagues"       value={selected.leagues.toString()} />
-                <Row label="Playable Leagues"    value={selected.playableLeagues.toString()} primary />
-                <Row label="Total Players"       value={selected.players.toLocaleString()} />
+                <Row label={t("newGame.totalCountries")}     value={selected.countries.toString()} />
+                <Row label={t("newGame.playableCountries")}  value={selected.playableCountries.toString()} primary />
+                <Row label={t("newGame.totalLeagues")}       value={selected.leagues.toString()} />
+                <Row label={t("newGame.playableLeagues")}    value={selected.playableLeagues.toString()} primary />
+                <Row label={t("newGame.totalPlayers")}       value={selected.players.toLocaleString()} />
               </div>
             </div>
           </div>
         ) : (
           <div className="sticky top-8 card-arcade rounded-xl p-8 text-center">
             <Database className="w-12 h-12 text-muted-foreground/30 mx-auto mb-4" />
-            <p className="text-muted-foreground text-sm">Select a database to view details</p>
+            <p className="text-muted-foreground text-sm">{t("newGame.selectDatabaseDetail")}</p>
           </div>
         )}
       </div>
@@ -590,35 +603,35 @@ function ManagerCreator({
   manager:  ManagerData;
   onUpdate: (m: ManagerData) => void;
 }) {
+  const { t } = useTranslation();
   return (
     <div className="p-8 flex gap-8">
       <div className="flex-1 max-w-3xl">
         <div className="flex items-center gap-2 mb-2">
           <span className="w-2 h-2 rounded-full bg-primary animate-pulse" />
           <span className="text-xs font-semibold uppercase tracking-wider text-primary">
-            Identity Configuration
+            {t("newGame.identityConfiguration")}
           </span>
         </div>
 
         <h1 className="text-4xl lg:text-5xl font-black font-display uppercase mb-4">
-          Create Your <span className="text-primary glow-text">Manager</span>
+          {t("newGame.createManagerTitle")} <span className="text-primary glow-text">Manager</span>
         </h1>
 
         <p className="text-muted-foreground mb-8 max-w-xl">
-          Define your managerial identity. Your background will influence your starting attributes
-          and how players and boards perceive you.
+          {t("newGame.managerDescription")}
         </p>
 
         {/* Name */}
         <div className="mb-8">
           <label className="block text-xs font-semibold uppercase tracking-wider text-primary mb-3">
-            Manager Name
+            {t("newGame.managerName")}
           </label>
           <input
             type="text"
             value={manager.name}
             onChange={(e) => onUpdate({ ...manager, name: e.target.value })}
-            placeholder="Enter your name..."
+            placeholder={t("newGame.enterName")}
             className="w-full max-w-md bg-card/50 border border-border/50 rounded-xl px-5 py-4 text-lg font-semibold placeholder:text-muted-foreground/50 focus:outline-none focus:border-primary/50 focus:ring-1 focus:ring-primary/20 transition-all"
           />
         </div>
@@ -626,7 +639,7 @@ function ManagerCreator({
         {/* Nationality */}
         <div className="mb-8">
           <label className="block text-xs font-semibold uppercase tracking-wider text-primary mb-3">
-            Nationality
+            {t("newGame.nationality")}
           </label>
           <div className="flex flex-wrap gap-2">
             {MANAGER_NATIONALITIES.map((nat) => {
@@ -654,7 +667,7 @@ function ManagerCreator({
                   <span
                     className={`text-sm font-semibold ${isSelected ? "text-primary" : ""}`}
                   >
-                    {nat.name}
+                    {t(`newGame.nationalities.${nat.id}`, { defaultValue: nat.name })}
                   </span>
                 </button>
               );
@@ -665,7 +678,7 @@ function ManagerCreator({
         {/* Background */}
         <div>
           <label className="block text-xs font-semibold uppercase tracking-wider text-primary mb-3">
-            Career Background
+            {t("newGame.careerBackground")}
           </label>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {MANAGER_BACKGROUNDS.map((bg) => {
@@ -693,12 +706,12 @@ function ManagerCreator({
                     </div>
                     <div className="flex-1">
                       <h3 className={`font-bold ${isSelected ? "text-primary" : ""}`}>
-                        {bg.name}
+                        {t(`newGame.backgrounds.${bg.id}.name`, { defaultValue: bg.name })}
                       </h3>
                     </div>
                   </div>
                   <p className="text-xs text-muted-foreground mb-3 line-clamp-2">
-                    {bg.description}
+                    {t(`newGame.backgrounds.${bg.id}.description`, { defaultValue: bg.description })}
                   </p>
                   <div className="flex flex-wrap gap-1">
                     {bg.bonuses.map((bonus, i) => (
@@ -706,7 +719,7 @@ function ManagerCreator({
                         key={i}
                         className="px-2 py-0.5 text-[10px] font-semibold uppercase rounded bg-background/50 text-muted-foreground"
                       >
-                        {bonus}
+                        {t(`newGame.backgrounds.${bg.id}.bonuses.${i}`, { defaultValue: bonus })}
                       </span>
                     ))}
                   </div>
@@ -736,7 +749,7 @@ function ManagerCreator({
               )}
             </div>
             <h3 className="font-black font-display text-xl uppercase text-center">
-              {manager.name || "Your Name"}
+              {manager.name || t("newGame.yourName")}
             </h3>
             {manager.nationality && (
               <div className="flex items-center gap-2 mt-2">
@@ -745,7 +758,7 @@ function ManagerCreator({
                   style={{ width: "1.25rem", height: "0.75rem", borderRadius: "2px" }}
                 />
                 <span className="text-xs text-muted-foreground">
-                  {manager.nationality.name}
+                  {t(`newGame.nationalities.${manager.nationality.id}`, { defaultValue: manager.nationality.name })}
                 </span>
               </div>
             )}
@@ -754,21 +767,21 @@ function ManagerCreator({
           {manager.background ? (
             <div className="p-5">
               <h4 className="text-xs font-semibold uppercase tracking-wider text-primary mb-3">
-                Background
+                {t("newGame.background")}
               </h4>
-              <p className="font-bold mb-2">{manager.background.name}</p>
+              <p className="font-bold mb-2">{t(`newGame.backgrounds.${manager.background.id}.name`, { defaultValue: manager.background.name })}</p>
               <p className="text-xs text-muted-foreground leading-relaxed mb-4">
-                {manager.background.description}
+                {t(`newGame.backgrounds.${manager.background.id}.description`, { defaultValue: manager.background.description })}
               </p>
 
               <h4 className="text-xs font-semibold uppercase tracking-wider text-primary mb-2">
-                Starting Bonuses
+                {t("newGame.startingBonuses")}
               </h4>
               <ul className="space-y-1 list-none p-0 m-0">
-                {manager.background.bonuses.map((bonus, i) => (
+                {manager.background!.bonuses.map((bonus, i) => (
                   <li key={i} className="flex items-center gap-2 text-sm">
                     <Check className="w-3 h-3 text-primary" />
-                    <span>{bonus}</span>
+                    <span>{t(`newGame.backgrounds.${manager.background!.id}.bonuses.${i}`, { defaultValue: bonus })}</span>
                   </li>
                 ))}
               </ul>
@@ -777,7 +790,7 @@ function ManagerCreator({
             <div className="p-8 text-center">
               <UserRound className="w-12 h-12 text-muted-foreground/30 mx-auto mb-4" />
               <p className="text-muted-foreground text-sm">
-                Select a background to see your bonuses
+                {t("newGame.selectBackgroundDetail")}
               </p>
             </div>
           )}
@@ -806,6 +819,7 @@ function CountrySelector({
   searchQuery: string;
   onSearchChange: (q: string) => void;
 }) {
+  const { t } = useTranslation();
   const teamsForCountry = (country: CountryEntry) =>
     leagues
       .filter((l) => l.country === country.name)
@@ -826,17 +840,16 @@ function CountrySelector({
         <div className="flex items-center gap-2 mb-2">
           <span className="w-2 h-2 rounded-full bg-primary animate-pulse" />
           <span className="text-xs font-semibold uppercase tracking-wider text-primary">
-            Regional Selection Terminal
+            {t("newGame.regionalSelection")}
           </span>
         </div>
 
         <h1 className="text-4xl lg:text-5xl font-black font-display uppercase mb-4">
-          Choose Your <span className="text-primary glow-text">Territory</span>
+          {t("newGame.chooseTerritory")} <span className="text-primary glow-text">Territory</span>
         </h1>
 
         <p className="text-muted-foreground mb-8 max-w-xl">
-          Define the foundation of your dynasty. Select a host nation to unlock local professional
-          divisions and begin your tactical ascent.
+          {t("newGame.territoryDescription")}
         </p>
 
         <div className="relative mb-8 max-w-2xl">
@@ -845,7 +858,7 @@ function CountrySelector({
             type="text"
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
-            placeholder="Search territory..."
+            placeholder={t("newGame.searchTerritory")}
             className="w-full bg-card/50 border border-border/50 rounded-xl pl-12 pr-4 py-3 text-sm placeholder:text-muted-foreground/50 focus:outline-none focus:border-primary/50 focus:ring-1 focus:ring-primary/20 transition-all"
           />
         </div>
@@ -869,7 +882,7 @@ function CountrySelector({
               >
                 {isSelected && (
                   <span className="absolute -top-2 left-1/2 -translate-x-1/2 px-2 py-0.5 text-[10px] font-bold uppercase bg-primary text-primary-foreground rounded">
-                    Active
+                    {t("common.active")}
                   </span>
                 )}
                 {!country.playable && (
@@ -896,7 +909,7 @@ function CountrySelector({
                       isSelected ? "text-primary" : ""
                     }`}
                   >
-                    {country.name}
+                    {t(`newGame.countries.${country.slug}.name`, { defaultValue: country.name })}
                   </span>
                 </div>
               </button>
@@ -924,10 +937,10 @@ function CountrySelector({
                 </div>
                 <div>
                   <h3 className="font-black font-display uppercase text-lg">
-                    {selected.name}
+                    {t(`newGame.countries.${selected.slug}.name`, { defaultValue: selected.name })}
                   </h3>
                   <p className="text-xs text-muted-foreground uppercase tracking-wider">
-                    Territory Profile
+                    {t("newGame.territoryProfile")}
                   </p>
                 </div>
               </div>
@@ -937,13 +950,13 @@ function CountrySelector({
               <div className="grid grid-cols-2 gap-4 text-center">
                 <div>
                   <p className="text-2xl font-black text-primary">{stats?.teams ?? 0}</p>
-                  <p className="text-[10px] text-muted-foreground uppercase">Teams</p>
+                  <p className="text-[10px] text-muted-foreground uppercase">{t("newGame.teams")}</p>
                 </div>
                 <div>
                   <p className="text-2xl font-black text-primary">
                     {stats?.divisions ?? 0}
                   </p>
-                  <p className="text-[10px] text-muted-foreground uppercase">Divisions</p>
+                  <p className="text-[10px] text-muted-foreground uppercase">{t("newGame.divisions")}</p>
                 </div>
               </div>
             </div>
@@ -951,10 +964,10 @@ function CountrySelector({
             <div className="p-5">
               <h4 className="text-xs font-semibold uppercase tracking-wider text-primary mb-3 flex items-center gap-2">
                 <TrendingUp className="w-3 h-3" />
-                The Spirit
+                {t("newGame.theSpirit")}
               </h4>
               <p className="text-sm text-muted-foreground leading-relaxed italic">
-                "{stripHtml(selected.headline)}"
+                "{stripHtml(t(`newGame.countries.${selected.slug}.headline`, { defaultValue: selected.headline }))}"
               </p>
             </div>
           </div>
@@ -962,7 +975,7 @@ function CountrySelector({
           <div className="sticky top-8 card-arcade rounded-xl p-8 text-center">
             <Globe className="w-12 h-12 text-muted-foreground/30 mx-auto mb-4" />
             <p className="text-muted-foreground text-sm">
-              Select a territory to view details
+              {t("newGame.selectTerritoryDetail")}
             </p>
           </div>
         )}
@@ -998,6 +1011,7 @@ function ClubSelector({
   profileLoading:     boolean;
   activeLeague:       LeagueData | null;
 }) {
+  const { t } = useTranslation();
   return (
     <div className="p-8 flex gap-8">
       {/* Left: list */}
@@ -1005,12 +1019,12 @@ function ClubSelector({
         <div className="flex items-center gap-2 mb-2">
           <span className="w-2 h-2 rounded-full bg-primary animate-pulse" />
           <span className="text-xs font-semibold uppercase tracking-wider text-primary">
-            Selection Phase
+            {t("newGame.selectionPhase")}
           </span>
         </div>
 
         <h1 className="text-3xl font-black font-display uppercase mb-4 text-primary">
-          {country.name}
+          {t(`newGame.countries.${country.slug}.name`, { defaultValue: country.name })}
         </h1>
 
         {leagues.length > 1 && (
@@ -1079,7 +1093,7 @@ function ClubSelector({
           <div className="h-full flex items-center justify-center card-arcade rounded-xl">
             <div className="text-center p-12">
               <Shield className="w-16 h-16 text-muted-foreground/30 mx-auto mb-4" />
-              <p className="text-muted-foreground">Select a club to view details</p>
+              <p className="text-muted-foreground">{t("newGame.selectClubDetail")}</p>
             </div>
           </div>
         ) : (
@@ -1104,7 +1118,7 @@ function ClubSelector({
                       {selectedTeam.name}
                     </h2>
                     <p className="text-sm text-muted-foreground uppercase tracking-wider">
-                      {profile?.founded ? `Est. ${profile.founded}` : "Est. —"}
+                      {profile?.founded ? t("newGame.established", { year: profile.founded }) : t("newGame.establishedUnknown")}
                       {profile?.stadium ? ` • ${profile.stadium}` : ""}
                     </p>
                   </div>
@@ -1112,22 +1126,22 @@ function ClubSelector({
 
                 <div className="mb-6">
                   <h3 className="text-xs font-semibold uppercase tracking-wider text-primary mb-2 pb-2 border-b border-border/30">
-                    Club Profile
+                    {t("newGame.clubProfile")}
                   </h3>
                   {profileLoading ? (
-                    <p className="text-sm text-muted-foreground">Loading…</p>
+                    <p className="text-sm text-muted-foreground">{t("common.loading")}</p>
                   ) : profile ? (
                     <div className="grid grid-cols-2 gap-3 text-sm">
-                      <ProfileField label="City"     value={profile.city ?? "—"} />
-                      <ProfileField label="Stadium"  value={profile.stadium ?? "—"} />
-                      <ProfileField label="Founded"  value={profile.founded?.toString() ?? "—"} />
+                      <ProfileField label={t("newGame.city")}     value={profile.city ?? "—"} />
+                      <ProfileField label={t("newGame.stadium")}  value={profile.stadium ?? "—"} />
+                      <ProfileField label={t("newGame.founded")}  value={profile.founded?.toString() ?? "—"} />
                       <ProfileField
-                        label="League"
+                        label={t("newGame.league")}
                         value={activeLeague?.name ?? "—"}
                       />
                     </div>
                   ) : (
-                    <p className="text-sm text-muted-foreground">No profile data available.</p>
+                    <p className="text-sm text-muted-foreground">{t("newGame.noProfileData")}</p>
                   )}
                 </div>
 
@@ -1135,7 +1149,7 @@ function ClubSelector({
                   <div className="flex gap-6 pt-4 border-t border-border/30">
                     <div>
                       <p className="text-[10px] text-muted-foreground uppercase mb-1">
-                        Squad Rating
+                        {t("newGame.squadRating")}
                       </p>
                       <p className="text-2xl font-black">
                         {Math.round((profile.attack + profile.midfield + profile.defense) / 3)}
@@ -1144,7 +1158,7 @@ function ClubSelector({
                     </div>
                     <div className="border-l border-border/30 pl-6">
                       <p className="text-[10px] text-muted-foreground uppercase mb-1">
-                        Reputation
+                        {t("newGame.reputation")}
                       </p>
                       <div className="flex gap-0.5 mb-1">
                         {[...Array(5)].map((_, i) => (
@@ -1170,14 +1184,14 @@ function ClubSelector({
               <div className="lg:col-span-2 p-6 bg-card/30">
                 <div className="mb-6">
                   <h3 className="text-xs font-semibold uppercase tracking-wider text-primary mb-4 pb-2 border-b border-border/30">
-                    Squad Strength
+                    {t("newGame.squadStrength")}
                   </h3>
                   <div className="space-y-4">
                     {profile ? (
                       [
-                        { label: "Attack",   value: profile.attack },
-                        { label: "Midfield", value: profile.midfield },
-                        { label: "Defense",  value: profile.defense },
+                        { label: t("newGame.attack"),   value: profile.attack },
+                        { label: t("newGame.midfield"), value: profile.midfield },
+                        { label: t("newGame.defense"),  value: profile.defense },
                       ].map((stat) => (
                         <div key={stat.label}>
                           <div className="flex items-center justify-between mb-1">
@@ -1204,7 +1218,7 @@ function ClubSelector({
 
                 <div>
                   <h3 className="text-xs font-semibold uppercase tracking-wider text-primary mb-4 pb-2 border-b border-border/30">
-                    Key Players
+                    {t("newGame.keyPlayers")}
                   </h3>
                   {profile?.keyPlayers.length ? (
                     <div className="space-y-2">
@@ -1223,17 +1237,17 @@ function ClubSelector({
                           <div className="flex-1 min-w-0">
                             <p className="font-bold text-sm truncate">{player.name}</p>
                             <p className="text-[10px] text-primary uppercase">
-                              {player.position} • Age {player.age}
+                              {player.position} • {t("newGame.age")} {player.age}
                             </p>
                           </div>
                           <span className="text-sm font-bold text-primary">
-                            {player.ovr} OVR
+                            {player.ovr} {t("newGame.ovr")}
                           </span>
                         </div>
                       ))}
                     </div>
                   ) : (
-                    <p className="text-xs text-muted-foreground">No data.</p>
+                    <p className="text-xs text-muted-foreground">{t("newGame.noData")}</p>
                   )}
                 </div>
               </div>
@@ -1264,21 +1278,22 @@ function ConfirmSelection({
   activeLeague: LeagueData | null;
   profile:      ClubProfile | null;
 }) {
+  const { t } = useTranslation();
   return (
     <div className="p-8 max-w-4xl mx-auto">
       <div className="text-center mb-8">
         <div className="flex items-center justify-center gap-2 mb-2">
           <span className="w-2 h-2 rounded-full bg-primary animate-pulse" />
           <span className="text-xs font-semibold uppercase tracking-wider text-primary">
-            Final Confirmation
+            {t("newGame.finalConfirmation")}
           </span>
         </div>
 
         <h1 className="text-4xl font-black font-display uppercase mb-4">
-          Ready to <span className="text-primary glow-text">Begin?</span>
+          {t("newGame.readyToBegin")} <span className="text-primary glow-text">{t("newGame.begin")}</span>
         </h1>
         <p className="text-muted-foreground">
-          Review your selections before starting your managerial journey.
+          {t("newGame.reviewSelectionsBeforeStart")}
         </p>
       </div>
 
@@ -1295,11 +1310,11 @@ function ConfirmSelection({
             <Database className="w-5 h-5" />
           </div>
           <div className="flex-1">
-            <p className="text-xs text-muted-foreground uppercase">Database</p>
+            <p className="text-xs text-muted-foreground uppercase">{t("newGame.database")}</p>
             <p className="font-semibold">{database.name}</p>
           </div>
           <div className="text-right">
-            <p className="text-xs text-muted-foreground uppercase">Start Date</p>
+            <p className="text-xs text-muted-foreground uppercase">{t("newGame.startDate")}</p>
             <p className="font-semibold text-primary">{database.startDate}</p>
           </div>
         </div>
@@ -1320,7 +1335,7 @@ function ConfirmSelection({
             )}
           </div>
           <div className="flex-1">
-            <p className="text-xs text-muted-foreground uppercase">Manager</p>
+            <p className="text-xs text-muted-foreground uppercase">{t("newGame.manager")}</p>
             <p className="font-semibold">{manager.name}</p>
           </div>
           <div className="flex items-center gap-3">
@@ -1332,7 +1347,7 @@ function ConfirmSelection({
             )}
             {manager.background && (
               <span className="px-2 py-1 text-[10px] font-bold uppercase bg-primary/20 text-primary rounded">
-                {manager.background.name}
+                {t(`newGame.backgrounds.${manager.background.id}.name`, { defaultValue: manager.background.name })}
               </span>
             )}
           </div>
@@ -1360,7 +1375,7 @@ function ConfirmSelection({
             <p className="text-muted-foreground flex items-center gap-2">
               <MapPin className="w-4 h-4" />
               {profile?.city ?? country.name}, {country.name}
-              {profile?.founded ? ` • Est. ${profile.founded}` : ""}
+              {profile?.founded ? ` • ${t("newGame.est")} ${profile.founded}` : ""}
             </p>
           </div>
         </div>
@@ -1370,7 +1385,7 @@ function ConfirmSelection({
             <p className="text-3xl font-black text-primary">
               {activeLeague?.season ?? "—"}
             </p>
-            <p className="text-xs text-muted-foreground uppercase mt-1">League Season</p>
+            <p className="text-xs text-muted-foreground uppercase mt-1">{t("newGame.leagueSeason")}</p>
           </div>
           <div className="text-center p-4 rounded-xl bg-card/50">
             <div className="flex justify-center gap-0.5 mb-1">
@@ -1386,7 +1401,7 @@ function ConfirmSelection({
               ))}
             </div>
             <p className="text-xs text-muted-foreground uppercase mt-1">
-              {profile?.reputationLabel ?? "Reputation"}
+              {profile?.reputationLabel ?? t("newGame.reputation")}
             </p>
           </div>
           <div className="text-center p-4 rounded-xl bg-card/50">
@@ -1395,7 +1410,7 @@ function ConfirmSelection({
                 ? Math.round((profile.attack + profile.midfield + profile.defense) / 3)
                 : "—"}
             </p>
-            <p className="text-xs text-muted-foreground uppercase mt-1">Squad Rating</p>
+            <p className="text-xs text-muted-foreground uppercase mt-1">{t("newGame.squadRating")}</p>
           </div>
         </div>
 

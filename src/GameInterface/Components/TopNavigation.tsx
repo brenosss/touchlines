@@ -1,6 +1,6 @@
 import { useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import {
-  Settings,
   LayoutGrid,
   DollarSign,
   Users,
@@ -23,21 +23,20 @@ import { fallbackTeamNameFromSquadId, teamDisplayNameFromLeagues } from "@/GameI
 
 interface NavItem {
   icon: ComponentType<SVGProps<SVGSVGElement>>;
-  label: string;
+  labelKey: string;
   href: string;
 }
 
 const navItems: NavItem[] = [
-  { icon: Shirt, label: "Squad", href: "/dashboard" },
-  //{ icon: Settings, label: "Tactics", href: "/tactics" },
-  { icon: LayoutGrid,  label: "Formation",   href: "/formation" },
-  { icon: TrendingUp,  label: "Development", href: "/development" },
-  { icon: DollarSign,  label: "Finances",    href: "/finances" },
-  { icon: Users, label: "Staff", href: "/staff" },
-  { icon: Trophy, label: "Leagues", href: "/leagues" },
-  { icon: ShoppingBag, label: "Transfers", href: "/transfers" },
-  { icon: Search, label: "Scout", href: "/scout" },
-  { icon: BarChart3, label: "Stats", href: "/stats" },
+  { icon: Shirt,       labelKey: "nav.squad",       href: "/dashboard" },
+  { icon: LayoutGrid,  labelKey: "nav.formation",   href: "/formation" },
+  { icon: TrendingUp,  labelKey: "nav.development", href: "/development" },
+  { icon: DollarSign,  labelKey: "nav.finances",    href: "/finances" },
+  { icon: Users,       labelKey: "nav.staff",       href: "/staff" },
+  { icon: Trophy,      labelKey: "nav.leagues",     href: "/leagues" },
+  { icon: ShoppingBag, labelKey: "nav.transfers",   href: "/transfers" },
+  { icon: Search,      labelKey: "nav.scout",       href: "/scout" },
+  { icon: BarChart3,   labelKey: "nav.stats",       href: "/stats" },
 ];
 
 interface Props {
@@ -47,6 +46,7 @@ interface Props {
 }
 
 export function TopNavigation({ onAdvanceDay, advancing, leagues = [] }: Props = {}) {
+  const { t } = useTranslation();
   const { currentDate, session, squad, fixtures, restDays } = useGameSave();
 
   const mySquadId = squad?.id ?? session?.clubId ?? "";
@@ -62,7 +62,7 @@ export function TopNavigation({ onAdvanceDay, advancing, leagues = [] }: Props =
       )
     : undefined;
 
-  let nextEventLabel = "Training";
+  let nextEventLabel = t("nav.training");
   let isMatch = false;
   let isRest = false;
   if (todayFixture) {
@@ -71,10 +71,10 @@ export function TopNavigation({ onAdvanceDay, advancing, leagues = [] }: Props =
     const opponentName = leagues.length
       ? teamDisplayNameFromLeagues(opponentId, leagues)
       : fallbackTeamNameFromSquadId(opponentId);
-    nextEventLabel = `vs ${opponentName}`;
+    nextEventLabel = t("nav.vsOpponent", { opponent: opponentName });
   } else if (currentDate && restDaySet.has(currentDate)) {
     isRest = true;
-    nextEventLabel = "Rest Day";
+    nextEventLabel = t("nav.restDay");
   }
 
   return (
@@ -88,19 +88,22 @@ export function TopNavigation({ onAdvanceDay, advancing, leagues = [] }: Props =
         </a>
 
         <div className="flex items-center gap-1">
-          {navItems.map((item) => (
-            <a
-              key={item.label}
-              href={item.href}
-              className="group flex flex-col items-center gap-1 px-4 py-2 rounded-lg transition-all hover:bg-primary/10 no-underline"
-              title={item.label}
-            >
-              <item.icon className="w-5 h-5 text-muted-foreground group-hover:text-primary transition-colors" />
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground group-hover:text-foreground transition-colors">
-                {item.label}
-              </span>
-            </a>
-          ))}
+          {navItems.map((item) => {
+            const label = t(item.labelKey);
+            return (
+              <a
+                key={item.labelKey}
+                href={item.href}
+                className="group flex flex-col items-center gap-1 px-4 py-2 rounded-lg transition-all hover:bg-primary/10 no-underline"
+                title={label}
+              >
+                <item.icon className="w-5 h-5 text-muted-foreground group-hover:text-primary transition-colors" />
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground group-hover:text-foreground transition-colors">
+                  {label}
+                </span>
+              </a>
+            );
+          })}
         </div>
 
         <div className="flex items-center gap-3">
@@ -132,7 +135,7 @@ export function TopNavigation({ onAdvanceDay, advancing, leagues = [] }: Props =
               disabled={advancing}
               className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-bold uppercase tracking-wider transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed glow-primary cursor-pointer border-0"
             >
-              {advancing ? "Simulating..." : "Continue"}
+              {advancing ? t("common.simulating") : t("common.continue")}
               {!advancing && <ChevronRight className="w-4 h-4" />}
             </button>
           )}

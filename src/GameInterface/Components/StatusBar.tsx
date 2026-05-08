@@ -1,5 +1,6 @@
-import { DollarSign, Newspaper, Users, Calendar } from "lucide-react";
+import { DollarSign, Newspaper, Users, Calendar, Settings } from "lucide-react";
 import type { ComponentType, SVGProps } from "react";
+import { useTranslation } from "react-i18next";
 import { useGameSave } from "@/GameInterface/GameSaveProvider";
 
 function formatBudgetShort(value: number) {
@@ -15,7 +16,14 @@ function formatSimDate(dateStr: string): string {
   return d.toLocaleDateString("en-GB", { day: "2-digit", month: "2-digit", year: "numeric" });
 }
 
-export function StatusBar({ onOpenInbox }: { onOpenInbox: () => void }) {
+export function StatusBar({
+  onOpenInbox,
+  onOpenSettings,
+}: {
+  onOpenInbox: () => void;
+  onOpenSettings: () => void;
+}) {
+  const { t } = useTranslation();
   const { session, squad, currentDate, unreadInboxCount } = useGameSave();
 
   const budgetLabel = session != null ? `€${formatBudgetShort(session.budget)}` : "—";
@@ -27,7 +35,7 @@ export function StatusBar({ onOpenInbox }: { onOpenInbox: () => void }) {
     <footer className="fixed bottom-0 left-0 right-0 z-50 h-14 border-t border-border bg-card/90 backdrop-blur-md px-4">
       <div className="h-full flex items-center justify-between">
         <div className="flex items-center gap-6">
-          <StatusItem icon={DollarSign} label={budgetLabel} sublabel="Budget" color="text-primary" />
+          <StatusItem icon={DollarSign} label={budgetLabel} sublabel={t("status.budget")} color="text-primary" />
           <button
             type="button"
             onClick={onOpenInbox}
@@ -36,15 +44,26 @@ export function StatusBar({ onOpenInbox }: { onOpenInbox: () => void }) {
             <StatusItem
               icon={Newspaper}
               label={unreadLabel}
-              sublabel="Unread"
+              sublabel={t("status.unread")}
               color="text-chart-4"
             />
           </button>
-          <StatusItem icon={Users} label={playersLabel} sublabel="Players" color="text-accent" />
+          <StatusItem icon={Users} label={playersLabel} sublabel={t("status.players")} color="text-accent" />
         </div>
-        <div className="flex items-center gap-2 text-sm font-bold text-primary bg-primary/10 px-4 py-2 rounded-lg border border-primary/20 font-display tracking-wider">
-          <Calendar className="w-4 h-4 shrink-0" />
-          {dateLabel}
+        <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 text-sm font-bold text-primary bg-primary/10 px-4 py-2 rounded-lg border border-primary/20 font-display tracking-wider">
+            <Calendar className="w-4 h-4 shrink-0" />
+            {dateLabel}
+          </div>
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            title={t("nav.settings")}
+            aria-label={t("nav.settings")}
+            className="flex items-center justify-center w-9 h-9 rounded-lg text-muted-foreground hover:text-foreground hover:bg-white/5 transition-colors cursor-pointer border-0 bg-transparent"
+          >
+            <Settings className="w-4 h-4" />
+          </button>
         </div>
       </div>
     </footer>

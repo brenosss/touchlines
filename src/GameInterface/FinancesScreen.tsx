@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Wallet, TrendingUp, TrendingDown, Users as UsersIcon,
   Tv, Handshake, Building2,
@@ -169,6 +170,7 @@ function formatNumber(value: number) {
 // ── Screen ───────────────────────────────────────────────────────────────────
 
 export function FinancesScreen() {
+  const { t } = useTranslation();
   const { session, squad, loading: saveLoading, refresh, fixtures } = useGameSave();
 
   const [leagues, setLeagues] = useState<LeagueData[]>([]);
@@ -239,7 +241,7 @@ export function FinancesScreen() {
   if (saveLoading || !session || !data) {
     return (
       <div className="flex-1 flex items-center justify-center">
-        <p className="text-muted-foreground text-sm">Loading...</p>
+        <p className="text-muted-foreground text-sm">{t("financesScreen.loading")}</p>
       </div>
     );
   }
@@ -265,7 +267,7 @@ export function FinancesScreen() {
               icon={Wallet}
               iconBg="bg-primary/20"
               iconColor="text-primary"
-              label="Budget"
+              label={t("financesScreen.budget")}
               value={formatCurrency(data.budget)}
               valueColor={data.budget >= 0 ? "text-primary" : "text-red-400"}
             />
@@ -273,7 +275,7 @@ export function FinancesScreen() {
               icon={weeklyPL >= 0 ? TrendingUp : TrendingDown}
               iconBg={weeklyPL >= 0 ? "bg-emerald-500/20" : "bg-red-500/20"}
               iconColor={weeklyPL >= 0 ? "text-emerald-400" : "text-red-400"}
-              label="Est. Weekly P/L"
+              label={t("financesScreen.weeklyProfitLoss")}
               value={`${weeklyPL >= 0 ? "+" : ""}${formatCurrency(weeklyPL)}`}
               valueColor={weeklyPL >= 0 ? "text-emerald-400" : "text-red-400"}
             />
@@ -281,7 +283,7 @@ export function FinancesScreen() {
               icon={Tv}
               iconBg="bg-blue-500/20"
               iconColor="text-blue-400"
-              label="Season Revenue"
+              label={t("financesScreen.seasonRevenue")}
               value={formatCurrency(annualSeasonRevenue)}
               valueColor="text-blue-400"
             />
@@ -290,7 +292,7 @@ export function FinancesScreen() {
                 <div className="w-8 h-8 rounded-lg bg-blue-500/20 flex items-center justify-center">
                   <UsersIcon className="w-4 h-4 text-blue-400" />
                 </div>
-                <span className="text-xs text-muted-foreground uppercase tracking-wider font-semibold">Followers</span>
+                <span className="text-xs text-muted-foreground uppercase tracking-wider font-semibold">{t("financesScreen.followers")}</span>
               </div>
               <p className="text-2xl font-black font-display text-foreground m-0">{formatNumber(data.followers)}</p>
             </div>
@@ -363,12 +365,13 @@ function RevenueBreakdown({
   transferIn: number;
   seasonTotal: number;
 }) {
+  const { t } = useTranslation();
   // All bars on the same annual scale
   const maxBar = Math.max(broadcasting, annualCommercial, annualStadium, transferIn, 1);
   const items = [
     {
-      label: "Broadcasting",
-      sub: "season payment",
+      label: t("financesScreen.broadcasting"),
+      sub: t("financesScreen.seasonPayment"),
       annual: broadcasting,
       icon: Tv,
       iconBg: "bg-blue-500/20",
@@ -376,7 +379,7 @@ function RevenueBreakdown({
       barColor: "bg-blue-500",
     },
     {
-      label: "Commercial",
+      label: t("financesScreen.commercial"),
       sub: `${formatCurrency(weeklyCommercial)}/wk × 52`,
       annual: annualCommercial,
       icon: Handshake,
@@ -385,8 +388,8 @@ function RevenueBreakdown({
       barColor: "bg-purple-500",
     },
     {
-      label: "Stadium",
-      sub: `~${homeGames} home games`,
+      label: t("financesScreen.stadium"),
+      sub: t("financesScreen.homeGames", { count: homeGames }),
       annual: annualStadium,
       icon: Building2,
       iconBg: "bg-emerald-500/20",
@@ -394,8 +397,8 @@ function RevenueBreakdown({
       barColor: "bg-emerald-500",
     },
     {
-      label: "Transfers In",
-      sub: transferIn > 0 ? "player sales" : "no sales",
+      label: t("financesScreen.transfersIn"),
+      sub: transferIn > 0 ? t("financesScreen.playerSales") : t("financesScreen.noSales"),
       annual: transferIn,
       icon: ArrowDownLeft,
       iconBg: "bg-teal-500/20",
@@ -407,8 +410,8 @@ function RevenueBreakdown({
   return (
     <div className="card-arcade rounded-xl p-4">
       <div className="flex items-center justify-between mb-4">
-        <h3 className="text-sm font-bold font-display uppercase tracking-wider text-primary">Season Revenue</h3>
-        <span className="text-[10px] text-muted-foreground uppercase tracking-wider bg-muted/40 px-2 py-1 rounded">Annual basis</span>
+        <h3 className="text-sm font-bold font-display uppercase tracking-wider text-primary">{t("financesScreen.revenueBreakdown")}</h3>
+        <span className="text-[10px] text-muted-foreground uppercase tracking-wider bg-muted/40 px-2 py-1 rounded">{t("financesScreen.annualBasis")}</span>
       </div>
       <div className="space-y-4">
         {items.map((item) => {
@@ -436,7 +439,7 @@ function RevenueBreakdown({
         })}
       </div>
       <div className="mt-4 pt-3 border-t border-border flex items-center justify-between">
-        <span className="text-xs text-muted-foreground uppercase tracking-wider">Season Total</span>
+        <span className="text-xs text-muted-foreground uppercase tracking-wider">{t("financesScreen.seasonTotal")}</span>
         <span className="text-lg font-black font-display text-emerald-400">{formatCurrency(seasonTotal)}</span>
       </div>
     </div>
@@ -453,27 +456,28 @@ function ExpensesBreakdown({
   transferOut: number;
   seasonTotal: number;
 }) {
+  const { t } = useTranslation();
   const weeklyTotal = weeklyPlayerSalary + weeklyOperational;
   // All bars on annual scale
   const maxBar = Math.max(annualPlayerSalary, annualOperational, transferOut, 1);
   const items = [
     {
-      label: "Player Salaries",
-      sub: `${formatCurrency(weeklyPlayerSalary)}/wk`,
+      label: t("financesScreen.playerSalaries"),
+      sub: t("financesScreen.weekly", { value: formatCurrency(weeklyPlayerSalary) }),
       annual: annualPlayerSalary,
       icon: Users,
       color: "bg-red-500",
     },
     {
-      label: "Operational (10%)",
-      sub: `${formatCurrency(weeklyOperational)}/wk`,
+      label: t("financesScreen.operational"),
+      sub: t("financesScreen.weekly", { value: formatCurrency(weeklyOperational) }),
       annual: annualOperational,
       icon: Building2,
       color: "bg-orange-500",
     },
     {
-      label: "Transfers Out",
-      sub: transferOut > 0 ? "player purchases" : "no purchases",
+      label: t("financesScreen.transfersOut"),
+      sub: transferOut > 0 ? t("financesScreen.playerPurchases") : t("financesScreen.noPurchases"),
       annual: transferOut,
       icon: ArrowUpRight,
       color: "bg-amber-500",
@@ -483,8 +487,8 @@ function ExpensesBreakdown({
   return (
     <div className="card-arcade rounded-xl p-4">
       <div className="flex items-center justify-between mb-4">
-        <h3 className="text-sm font-bold font-display uppercase tracking-wider text-red-400">Expenses</h3>
-        <span className="text-[10px] text-muted-foreground uppercase tracking-wider bg-muted/40 px-2 py-1 rounded">Annual basis</span>
+        <h3 className="text-sm font-bold font-display uppercase tracking-wider text-red-400">{t("financesScreen.expenses")}</h3>
+        <span className="text-[10px] text-muted-foreground uppercase tracking-wider bg-muted/40 px-2 py-1 rounded">{t("financesScreen.annualBasis")}</span>
       </div>
       <div className="space-y-4">
         {items.map((item) => {
@@ -513,11 +517,11 @@ function ExpensesBreakdown({
       </div>
       <div className="mt-4 pt-3 border-t border-border">
         <div className="flex items-center justify-between">
-          <span className="text-xs text-muted-foreground uppercase tracking-wider">Season Total</span>
+          <span className="text-xs text-muted-foreground uppercase tracking-wider">{t("financesScreen.seasonTotal")}</span>
           <span className="text-lg font-black font-display text-red-400">{formatCurrency(seasonTotal)}</span>
         </div>
         <div className="flex items-center justify-between mt-1">
-          <span className="text-[10px] text-muted-foreground">Weekly outgoing</span>
+          <span className="text-[10px] text-muted-foreground">{t("financesScreen.weeklyOutgoing")}</span>
           <span className="text-xs font-semibold text-muted-foreground">{formatCurrency(weeklyTotal)}/wk</span>
         </div>
       </div>
@@ -526,11 +530,12 @@ function ExpensesBreakdown({
 }
 
 function ProfitChart({ data }: { data: { week: string; revenue: number; expenses: number; profit: number }[] }) {
+  const { t } = useTranslation();
   const maxRevenue = Math.max(...data.map((d) => d.revenue), 1);
   return (
     <div className="card-arcade rounded-xl p-4 h-full">
       <h3 className="text-sm font-bold font-display uppercase tracking-wider text-primary mb-4">
-        Est. Weekly Revenue
+        {t("financesScreen.estWeeklyRevenue")}
       </h3>
       <div className="flex items-end gap-2 h-48">
         {data.map((d) => {
@@ -569,11 +574,11 @@ function ProfitChart({ data }: { data: { week: string; revenue: number; expenses
       <div className="flex items-center justify-center gap-6 mt-3 pt-2 border-t border-border/30">
         <div className="flex items-center gap-1.5">
           <div className="w-3 h-3 rounded bg-emerald-500/30" />
-          <span className="text-[10px] text-muted-foreground">Revenue</span>
+          <span className="text-[10px] text-muted-foreground">{t("financesScreen.revenue")}</span>
         </div>
         <div className="flex items-center gap-1.5">
           <div className="w-3 h-3 rounded bg-blue-500/40" />
-          <span className="text-[10px] text-muted-foreground">Profit</span>
+          <span className="text-[10px] text-muted-foreground">{t("financesScreen.profit")}</span>
         </div>
       </div>
     </div>
@@ -601,10 +606,11 @@ function VenueCard({
   venue?: { name: string; city: string; capacity: number; surface?: string };
   attendance: AttendanceEstimate | null;
 }) {
+  const { t } = useTranslation();
   if (!venue) {
     return (
       <div className="card-arcade rounded-xl p-4 flex items-center justify-center">
-        <p className="text-xs text-muted-foreground">No stadium data</p>
+        <p className="text-xs text-muted-foreground">{t("financesScreen.noStadiumData")}</p>
       </div>
     );
   }
@@ -629,7 +635,7 @@ function VenueCard({
       <div className="flex items-center justify-between mb-3">
         <h3 className="text-sm font-bold font-display uppercase tracking-wider text-primary flex items-center gap-2">
           <Building2 className="w-4 h-4" />
-          Stadium
+          {t("financesScreen.stadiumHeader")}
         </h3>
         <div className="group relative">
           <button
@@ -637,10 +643,10 @@ function VenueCard({
             className="flex items-center gap-1 px-2 py-1 rounded-lg border border-white/10 text-[10px] text-muted-foreground opacity-50 cursor-not-allowed"
           >
             <Expand className="w-3 h-3" />
-            Expand
+            {t("financesScreen.expand")}
           </button>
           <div className="absolute right-0 top-7 w-28 px-2 py-1.5 bg-card border border-border rounded-lg text-[10px] text-muted-foreground opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all z-10 pointer-events-none">
-            Coming soon
+            {t("financesScreen.comingSoon")}
           </div>
         </div>
       </div>
@@ -655,11 +661,11 @@ function VenueCard({
       {/* Capacity + surface */}
       <div className="grid grid-cols-2 gap-2 mb-4">
         <div className="p-2.5 bg-muted/40 rounded-lg">
-          <p className="text-[10px] text-muted-foreground uppercase tracking-wider mb-1">Capacity</p>
+          <p className="text-[10px] text-muted-foreground uppercase tracking-wider mb-1">{t("financesScreen.capacity")}</p>
           <p className="text-base font-black font-display text-foreground">{venue.capacity.toLocaleString()}</p>
         </div>
         <div className="p-2.5 bg-muted/40 rounded-lg">
-          <p className="text-[10px] text-muted-foreground uppercase tracking-wider mb-1">Ticket</p>
+          <p className="text-[10px] text-muted-foreground uppercase tracking-wider mb-1">{t("financesScreen.ticket")}</p>
           <p className="text-base font-black font-display text-foreground">€{TICKET_PRICE}</p>
         </div>
       </div>
@@ -670,7 +676,7 @@ function VenueCard({
           {/* Fill bar */}
           <div>
             <div className="flex items-center justify-between mb-1.5">
-              <span className="text-xs text-muted-foreground">Est. Attendance next game</span>
+              <span className="text-xs text-muted-foreground">{t("financesScreen.estAttendanceNextGame")}</span>
               <span className={`text-sm font-black font-display ${fillColor}`}>
                 {formatNumber(attendance.total)} <span className="text-[10px] font-normal">({fillPct}%)</span>
               </span>
@@ -679,27 +685,26 @@ function VenueCard({
               <div className={`h-full ${barColor} rounded-full`} style={{ width: `${fillPct}%` }} />
             </div>
             <div className="flex justify-between text-[10px] text-muted-foreground mt-1">
-              <span>Home ~{formatNumber(attendance.homeCount)}</span>
-              <span>Away ~{formatNumber(attendance.awayCount)}</span>
+              <span>{t("financesScreen.homeAway", { home: formatNumber(attendance.homeCount), away: formatNumber(attendance.awayCount) })}</span>
             </div>
           </div>
 
           {/* Factor bars */}
           <div className="space-y-1.5">
-            <FactorBar label="Form (last 5)" value={attendance.formFactor} />
-            <FactorBar label="League position" value={attendance.positionFactor} />
-            <FactorBar label="Fan base" value={attendance.followersFactor} />
+            <FactorBar label={t("financesScreen.formLastFive")} value={attendance.formFactor} />
+            <FactorBar label={t("financesScreen.leaguePosition")} value={attendance.positionFactor} />
+            <FactorBar label={t("financesScreen.fanBase")} value={attendance.followersFactor} />
           </div>
 
           {/* Match revenue estimate */}
           <div className="flex items-center justify-between pt-1 border-t border-border/50">
-            <span className="text-[10px] text-muted-foreground uppercase tracking-wider">Match revenue est.</span>
+            <span className="text-[10px] text-muted-foreground uppercase tracking-wider">{t("financesScreen.matchRevenueEst")}</span>
             <span className="text-xs font-bold text-emerald-400">{matchRevenue}</span>
           </div>
         </div>
       ) : (
         <div className="pt-3 border-t border-border">
-          <p className="text-[10px] text-muted-foreground">Play matches to see attendance estimate.</p>
+          <p className="text-[10px] text-muted-foreground">{t("financesScreen.playMatchesToSeeAttendance")}</p>
         </div>
       )}
     </div>
@@ -711,8 +716,10 @@ function VenueCard({
 interface Warning {
   id: string;
   type: "danger" | "warning" | "info";
-  title: string;
-  message: string;
+  titleKey: string;
+  messageKey: string;
+  /** Interpolation values for the message key. */
+  vars?: Record<string, string | number>;
   icon: typeof AlertTriangle;
 }
 
@@ -727,8 +734,8 @@ function generateWarnings(d: {
     out.push({
       id: "negative-budget",
       type: "danger",
-      title: "Negative Budget",
-      message: "Your club is in debt. Consider selling players or reducing expenses.",
+      titleKey: "finances.warnings.negativeBudgetTitle",
+      messageKey: "finances.warnings.negativeBudget",
       icon: CreditCard,
     });
   }
@@ -737,16 +744,16 @@ function generateWarnings(d: {
     out.push({
       id: "heavy-losses",
       type: "danger",
-      title: "Heavy Estimated Losses",
-      message: "Projected weekly losses are significant. Review your squad's wage bill.",
+      titleKey: "finances.warnings.heavyLossesTitle",
+      messageKey: "finances.warnings.heavyLosses",
       icon: TrendingDown,
     });
   } else if (d.weeklyProfitLoss < 0) {
     out.push({
       id: "weekly-loss",
       type: "warning",
-      title: "Estimated Weekly Loss",
-      message: "Expenses exceed revenue projections. Monitor closely.",
+      titleKey: "finances.warnings.weeklyLossTitle",
+      messageKey: "finances.warnings.weeklyLoss",
       icon: TrendingDown,
     });
   }
@@ -755,8 +762,9 @@ function generateWarnings(d: {
     out.push({
       id: "high-wages",
       type: "warning",
-      title: "High Wage Bill",
-      message: `Player salaries are ${d.wageRatio.toFixed(0)}% of annual revenue. Consider offloading expensive players.`,
+      titleKey: "finances.warnings.highWagesTitle",
+      messageKey: "finances.warnings.highWages",
+      vars: { ratio: d.wageRatio.toFixed(0) },
       icon: UsersIcon,
     });
   }
@@ -765,6 +773,7 @@ function generateWarnings(d: {
 }
 
 function FinanceWarnings({ warnings }: { warnings: Warning[] }) {
+  const { t } = useTranslation();
   const styles: Record<Warning["type"], { border: string; icon: string }> = {
     danger: { border: "border-red-500/50 bg-red-500/10", icon: "text-red-400" },
     warning: { border: "border-yellow-500/50 bg-yellow-500/10", icon: "text-yellow-400" },
@@ -774,7 +783,7 @@ function FinanceWarnings({ warnings }: { warnings: Warning[] }) {
     <div className="card-arcade rounded-xl p-4">
       <h3 className="text-sm font-bold font-display uppercase tracking-wider text-yellow-400 flex items-center gap-2 mb-4">
         <AlertTriangle className="w-4 h-4" />
-        Financial Alerts
+        {t("finances.alerts")}
       </h3>
       <div className="space-y-2">
         {warnings.map((w) => {
@@ -784,8 +793,8 @@ function FinanceWarnings({ warnings }: { warnings: Warning[] }) {
             <div key={w.id} className={`flex items-start gap-3 p-3 rounded-lg border ${s.border}`}>
               <Icon className={`w-5 h-5 shrink-0 mt-0.5 ${s.icon}`} />
               <div>
-                <p className="text-sm font-semibold text-foreground m-0">{w.title}</p>
-                <p className="text-xs text-muted-foreground mt-0.5 m-0">{w.message}</p>
+                <p className="text-sm font-semibold text-foreground m-0">{t(w.titleKey)}</p>
+                <p className="text-xs text-muted-foreground mt-0.5 m-0">{t(w.messageKey, w.vars ?? {})}</p>
               </div>
             </div>
           );

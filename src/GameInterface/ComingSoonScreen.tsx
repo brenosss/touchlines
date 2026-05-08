@@ -1,17 +1,20 @@
+import { useTranslation } from "react-i18next";
 import { Construction } from "lucide-react";
 import { PageHeadline } from "@/GameInterface/Components/PageHeadline";
 
-const PAGE_META: Record<string, { title: string; description: string }> = {
-  tactics:   { title: "Tactics",   description: "Set up your game plan, pressing triggers, and in-possession instructions." },
-  formation: { title: "Formation", description: "Drag players into position and create custom formations." },
-  finances:  { title: "Finances",  description: "Manage your club budget, sponsorships, and revenue streams." },
-  staff:     { title: "Staff",     description: "Hire coaches, physios, and scouts to improve your club." },
-  stats:     { title: "Stats",     description: "Deep-dive into player and team performance analytics." },
-};
+const getPageMeta = (t: any): Record<string, { title: string; description: string }> => ({
+  tactics:   { title: t("comingSoon.tactics"), description: t("comingSoon.tacticsDesc") },
+  formation: { title: t("comingSoon.formation"), description: t("comingSoon.formationDesc") },
+  finances:  { title: t("comingSoon.finances"), description: t("comingSoon.financesDesc") },
+  staff:     { title: t("comingSoon.staff"), description: t("comingSoon.staffDesc") },
+  stats:     { title: t("comingSoon.stats"), description: t("comingSoon.statsDesc") },
+});
 
 export function ComingSoonScreen() {
+  const { t } = useTranslation();
+  const PAGE_META = getPageMeta(t);
   const slug = window.location.pathname.replace("/", "") || "unknown";
-  const meta = PAGE_META[slug] ?? { title: slug.charAt(0).toUpperCase() + slug.slice(1), description: "This feature is under development." };
+  const meta = PAGE_META[slug] ?? { title: slug.charAt(0).toUpperCase() + slug.slice(1), description: t("comingSoon.underDevelopment") };
 
   return (
     <main className="flex-1 flex flex-col items-center p-6 pt-8">
@@ -37,10 +40,10 @@ export function ComingSoonScreen() {
 
         <div className="card-arcade rounded-xl p-6 border-glow space-y-4 text-center">
           <p className="text-lg font-bold text-primary glow-text uppercase tracking-wider m-0 font-display">
-            Coming Soon
+            {t("comingSoon.comingSoon")}
           </p>
           <p className="text-xs text-muted-foreground m-0">
-            This feature is still being built. Check back later!
+            {t("comingSoon.stillBeingBuilt")}
           </p>
           <div className="flex justify-center gap-2">
             {[0, 1, 2].map((i) => (

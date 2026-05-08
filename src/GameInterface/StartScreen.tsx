@@ -1,6 +1,8 @@
 import { useState, useEffect } from "react";
+import { useTranslation } from "react-i18next";
 import { Gamepad2, FolderOpen, Settings, Trash2, Play } from "lucide-react";
 import { loadGameSave, deleteGameSave } from "@/GameInterface/gameSession";
+import { SettingsOverlay } from "@/GameInterface/SettingsScreen";
 
 interface SaveEntry {
   id: string;
@@ -12,9 +14,11 @@ interface SaveEntry {
 }
 
 export function StartScreen() {
+  const { t } = useTranslation();
   const [saves, setSaves] = useState<SaveEntry[]>([]);
   const [showSaves, setShowSaves] = useState(false);
   const [loadingId, setLoadingId] = useState<string | null>(null);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
   useEffect(() => {
     fetch("/api/saves")
@@ -79,7 +83,7 @@ export function StartScreen() {
             <span className="text-primary glow-text">SIM</span>
           </h1>
           <p className="mt-4 text-sm md:text-base tracking-[0.4em] text-muted-foreground uppercase font-medium">
-            Football Simulation
+            {t("startScreen.footballSimulation")}
           </p>
         </div>
 
@@ -90,7 +94,7 @@ export function StartScreen() {
               className="flex items-center justify-center gap-3 w-full py-4 px-8 bg-primary text-primary-foreground rounded-xl font-bold text-lg uppercase tracking-wider transition-all hover:scale-[1.02] active:scale-[0.98] glow-primary no-underline"
             >
               <Gamepad2 className="w-6 h-6" />
-              New Game
+              {t("startScreen.newGame")}
             </a>
 
             <button
@@ -99,7 +103,7 @@ export function StartScreen() {
               className="flex items-center justify-center gap-3 w-full py-4 px-8 card-arcade text-secondary-foreground rounded-xl font-bold text-lg uppercase tracking-wider transition-all hover:scale-[1.02] hover:border-primary/50 active:scale-[0.98] cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
             >
               <FolderOpen className="w-6 h-6" />
-              Load Game
+              {t("startScreen.loadGame")}
               {saves.length > 0 && (
                 <span className="ml-1 text-xs bg-primary/20 text-primary px-2 py-0.5 rounded-full font-mono">
                   {saves.length}
@@ -107,22 +111,26 @@ export function StartScreen() {
               )}
             </button>
 
-            <button className="flex items-center justify-center gap-3 w-full py-3 px-6 text-muted-foreground font-semibold uppercase tracking-wider transition-all hover:text-primary cursor-pointer bg-transparent border-0">
+            <button
+              type="button"
+              onClick={() => setIsSettingsOpen(true)}
+              className="flex items-center justify-center gap-3 w-full py-3 px-6 text-muted-foreground font-semibold uppercase tracking-wider transition-all hover:text-primary cursor-pointer bg-transparent border-0"
+            >
               <Settings className="w-5 h-5" />
-              Settings
+              {t("startScreen.settings")}
             </button>
           </div>
         ) : (
           <div className="flex flex-col gap-4 w-full max-w-md">
             <div className="flex items-center justify-between mb-2">
               <h2 className="text-lg font-bold font-display uppercase tracking-wider text-foreground m-0">
-                Saved Games
+                {t("startScreen.savedGames")}
               </h2>
               <button
                 onClick={() => setShowSaves(false)}
                 className="text-sm text-muted-foreground hover:text-primary transition-colors cursor-pointer bg-transparent border-0 uppercase tracking-wider font-semibold"
               >
-                Back
+                {t("startScreen.back")}
               </button>
             </div>
 
@@ -166,7 +174,7 @@ export function StartScreen() {
 
             {saves.length === 0 && (
               <div className="text-center text-muted-foreground text-sm py-8">
-                No saved games found.
+                {t("startScreen.noSavedGames")}
               </div>
             )}
           </div>
@@ -176,6 +184,8 @@ export function StartScreen() {
           v0.1.0 ALPHA
         </div>
       </div>
+
+      <SettingsOverlay open={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} />
     </div>
   );
 }

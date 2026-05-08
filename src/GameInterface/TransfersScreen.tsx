@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { PageHeadline } from "@/GameInterface/Components/PageHeadline";
 import { MyTransfers } from "@/GameInterface/Transfers/MyTransfers";
 import { MySellList } from "@/GameInterface/Transfers/MySellList";
@@ -7,6 +8,7 @@ import { loadSession } from "@/GameInterface/gameSession";
 import type { TransfersSplitResponse } from "@/types/transferTypes";
 
 export function TransfersScreen() {
+  const { t } = useTranslation();
   const [activeTab, setActiveTab] = useState<"my" | "world" | "sell">("my");
   const [club, setClub] = useState<TransfersSplitResponse["club"]>([]);
   const [world, setWorld] = useState<TransfersSplitResponse["world"]>([]);
@@ -50,7 +52,7 @@ export function TransfersScreen() {
                     : "text-muted-foreground hover:text-foreground hover:bg-muted/50 bg-transparent"
                 }`}
               >
-                My Transfers
+                {t("transfers.myTransfers")}
               </button>
               <button
                 type="button"
@@ -61,8 +63,8 @@ export function TransfersScreen() {
                     : "text-muted-foreground hover:text-foreground hover:bg-muted/50 bg-transparent"
                 }`}
               >
-                <span className="hidden sm:inline">World Transfers</span>
-                <span className="sm:hidden">World</span>
+                <span className="hidden sm:inline">{t("transfers.worldTransfers")}</span>
+                <span className="sm:hidden">{t("transfers.worldTransfersCard")}</span>
               </button>
               <button
                 type="button"
@@ -73,17 +75,17 @@ export function TransfersScreen() {
                     : "text-muted-foreground hover:text-foreground hover:bg-muted/50 bg-transparent"
                 }`}
               >
-                For sale
+                {t("transfers.forSale")}
               </button>
             </div>
           }
         >
-          Transfer <span className="text-primary glow-text">Market</span>
+          {t("transfers.title")} <span className="text-primary glow-text">{t("common.market")}</span>
         </PageHeadline>
 
         {loading && activeTab !== "sell" ? (
           <div className="card-arcade rounded-xl p-12 text-center">
-            <p className="text-muted-foreground text-sm m-0">Loading transfers…</p>
+            <p className="text-muted-foreground text-sm m-0">{t("transfers.loadingTransfers")}</p>
           </div>
         ) : activeTab === "my" ? (
           <MyTransfers records={club} playerSquadId={playerSquadId} />

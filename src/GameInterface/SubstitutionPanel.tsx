@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { X, ArrowRightLeft } from "lucide-react";
 import type { GamePlayer, GameState, PendingSub } from "@/GameEngine/types";
 import { SUPPORTED_FORMATIONS } from "@/GameEngine/Domain/SetPieceLayouts";
@@ -70,6 +71,7 @@ export function SubstitutionPanel({
   onChangeFormation,
   onClose,
 }: SubstitutionPanelProps) {
+  const { t } = useTranslation();
   const [activeTab, setActiveTab] = useState<"subs" | "formation">("subs");
   const [selectedOutId, setSelectedOutId] = useState<number | null>(null);
 
@@ -135,14 +137,14 @@ export function SubstitutionPanel({
           <div className="flex items-center gap-3">
             <ArrowRightLeft className="w-5 h-5 text-primary" />
             <h2 className="font-black font-display uppercase tracking-wider text-foreground m-0 text-base">
-              Substitutions
+              {t("substitutionPanel.title")}
             </h2>
           </div>
           <div className="flex items-center gap-3">
             <span className="hidden sm:inline text-[10px] font-bold tabular-nums text-muted-foreground">
-              XI avg <span className={ratingTextClass10(xiAvg)}>{xiAvg.toFixed(1)}</span>
+              {t("substitutionPanel.xiAvg")} <span className={ratingTextClass10(xiAvg)}>{xiAvg.toFixed(1)}</span>
               <span className="mx-1.5 text-border">·</span>
-              Bench avg <span className={ratingTextClass10(benchAvg)}>{benchAvg.toFixed(1)}</span>
+              {t("substitutionPanel.benchAvg")} <span className={ratingTextClass10(benchAvg)}>{benchAvg.toFixed(1)}</span>
             </span>
             <span
               className={`text-sm font-bold tabular-nums px-3 py-1 rounded-full border ${
@@ -151,11 +153,11 @@ export function SubstitutionPanel({
                   : "border-border text-muted-foreground"
               }`}
             >
-              {subsRemaining - pendingCount}/5 remaining
+              {t("substitutionPanel.remaining", { remaining: subsRemaining - pendingCount })}
             </span>
             {pendingCount > 0 && (
               <span className="text-xs font-bold text-amber-400 bg-amber-400/10 border border-amber-400/30 px-2 py-1 rounded-full">
-                {pendingCount} pending
+                {t("substitutionPanel.pending", { count: pendingCount })}
               </span>
             )}
             <button
@@ -180,7 +182,7 @@ export function SubstitutionPanel({
                   : "text-muted-foreground hover:text-foreground"
               }`}
             >
-              {tab === "subs" ? "Player swap" : "Formation"}
+              {tab === "subs" ? t("substitutionPanel.playerSwap") : t("substitutionPanel.formation")}
             </button>
           ))}
         </div>
@@ -192,7 +194,7 @@ export function SubstitutionPanel({
               {pendingQueue.length > 0 && (
                 <div className="shrink-0 px-4 py-2 border-b border-border/60 bg-amber-400/5">
                   <p className="text-[10px] font-black uppercase tracking-wider text-amber-400 m-0 mb-1.5">
-                    Pending (next dead ball)
+                    {t("substitutionPanel.pendingSubstitutions")}
                   </p>
                   <div className="flex flex-wrap gap-2">
                     {pendingQueue.map((pq) => {
@@ -216,10 +218,10 @@ export function SubstitutionPanel({
 
               <p className="shrink-0 px-4 pt-2 pb-1 text-xs text-muted-foreground">
                 {selectedOutId
-                  ? "Choose a bench player on the right."
+                  ? t("substitutionPanel.chooseBench")
                   : canAddMore
-                    ? "Tap a starter (left), then pick from the bench (right)."
-                    : "No substitutions remaining."}
+                    ? t("substitutionPanel.chooseStarter")
+                    : t("substitutionPanel.noSubsRemaining")}
               </p>
 
               {/* Horizontal 1v1 preview — out vs in, same row (not stacked) */}
@@ -227,7 +229,7 @@ export function SubstitutionPanel({
                 <div className="shrink-0 px-4 pb-2">
                   <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr] gap-2 items-stretch rounded-xl border border-primary/30 bg-primary/5 p-3">
                     <div className="flex flex-col gap-1 min-w-0 rounded-lg border border-border/60 bg-card/80 px-3 py-2">
-                      <span className="text-[9px] font-black uppercase tracking-widest text-muted-foreground">Out</span>
+                      <span className="text-[9px] font-black uppercase tracking-widest text-muted-foreground">{t("substitutionPanel.out")}</span>
                       <div className="flex items-center gap-2 min-w-0">
                         <RoleBadge role={selectedOut.role} />
                         <span className={`text-sm font-bold truncate ${roleNameClass(selectedOut.role)}`}>
@@ -236,9 +238,9 @@ export function SubstitutionPanel({
                       </div>
                       <div className="flex items-center justify-between text-[10px] text-muted-foreground">
                         <span className={ratingTextClass10(displayRating10(selectedOut, ratings))}>
-                          {displayRating10(selectedOut, ratings).toFixed(1)} rating
+                          {displayRating10(selectedOut, ratings).toFixed(1)} {t("substitutionPanel.rating")}
                         </span>
-                        <span>Energy {energyLabel(selectedOut.energy)}</span>
+                        <span>{t("substitutionPanel.energy")} {energyLabel(selectedOut.energy)}</span>
                       </div>
                     </div>
                     <div className="flex items-center justify-center py-1 sm:py-0">
@@ -246,9 +248,9 @@ export function SubstitutionPanel({
                     </div>
                     <div className="flex flex-col gap-1 min-w-0 rounded-lg border border-dashed border-emerald-500/40 bg-emerald-500/5 px-3 py-2 justify-center">
                       <span className="text-[9px] font-black uppercase tracking-widest text-emerald-600 dark:text-emerald-400">
-                        In
+                        {t("substitutionPanel.in")}
                       </span>
-                      <p className="text-sm text-muted-foreground m-0">Tap a player on the bench →</p>
+                      <p className="text-sm text-muted-foreground m-0">{t("substitutionPanel.selectBench")}</p>
                     </div>
                   </div>
                 </div>
@@ -260,10 +262,10 @@ export function SubstitutionPanel({
                 <div className="flex-1 min-w-0 flex flex-col border border-border/50 rounded-xl overflow-hidden bg-secondary/20">
                   <div className="shrink-0 px-3 py-2 border-b border-border/50 flex items-center justify-between gap-2">
                     <span className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">
-                      Starting XI
+                      {t("substitutionPanel.startingXi")}
                     </span>
                     <span className="text-[10px] font-bold tabular-nums text-muted-foreground">
-                      Avg <span className={ratingTextClass10(xiAvg)}>{xiAvg.toFixed(1)}</span>
+                      {t("common.average")} <span className={ratingTextClass10(xiAvg)}>{xiAvg.toFixed(1)}</span>
                     </span>
                   </div>
                   <div className="flex-1 min-h-0 overflow-y-auto p-2 space-y-1">
@@ -309,7 +311,7 @@ export function SubstitutionPanel({
                             </span>
                           </div>
                           {isOut && (
-                            <span className="text-[8px] font-black text-amber-400 uppercase shrink-0">Off</span>
+                            <span className="text-[8px] font-black text-amber-400 uppercase shrink-0">{t("substitutionPanel.off")}</span>
                           )}
                         </button>
                       );
@@ -322,7 +324,7 @@ export function SubstitutionPanel({
                         onClick={() => setSelectedOutId(null)}
                         className="text-xs text-muted-foreground hover:text-foreground w-full py-1 cursor-pointer"
                       >
-                        Cancel selection
+                        {t("substitutionPanel.cancelSelection")}
                       </button>
                     </div>
                   )}
@@ -332,15 +334,15 @@ export function SubstitutionPanel({
                 <div className="flex-1 min-w-0 flex flex-col border border-border/50 rounded-xl overflow-hidden bg-secondary/10">
                   <div className="shrink-0 px-3 py-2 border-b border-border/50 flex items-center justify-between gap-2">
                     <span className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">
-                      Bench
+                      {t("substitutionPanel.bench")}
                     </span>
                     <span className="text-[10px] font-bold tabular-nums text-muted-foreground">
-                      Avg <span className={ratingTextClass10(benchAvg)}>{benchAvg.toFixed(1)}</span>
+                      {t("common.average")} <span className={ratingTextClass10(benchAvg)}>{benchAvg.toFixed(1)}</span>
                     </span>
                   </div>
                   <div className="flex-1 min-h-0 overflow-y-auto p-2 space-y-1">
                     {availableBench.length === 0 ? (
-                      <p className="text-xs text-muted-foreground px-2 py-4 text-center">No bench players available.</p>
+                      <p className="text-xs text-muted-foreground px-2 py-4 text-center">{t("substitutionPanel.noAvailable")}</p>
                     ) : (
                       availableBench.map((p) => {
                         const r10 = displayRating10(p, ratings);
@@ -390,7 +392,7 @@ export function SubstitutionPanel({
           {activeTab === "formation" && (
             <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3">
               <p className="text-xs text-muted-foreground m-0">
-                Change formation mid-match. Players keep their positions and adapt to the new shape.
+                {t("substitutionPanel.changeFormationHint")}
               </p>
               <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
                 {FORMATION_LIST.map((fid) => {
@@ -421,7 +423,7 @@ export function SubstitutionPanel({
             onClick={onClose}
             className="w-full py-2.5 rounded-xl bg-secondary/60 border border-border hover:border-primary/40 text-sm font-bold text-foreground transition-colors cursor-pointer"
           >
-            Close
+            {t("common.close")}
           </button>
         </div>
       </div>

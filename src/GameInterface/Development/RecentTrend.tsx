@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { TrendingUp, TrendingDown, Minus, Activity } from "lucide-react";
 
 export type TrendDirection = "up" | "stable" | "down";
@@ -13,6 +14,7 @@ const directionConfig = {
 };
 
 export function RecentTrend({ trend }: RecentTrendProps) {
+  const { t } = useTranslation();
   const upCount = trend.filter((t) => t === "up").length;
   const downCount = trend.filter((t) => t === "down").length;
 
@@ -28,7 +30,7 @@ export function RecentTrend({ trend }: RecentTrendProps) {
       <div className="flex items-center gap-2 mb-4">
         <Activity className="w-5 h-5 text-primary" />
         <h3 className="text-lg font-bold font-display uppercase tracking-wider m-0">
-          Recent Form
+          {t("development.recentFormTitle")}
         </h3>
       </div>
 
@@ -50,9 +52,9 @@ export function RecentTrend({ trend }: RecentTrendProps) {
       <div className="flex items-center justify-center gap-2 p-3 rounded-lg border border-border/30 bg-background/50">
         <OverallIcon className={`w-5 h-5 ${overallCfg.color}`} />
         <span className={`font-semibold ${overallCfg.color}`}>
-          {overall === "up" && "Trending Upward"}
-          {overall === "stable" && "Holding Steady"}
-          {overall === "down" && "Trending Downward"}
+          {overall === "up" && t("development.trendingUpward")}
+          {overall === "stable" && t("development.holdingSteady")}
+          {overall === "down" && t("development.trendingDownward")}
         </span>
       </div>
     </div>

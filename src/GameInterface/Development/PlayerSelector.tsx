@@ -1,7 +1,8 @@
 import { useState, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { Check, Search } from "lucide-react";
 import type { AgePhase } from "@/GameInterface/Development/PlayerProfile";
-import { AGE_PHASE_DISPLAY } from "@/GameInterface/Development/PlayerProfile";
+import { getAgePhaseDisplay } from "@/GameInterface/Development/PlayerProfile";
 import { getMainRole, MAIN_ROLE_ABBR, MAIN_ROLE_BADGE_CLASSES } from "@/GameInterface/positionHelpers";
 
 export interface PlayerOption {
@@ -19,24 +20,26 @@ interface PlayerSelectorProps {
 }
 
 export function PlayerSelector({ players, selectedId, onSelect }: PlayerSelectorProps) {
+  const { t } = useTranslation();
   const [query, setQuery] = useState("");
+  const agePhaseDisplay = getAgePhaseDisplay(t);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return players;
     return players.filter((p) => {
       const abbr = MAIN_ROLE_ABBR[getMainRole(p.position)];
-      const phaseLabel = AGE_PHASE_DISPLAY[p.agePhase].label;
+      const phaseLabel = agePhaseDisplay[p.agePhase].label;
       return `${p.position} ${abbr} ${phaseLabel} ${p.name}`.toLowerCase().includes(q);
     });
-  }, [players, query]);
+  }, [players, query, agePhaseDisplay]);
 
   if (players.length === 0) return null;
 
   return (
     <div className="card-arcade rounded-xl p-4 flex flex-col gap-3 min-h-0 max-h-[min(70vh,42rem)] w-full">
       <h2 className="text-xs font-black text-foreground font-display uppercase tracking-wider m-0 shrink-0">
-        Squad
+        {t("developmentScreen.squad")}
       </h2>
 
       <div className="flex items-center gap-2 bg-card/50 border border-border/50 hover:border-primary/40 focus-within:border-primary/70 rounded-xl transition-colors px-3 shrink-0">
@@ -45,7 +48,7 @@ export function PlayerSelector({ players, selectedId, onSelect }: PlayerSelector
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search players…"
+          placeholder={t("developmentScreen.searchPlayers")}
           className="flex-1 min-w-0 bg-transparent py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
           autoComplete="off"
         />
@@ -54,7 +57,7 @@ export function PlayerSelector({ players, selectedId, onSelect }: PlayerSelector
       <div className="flex-1 min-h-[12rem] overflow-y-auto rounded-xl border border-border/40 bg-card/30 py-1.5 -mx-0.5">
         {filtered.length === 0 && (
           <div className="px-4 py-6 text-sm text-muted-foreground text-center">
-            No players match &quot;{query}&quot;
+            {t("developmentScreen.noPlayersMatch", { query })}
           </div>
         )}
 
@@ -63,7 +66,7 @@ export function PlayerSelector({ players, selectedId, onSelect }: PlayerSelector
           const mainRole = getMainRole(player.position);
           const badgeClass =
             MAIN_ROLE_BADGE_CLASSES[mainRole] ?? "bg-muted/20 text-muted-foreground border-border";
-          const phase = AGE_PHASE_DISPLAY[player.agePhase];
+          const phase = agePhaseDisplay[player.agePhase];
 
           return (
             <button

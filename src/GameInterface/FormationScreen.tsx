@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { useTranslation } from "react-i18next";
 import { Save, Users, UserPlus, Star, Zap, AlertTriangle, CheckCircle2, XCircle } from "lucide-react";
 import { PageHeadline } from "@/GameInterface/Components/PageHeadline";
 import { updateSaveFormation, updateSaveTacticalStyle, saveFormationAndTactics } from "@/GameInterface/gameSession";
@@ -6,7 +7,7 @@ import { useGameSave } from "@/GameInterface/GameSaveProvider";
 import { getFormationSlots } from "@/types/formationSlots";
 import type { FormationSlot } from "@/types/formationSlots";
 import { SUPPORTED_FORMATIONS } from "@/GameEngine/Domain/SetPieceLayouts";
-import { TACTICAL_STYLE_OPTIONS, DEFAULT_TACTICAL_STYLE } from "@/types/tacticsTypes";
+import { TACTICAL_STYLE_OPTIONS, DEFAULT_TACTICAL_STYLE, getTacticalStyleMeta } from "@/types/tacticsTypes";
 import type { TacticalStyle, TacticsSave } from "@/types/tacticsTypes";
 import type { Squad, RosterPlayer } from "@/types/playerTypes";
 import { Player } from "@/Domain/Player";
@@ -25,6 +26,7 @@ interface FormationOption {
 
 const DEFAULT_FORMATION = "4-3-3";
 
+/** English fallback. UI prefers the i18n key `formations.blurbs.<id>` when available. */
 const FORMATION_BLURBS: Record<string, string> = {
   "4-3-3": "Three forwards up top with midfield control and defensive stability.",
   "4-4-2": "Paired strikers backed by a balanced flat four across midfield.",
@@ -45,6 +47,7 @@ const ROLE_BADGE_COLORS: Record<string, string> = {
 };
 
 export function FormationScreen() {
+  const { t } = useTranslation();
   const { session, squad, loading: saveLoading, mergeSession } = useGameSave();
   const [formations, setFormations] = useState<FormationOption[]>([]);
   const [slots, setSlots] = useState<FormationSlot[]>([]);
@@ -237,7 +240,7 @@ export function FormationScreen() {
         <div className="max-w-7xl mx-auto space-y-4">
           <PageHeadline
             backHref="/dashboard"
-            subtitle="Formation defines where players operate; tactics define how they behave. Click Save to write to your game file."
+            subtitle={t("formations.subtitleHelp")}
             trailing={
               <div className="flex items-center gap-2">
                 <button
@@ -247,7 +250,7 @@ export function FormationScreen() {
                   className="flex items-center gap-2 py-3 px-4 rounded-xl bg-secondary text-foreground font-bold text-sm uppercase tracking-wider cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed hover:scale-[1.02] active:scale-[0.98] transition-transform border border-border/50 hover:border-primary/40 hover:bg-primary/10"
                 >
                   <Users className="w-4 h-4" />
-                  Auto Position
+                  {t("formations.autoPosition")}
                 </button>
                 <button
                   type="button"
@@ -256,12 +259,12 @@ export function FormationScreen() {
                   className="flex items-center gap-2 py-3 px-6 rounded-xl bg-primary text-primary-foreground font-bold text-sm uppercase tracking-wider glow-primary-sm cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed hover:scale-[1.02] active:scale-[0.98] transition-transform border-0"
                 >
                   <Save className="w-4 h-4" />
-                  {saveStatus === "saving" ? "Saving…" : saveStatus === "saved" ? "Saved!" : "Save"}
+                  {saveStatus === "saving" ? t("formations.saving") : saveStatus === "saved" ? t("formations.saved") : t("common.save")}
                 </button>
               </div>
             }
           >
-            Formation <span className="text-primary glow-text">& Tactics</span>
+            {t("formations.title")} <span className="text-primary glow-text">{t("formations.subtitleTactics")}</span>
           </PageHeadline>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
@@ -269,7 +272,7 @@ export function FormationScreen() {
             <div className="lg:col-span-3 lg:relative">
               <div className="card-arcade rounded-xl p-4 lg:absolute lg:inset-0 overflow-y-auto">
                 <h3 className="font-display font-bold text-sm uppercase tracking-wider text-primary mb-4">
-                  Select Formation
+                  {t("formations.selectFormation")}
                 </h3>
                 <div className="grid grid-cols-3 gap-2">
                   {formations.map((f) => {
@@ -292,7 +295,7 @@ export function FormationScreen() {
                         </button>
                         {!supported && (
                           <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 px-2 py-1 rounded-md bg-card border border-border shadow-lg text-[10px] text-muted-foreground whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none z-50">
-                            Coming soon
+                            {t("common.comingSoon")}
                             <div className="absolute top-full left-1/2 -translate-x-1/2 w-2 h-2 bg-card border-r border-b border-border rotate-45 -mt-1" />
                           </div>
                         )}
@@ -301,28 +304,28 @@ export function FormationScreen() {
                   })}
                 </div>
                 {formations.length === 0 && (
-                  <p className="text-muted-foreground text-sm py-4 text-center m-0">No formations loaded.</p>
+                  <p className="text-muted-foreground text-sm py-4 text-center m-0">{t("formations.noFormations")}</p>
                 )}
 
                 <div className="mt-6 pt-4 border-t border-border/30">
-                  <h4 className="text-xs text-muted-foreground uppercase tracking-wider mb-2">Formation Info</h4>
+                  <h4 className="text-xs text-muted-foreground uppercase tracking-wider mb-2">{t("formations.formationInfo")}</h4>
                   <div className="space-y-2 text-sm">
                     <div className="flex justify-between">
-                      <span className="text-muted-foreground">Defenders</span>
+                      <span className="text-muted-foreground">{t("roles.groups.Defender")}</span>
                       <span className="font-bold text-foreground">{defenders}</span>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-muted-foreground">Midfielders</span>
+                      <span className="text-muted-foreground">{t("roles.groups.Midfielder")}</span>
                       <span className="font-bold text-foreground">{midfielders}</span>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-muted-foreground">Forwards</span>
+                      <span className="text-muted-foreground">{t("roles.groups.Forward")}</span>
                       <span className="font-bold text-foreground">{forwards}</span>
                     </div>
                   </div>
-                  {FORMATION_BLURBS[formationId] && (
+                  {(t(`formations.blurbs.${formationId}`, { defaultValue: FORMATION_BLURBS[formationId] ?? "" }) as string) && (
                     <p className="mt-3 text-[11px] text-muted-foreground leading-relaxed m-0">
-                      {FORMATION_BLURBS[formationId]}
+                      {t(`formations.blurbs.${formationId}`, { defaultValue: FORMATION_BLURBS[formationId] ?? "" })}
                     </p>
                   )}
                 </div>
@@ -354,7 +357,7 @@ export function FormationScreen() {
                     }`}
                   >
                     <Users className="w-3.5 h-3.5" />
-                    Starting 11
+                    {t("formations.starting11")}
                   </button>
                   <button
                     onClick={() => setBenchTab("bench")}
@@ -365,17 +368,17 @@ export function FormationScreen() {
                     }`}
                   >
                     <UserPlus className="w-3.5 h-3.5" />
-                    Bench
+                    {t("formations.bench")}
                   </button>
                 </div>
 
                 {selectedSlotIdx !== null ? (
                   <p className="text-xs text-primary mb-3 px-2 py-1.5 bg-primary/10 rounded-lg border border-primary/30 m-0 shrink-0">
-                    Select a player for slot <span className="font-bold">{slots[selectedSlotIdx]?.role ?? selectedSlotIdx + 1}</span>
+                    {t("formations.selectPlayerForSlot")} <span className="font-bold">{slots[selectedSlotIdx]?.role ?? selectedSlotIdx + 1}</span>
                   </p>
                 ) : (
                   <p className="text-xs text-muted-foreground mb-3 m-0 shrink-0">
-                    {benchTab === "starting" ? "Current starting lineup" : "Click a slot on the pitch, then pick a player"}
+                    {benchTab === "starting" ? t("formations.currentStartingLineup") : t("formations.clickSlotHint")}
                   </p>
                 )}
 
@@ -407,13 +410,13 @@ export function FormationScreen() {
                           <span className="text-[9px] font-black uppercase tracking-wider text-muted-foreground w-6 shrink-0">
                             {slots[idx]?.role?.slice(0, 2) ?? "—"}
                           </span>
-                          <span className="text-xs text-muted-foreground">Empty slot — tap to fill</span>
+                          <span className="text-xs text-muted-foreground">{t("formations.emptySlotTapToFill")}</span>
                         </button>
                       ),
                     )
                   ) : (
                     bench.length === 0 ? (
-                      <p className="text-xs text-muted-foreground text-center py-4 m-0">No bench players</p>
+                      <p className="text-xs text-muted-foreground text-center py-4 m-0">{t("formations.noBenchPlayers")}</p>
                     ) : (
                       benchOrderedForSlot.map((player) => (
                         <SquadPlayerRow
@@ -431,8 +434,8 @@ export function FormationScreen() {
                 <div className="mt-4 pt-3 border-t border-border/30 shrink-0">
                   <p className="text-[10px] text-muted-foreground text-center m-0">
                     {benchTab === "starting"
-                      ? `${startingBySlot.filter(Boolean).length} players in starting lineup`
-                      : `${bench.length} players on bench`}
+                      ? t("formations.playersInStartingLineup", { count: startingBySlot.filter(Boolean).length })
+                      : t("formations.playersOnBench", { count: bench.length })}
                   </p>
                 </div>
               </div>
@@ -442,11 +445,12 @@ export function FormationScreen() {
           {/* Tactical Style */}
           <div className="card-arcade rounded-xl p-5">
             <h3 className="font-display font-bold text-sm uppercase tracking-wider text-primary mb-6">
-              Tactical Style
+              {t("tactics.tacticalStyle")}
             </h3>
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
               {TACTICAL_STYLE_OPTIONS.map((opt) => {
                 const isActive = activeStyle === opt.value;
+                const meta = getTacticalStyleMeta(opt.value, t as never);
                 return (
                   <button
                     key={opt.value}
@@ -461,25 +465,25 @@ export function FormationScreen() {
                   >
                     <div className="flex items-center justify-between mb-2">
                       <span className={`font-bold text-sm uppercase tracking-wider ${isActive ? "text-primary" : "text-foreground"}`}>
-                        {opt.label}
+                        {meta.label}
                       </span>
                       {isActive && (
                         <span className="text-[10px] px-2 py-0.5 rounded bg-primary text-primary-foreground font-bold uppercase tracking-wider">
-                          Active
+                          {t("common.active")}
                         </span>
                       )}
                     </div>
                     <p className="text-xs text-muted-foreground leading-relaxed mb-3 m-0">
-                      {opt.description}
+                      {meta.description}
                     </p>
                     <div className="space-y-1.5">
-                      {opt.strengths.map((s) => (
+                      {meta.strengths.map((s) => (
                         <div key={s} className="flex items-start gap-1.5 text-[11px] text-emerald-400/90">
                           <CheckCircle2 className="w-3 h-3 shrink-0 mt-0.5" />
                           <span>{s}</span>
                         </div>
                       ))}
-                      {opt.weaknesses.map((w) => (
+                      {meta.weaknesses.map((w) => (
                         <div key={w} className="flex items-start gap-1.5 text-[11px] text-red-400/80">
                           <XCircle className="w-3 h-3 shrink-0 mt-0.5" />
                           <span>{w}</span>
@@ -516,6 +520,7 @@ function SquadPlayerRow({
   outOfPosition?: boolean;
   onClick?: () => void;
 }) {
+  const { t } = useTranslation();
   const scorePos = ratingRole ?? slotLabel ?? player.positions[0] ?? "CM";
   const avg = Player.weightedScore(player.stats, scorePos);
   const energy = player.seasonLog?.fitness ?? 100;
@@ -559,7 +564,7 @@ function SquadPlayerRow({
           <div className="flex items-center gap-1.5">
             <p className="font-semibold text-sm text-foreground truncate m-0">{player.name}</p>
             {outOfPosition && (
-              <span title="Out of position">
+              <span title={t("formations.outOfPosition")}>
                 <AlertTriangle className="w-3 h-3 text-amber-400 shrink-0" aria-hidden />
               </span>
             )}
@@ -604,15 +609,16 @@ function FormationPitch({
   onSlotClick: (slotIdx: number) => void;
   getOutOfPosition?: (player: RosterPlayer, slotRole: string) => boolean;
 }) {
+  const { t } = useTranslation();
 
   return (
     <div className="card-arcade rounded-xl p-4">
       <div className="flex items-center justify-between mb-3">
         <h3 className="font-display font-bold text-sm uppercase tracking-wider text-primary">
-          Preview — {formationId}
+          {t("formations.preview")} — {formationId}
         </h3>
         <span className="text-xs text-muted-foreground">
-          Click a position to swap players
+          {t("formations.clickPositionHint")}
         </span>
       </div>
 
@@ -706,8 +712,10 @@ function FormationPitch({
                         <div className="flex items-center gap-1 mb-2 text-[10px] text-amber-400">
                           <AlertTriangle className="w-3 h-3" />
                           <span>
-                            Out of position — primary: {player.positions[0] ?? "—"} (
-                            {MAIN_ROLE_ABBR[getMainRole(player.positions[0] ?? "CM")]})
+                            {t("formations.outOfPositionPrimary", {
+                              position: player.positions[0] ?? "—",
+                              role: MAIN_ROLE_ABBR[getMainRole(player.positions[0] ?? "CM")],
+                            })}
                           </span>
                         </div>
                       )}
@@ -715,14 +723,14 @@ function FormationPitch({
                         <div className="flex items-center justify-between">
                           <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
                             <Star className="w-3 h-3" />
-                            <span>Rating</span>
+                            <span>{t("formations.rating")}</span>
                           </div>
                           <span className={`font-bold text-sm ${ratingTextClass10(avg)}`}>{avg.toFixed(1)}</span>
                         </div>
                         <div className="flex items-center justify-between">
                           <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
                             <Zap className="w-3 h-3" />
-                            <span>Energy</span>
+                            <span>{t("formations.energy")}</span>
                           </div>
                           <div className="flex items-center gap-2">
                             <div className="w-16 h-1.5 bg-muted rounded-full overflow-hidden">

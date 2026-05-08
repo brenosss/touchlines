@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from "react";
+import { useTranslation } from "react-i18next";
 import { UserPlus } from "lucide-react";
 import { PageHeadline } from "@/GameInterface/Components/PageHeadline";
 import type { Squad, RosterPlayer } from "@/types/playerTypes";
@@ -20,6 +21,7 @@ export function PlayerScreen({
   league: string;
   club: string;
 }) {
+  const { t } = useTranslation();
   const { session, squad: mySquad, loading: saveLoading, refresh } = useGameSave();
   const [player, setPlayer] = useState<RosterPlayer | null>(null);
   const [squadName, setSquadName] = useState("");
@@ -81,14 +83,14 @@ export function PlayerScreen({
   }
 
   if (saveLoading || loading) {
-    return <p className="text-muted-foreground text-sm p-6">Loading player...</p>;
+    return <p className="text-muted-foreground text-sm p-6">{t("playerScreen.loadingPlayer")}</p>;
   }
 
   if (!player || !displayPlayer) {
     return (
       <div className="space-y-4 max-w-2xl p-6">
-        <PageHeadline hideTitle backHref={backTo} backLabel="Back to squad" />
-        <p className="text-muted-foreground text-sm">Player not found.</p>
+        <PageHeadline hideTitle backHref={backTo} backLabel={t("playerScreen.backToSquad")} />
+        <p className="text-muted-foreground text-sm">{t("playerScreen.playerNotFound")}</p>
       </div>
     );
   }
@@ -107,7 +109,7 @@ export function PlayerScreen({
                 className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary text-primary-foreground text-xs font-black uppercase tracking-wider glow-primary hover:scale-[1.02] transition-all cursor-pointer border-0 shrink-0"
               >
                 <UserPlus className="w-4 h-4" />
-                Make offer
+                {t("playerScreen.makeOffer")}
               </button>
             ) : undefined
           }
@@ -126,12 +128,12 @@ export function PlayerScreen({
           />
           <div className="min-w-0 flex-1">
             <p className="text-[10px] md:text-xs font-bold text-muted-foreground uppercase tracking-wider m-0">
-              Current team
+              {t("playerScreen.currentTeam")}
             </p>
             <p className="text-lg md:text-xl font-black text-foreground font-display truncate m-0 group-hover:text-primary transition-colors">
               {squadName}
             </p>
-            <p className="text-xs text-primary font-semibold m-0 mt-1">Open squad page →</p>
+            <p className="text-xs text-primary font-semibold m-0 mt-1">{t("playerScreen.openSquadPage")}</p>
           </div>
         </a>
 

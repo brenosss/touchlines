@@ -93,6 +93,28 @@ export const TACTICAL_STYLE_OPTIONS: TacticalStyleMeta[] = [
 ];
 
 /**
+ * Returns translated meta for a tactical style. Used by the UI; the constant array
+ * above is the English source of truth and the fallback when keys are missing.
+ */
+export function getTacticalStyleMeta(
+  style: TacticalStyle,
+  t: (key: string, opts?: Record<string, unknown>) => string | string[],
+): TacticalStyleMeta {
+  const fallback = TACTICAL_STYLE_OPTIONS.find((s) => s.value === style)!;
+  const label = t(`tactics.styles.${style}.label`) as string;
+  const description = t(`tactics.styles.${style}.description`) as string;
+  const strengths = t(`tactics.styles.${style}.strengths`, { returnObjects: true }) as string[] | string;
+  const weaknesses = t(`tactics.styles.${style}.weaknesses`, { returnObjects: true }) as string[] | string;
+  return {
+    value: style,
+    label: typeof label === "string" && label !== `tactics.styles.${style}.label` ? label : fallback.label,
+    description: typeof description === "string" && description !== `tactics.styles.${style}.description` ? description : fallback.description,
+    strengths: Array.isArray(strengths) ? strengths : fallback.strengths,
+    weaknesses: Array.isArray(weaknesses) ? weaknesses : fallback.weaknesses,
+  };
+}
+
+/**
  * Internal mapping from a tactical style to its axis bundle.
  * Consumed by `applyTeamTacticsConfig` / `applyTeamAttackConfig`.
  */

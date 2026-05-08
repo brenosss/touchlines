@@ -88,9 +88,9 @@ describe("evaluateTransferOffer", () => {
     const { accepted, reason } = evaluateTransferOffer(player, squad, fair, 0.9);
     if (accepted) {
       expect(
-        reason === "Offer was very strong" ||
-        reason === "Club was willing to sell this player" ||
-        reason === "Club accepted due to financial situation",
+        reason === "strongOffer" ||
+        reason === "willingToSell" ||
+        reason === "financial",
       ).toBe(true);
     }
   });

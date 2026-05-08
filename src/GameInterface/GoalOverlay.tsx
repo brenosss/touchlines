@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import type { TeamId } from "@/GameEngine/types";
 import { DEFAULT_TEAM_KIT_HEX } from "@/GameInterface/matchTeamColors";
 
@@ -9,6 +10,7 @@ interface Props {
 }
 
 export function GoalOverlay({ scoringTeam, score, kitColorA, kitColorB }: Props) {
+  const { t } = useTranslation();
   if (!scoringTeam) return null;
 
   const a = kitColorA ?? DEFAULT_TEAM_KIT_HEX.A;
@@ -36,11 +38,11 @@ export function GoalOverlay({ scoringTeam, score, kitColorA, kitColorB }: Props)
           className="text-8xl font-black tracking-widest leading-none font-display"
           style={{ color, textShadow: `0 0 30px ${color}, 0 0 60px ${color}88` }}
         >
-          GOAL!
+          {t("goalOverlay.goal")}
         </div>
 
         <div className="text-base font-semibold tracking-widest text-muted-foreground uppercase">
-          {teamLabel} scores
+          {t("goalOverlay.scores", { team: teamLabel })}
         </div>
 
         <div className="flex items-center gap-4 mt-1">

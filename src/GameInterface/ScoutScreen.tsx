@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from "react";
+import { useTranslation } from "react-i18next";
 import { PageHeadline } from "@/GameInterface/Components/PageHeadline";
 import { ScoutFilters } from "@/GameInterface/Scout/ScoutFilters";
 import { createDefaultScoutFilters, type ScoutFilterState } from "@/GameInterface/Scout/scoutFilterState";
@@ -62,6 +63,7 @@ function useDebounced<T>(value: T, delay: number): T {
 }
 
 export function ScoutScreen() {
+  const { t } = useTranslation();
   const [filters, setFilters] = useState<ScoutFilterState>(() => loadFilters());
   const debouncedFilters = useDebounced(filters, 1_000);
   const isFiltering = filters !== debouncedFilters;
@@ -80,10 +82,10 @@ export function ScoutScreen() {
 
   const leagueFilterOptions = useMemo(
     () => [
-      { value: "all", label: "All leagues" },
+      { value: "all", label: t("scout.allLeagues") },
       ...leagueRows.map((l) => ({ value: l.slug, label: l.name })),
     ],
-    [leagueRows],
+    [leagueRows, t],
   );
 
   const nationalityFilterOptions = useMemo(() => {
@@ -92,10 +94,10 @@ export function ScoutScreen() {
       if (p.nationality) set.add(p.nationality);
     }
     return [
-      { value: "all", label: "All nationalities" },
+      { value: "all", label: t("scout.allNationalities") },
       ...[...set].sort((a, b) => a.localeCompare(b)).map((n) => ({ value: n, label: n })),
     ];
-  }, [allPlayers]);
+  }, [allPlayers, t]);
 
   useEffect(() => {
     const session = loadSession();
@@ -139,7 +141,7 @@ export function ScoutScreen() {
     <>
       <div className="flex-1 p-4 flex flex-col gap-4 overflow-auto">
         <PageHeadline backHref="/dashboard">
-          Scout <span className="text-primary glow-text">Database</span>
+          {t("scout.title")} <span className="text-primary glow-text">{t("scout.database")}</span>
         </PageHeadline>
 
         <ScoutFilters

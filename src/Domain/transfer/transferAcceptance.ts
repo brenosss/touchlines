@@ -12,24 +12,41 @@ function teamAvgRating(squad: Squad): number {
 }
 
 /**
+ * Stable reason codes returned by `evaluateTransferOffer`. The UI translates these
+ * through i18n keys `transfers.rejectReasons.<code>` / `transfers.acceptReasons.<code>`.
+ */
+export type TransferRejectReason =
+  | "squadDepth"
+  | "playerImportant"
+  | "offerTooLow"
+  | "clubRejected";
+
+export type TransferAcceptReason =
+  | "strongOffer"
+  | "willingToSell"
+  | "financial";
+
+/**
  * Selling-club AI: accept or reject a bid based on squad depth, player importance, fee vs expected value, and finances.
  * `sellPriority` (0–1) — pass from the seller's sell list to boost acceptance for listed players.
+ *
+ * Returns a stable `reason` code that the UI maps to a translated string.
  */
 export function evaluateTransferOffer(
   player: RosterPlayer,
   fromSquad: Squad,
   fee: number,
   sellPriority?: number,
-): { accepted: boolean; reason: string } {
+): { accepted: boolean; reason: TransferRejectReason | TransferAcceptReason } {
   if (fromSquad.players.length <= 14) {
-    return { accepted: false, reason: "Squad depth is insufficient" };
+    return { accepted: false, reason: "squadDepth" };
   }
 
   const posCount = fromSquad.players.filter((p) =>
     p.positions.some((pos) => player.positions.includes(pos)),
   ).length;
   if (posCount <= 1) {
-    return { accepted: false, reason: "Squad depth is insufficient" };
+    return { accepted: false, reason: "squadDepth" };
   }
 
   const pRating = playerOverallRating(player);
@@ -45,26 +62,23 @@ export function evaluateTransferOffer(
 
   let decisionScore = offerScore * 0.6 + financialPressure * 0.3 - relativeStrength * 0.5;
 
-  // Sell-listed players are actively marketed — boost acceptance willingness
   if (sellPriority != null && sellPriority > 0) {
     decisionScore += sellPriority * 0.5;
   }
 
   if (decisionScore > 0.8) {
-    return {
-      accepted: true,
-      reason:
-        offerScore >= 1.2
-          ? "Offer was very strong"
-          : sellPriority != null && sellPriority > 0
-            ? "Club was willing to sell this player"
-            : "Club accepted due to financial situation",
-    };
+    const reason: TransferAcceptReason =
+      offerScore >= 1.2
+        ? "strongOffer"
+        : sellPriority != null && sellPriority > 0
+          ? "willingToSell"
+          : "financial";
+    return { accepted: true, reason };
   }
 
-  if (relativeStrength > 0.5) return { accepted: false, reason: "Player is important to the team" };
-  if (offerScore < 0.8) return { accepted: false, reason: "Offer is too low" };
-  return { accepted: false, reason: "Club rejected the offer" };
+  if (relativeStrength > 0.5) return { accepted: false, reason: "playerImportant" };
+  if (offerScore < 0.8) return { accepted: false, reason: "offerTooLow" };
+  return { accepted: false, reason: "clubRejected" };
 }
 
 /**

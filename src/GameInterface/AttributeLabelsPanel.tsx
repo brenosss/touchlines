@@ -1,7 +1,9 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { ATTRIBUTE_LIST } from "@/GameInterface/AttributeLabels";
 
 export function AttributeLabelsPanel() {
+  const { t } = useTranslation();
   const [expanded, setExpanded] = useState(false);
 
   return (
@@ -11,7 +13,7 @@ export function AttributeLabelsPanel() {
         onClick={() => setExpanded((e) => !e)}
         className="w-full flex items-center justify-between px-3 py-2 text-left text-sm font-semibold text-foreground hover:bg-secondary/30 transition-colors cursor-pointer bg-transparent border-0"
       >
-        <span>Player attributes</span>
+        <span>{t("attributes.title", "Player attributes")}</span>
         <span className="text-muted-foreground">{expanded ? "▼" : "▶"}</span>
       </button>
       {expanded && (
@@ -19,9 +21,9 @@ export function AttributeLabelsPanel() {
           <ul className="space-y-2 text-xs mt-3 list-none p-0 m-0">
             {ATTRIBUTE_LIST.map((attr) => (
               <li key={attr.id}>
-                <span className="font-semibold text-foreground">{attr.label}</span>
+                <span className="font-semibold text-foreground">{t(`attributes.${attr.id}.label`, attr.label)}</span>
                 <span className="text-muted-foreground"> — </span>
-                <span className="text-muted-foreground/80">{attr.description}</span>
+                <span className="text-muted-foreground/80">{t(`attributes.${attr.id}.description`, attr.description)}</span>
               </li>
             ))}
           </ul>

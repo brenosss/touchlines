@@ -1,7 +1,8 @@
 import { useState, useEffect, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { PageHeadline } from "@/GameInterface/Components/PageHeadline";
 import { useGameSave } from "@/GameInterface/GameSaveProvider";
-import { PlayerProfile } from "@/GameInterface/Development/PlayerProfile";
+import { PlayerProfile, getAgePhaseDisplay } from "@/GameInterface/Development/PlayerProfile";
 import { AttributesPanel } from "@/GameInterface/Development/AttributesPanel";
 import { PlayerSelector } from "@/GameInterface/Development/PlayerSelector";
 import { RecentTrend } from "@/GameInterface/Development/RecentTrend";
@@ -19,17 +20,17 @@ import type { TrendDirection } from "@/GameInterface/Development/RecentTrend";
 import { roleForDevelopmentWeights } from "@/GameInterface/positionHelpers";
 
 function getAgePhase(age: number): AgePhase {
-  if (age <= 23) return "Developing";
-  if (age <= 27) return "Approaching Peak";
-  if (age <= 31) return "At Peak";
-  return "Declining";
+  if (age <= 23) return "developing";
+  if (age <= 27) return "approachingPeak";
+  if (age <= 31) return "atPeak";
+  return "declining";
 }
 
 function getDevStatus(age: number, progress: DevelopmentProgress | undefined): DevStatus {
   if (!progress) return "stable";
   const total = Object.values(progress).reduce((a, b) => a + b, 0);
   if (age >= 32) return "declining";
-  if (getAgePhase(age) === "At Peak") return "stable";
+  if (getAgePhase(age) === "atPeak") return "stable";
   if (total > 50) return "improving";
   return "stable";
 }
@@ -62,7 +63,7 @@ function getAttrDirection(
 ): TrendDirection {
   if (!progress) return "stable";
   const dp = progress[stat as keyof DevelopmentProgress] ?? 0;
-  if (getAgePhase(age) === "At Peak") {
+  if (getAgePhase(age) === "atPeak") {
     if (dp < -2) return "down";
     return "stable";
   }
@@ -113,27 +114,28 @@ function buildExplanation(player: RosterPlayer): string {
   const phase = getAgePhase(player.age);
   const status = getDevStatus(player.age, player.progress);
 
-  if (phase === "Developing" && status === "improving")
+  if (phase === "developing" && status === "improving")
     return "Young and developing well. Regular playing time and good form are accelerating growth in key areas.";
-  if (phase === "Developing")
+  if (phase === "developing")
     return "Still in the development phase. Needs consistent match time and good performances to continue progressing.";
-  if (phase === "Approaching Peak")
+  if (phase === "approachingPeak")
     return "Approaching peak years with continued improvement potential in key areas.";
-  if (phase === "At Peak")
+  if (phase === "atPeak")
     return "At peak age, maintaining level through consistent performances. Mental attributes can still grow.";
   if (status === "declining")
     return "Age-related physical decline is affecting this player. Mental and technical attributes remain more stable.";
   return "Development is progressing as expected for this player's age and role.";
 }
 
+/** Returns stable warning codes; UI translates them through `warnings.development.<code>`. */
 function buildWarnings(player: RosterPlayer): string[] {
   const warnings: string[] = [];
-  if (player.age >= 32) warnings.push("Physical attributes declining due to age");
-  if (player.age >= 34) warnings.push("Consider reducing match load");
+  if (player.age >= 32) warnings.push("ageDecline");
+  if (player.age >= 34) warnings.push("reduceLoad");
   const log = player.seasonLog;
-  if (log && log.morale < 40) warnings.push("Low morale is hindering development");
-  if (log && log.fitness < 50) warnings.push("Poor fitness — risk of injury and slower growth");
-  if (log && log.appearances === 0) warnings.push("No match time — development stalled");
+  if (log && log.morale < 40) warnings.push("lowMorale");
+  if (log && log.fitness < 50) warnings.push("poorFitness");
+  if (log && log.appearances === 0) warnings.push("noMatchTime");
   return warnings;
 }
 
@@ -145,6 +147,7 @@ function buildRecentForm(player: RosterPlayer): TrendDirection[] {
 }
 
 export function DevelopmentScreen() {
+  const { t } = useTranslation();
   const { squad, loading: saveLoading, session } = useGameSave();
   const [selectedPlayerId, setSelectedPlayerId] = useState<string>("");
 
@@ -175,7 +178,7 @@ export function DevelopmentScreen() {
   if (saveLoading) {
     return (
       <div className="flex-1 flex items-center justify-center">
-        <p className="text-muted-foreground text-sm">Loading...</p>
+        <p className="text-muted-foreground text-sm">{t("developmentScreen.loading")}</p>
       </div>
     );
   }
@@ -183,7 +186,7 @@ export function DevelopmentScreen() {
   if (!squad || !player) {
     return (
       <div className="flex-1 flex items-center justify-center">
-        <p className="text-muted-foreground text-sm">No squad data found.</p>
+        <p className="text-muted-foreground text-sm">{t("developmentScreen.noSquadData")}</p>
       </div>
     );
   }
@@ -200,7 +203,7 @@ export function DevelopmentScreen() {
     <main className="flex-1 p-4 lg:p-6 overflow-auto">
         <div className="max-w-7xl mx-auto space-y-6">
           <PageHeadline backHref="/dashboard">
-            Player <span className="text-primary">Development</span>
+            {t("developmentScreen.playerDevelopment")}
           </PageHeadline>
 
           <DevelopmentTrainingConfig />

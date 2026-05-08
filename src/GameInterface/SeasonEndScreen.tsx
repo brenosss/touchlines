@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { Trophy, Medal, Award, Target, Handshake, Star, ArrowRight, Crown } from "lucide-react";
 
 export interface SeasonStanding {
@@ -72,6 +73,7 @@ function ordinal(n: number): string {
 }
 
 export function SeasonEndScreen() {
+  const { t } = useTranslation();
   const data = mockData;
 
   return (
@@ -87,14 +89,14 @@ export function SeasonEndScreen() {
         <div className="relative z-10 max-w-5xl mx-auto space-y-8">
           {/* Header */}
           <div className="text-center space-y-4">
-            <p className="text-sm text-muted-foreground uppercase tracking-widest m-0">Season Complete</p>
+            <p className="text-sm text-muted-foreground uppercase tracking-widest m-0">{t("seasonEnd.seasonComplete")}</p>
             <h1 className="text-4xl lg:text-5xl font-black font-display uppercase tracking-wider m-0">
               {data.league} <span className="text-primary">{data.season}</span>
             </h1>
             {data.yourStats.isChampion && (
               <div className="inline-flex items-center gap-2 px-6 py-2 rounded-full bg-yellow-500/20 border border-yellow-500 text-yellow-500">
                 <Trophy className="w-5 h-5" />
-                <span className="font-bold uppercase tracking-wider">Champions!</span>
+                <span className="font-bold uppercase tracking-wider">{t("seasonEnd.champions")}</span>
                 <Trophy className="w-5 h-5" />
               </div>
             )}
@@ -120,11 +122,11 @@ export function SeasonEndScreen() {
               iconColor="text-primary"
               iconBg="bg-primary/20"
               iconBorder="border-primary"
-              label="Best Player"
+              label={t("seasonEnd.bestPlayer")}
               name={data.awards.bestPlayer.name}
               club={data.awards.bestPlayer.club}
               statIcon={Award}
-              stat={`${data.awards.bestPlayer.rating} Avg Rating`}
+              stat={`${data.awards.bestPlayer.rating} ${t("seasonEnd.avgRating")}`}
               statColor="text-primary"
               statBg="bg-primary/20"
             />
@@ -133,11 +135,11 @@ export function SeasonEndScreen() {
               iconColor="text-yellow-500"
               iconBg="bg-yellow-500/20"
               iconBorder="border-yellow-500"
-              label="Top Scorer"
+              label={t("seasonEnd.topScorer")}
               name={data.awards.topScorer.name}
               club={data.awards.topScorer.club}
               statIcon={Target}
-              stat={`${data.awards.topScorer.goals} Goals`}
+              stat={`${data.awards.topScorer.goals} ${t("seasonEnd.goals")}`}
               statColor="text-yellow-500"
               statBg="bg-yellow-500/20"
             />
@@ -146,11 +148,11 @@ export function SeasonEndScreen() {
               iconColor="text-sky-500"
               iconBg="bg-sky-500/20"
               iconBorder="border-sky-500"
-              label="Most Assists"
+              label={t("seasonEnd.mostAssists")}
               name={data.awards.topAssists.name}
               club={data.awards.topAssists.club}
               statIcon={Handshake}
-              stat={`${data.awards.topAssists.assists} Assists`}
+              stat={`${data.awards.topAssists.assists} ${t("seasonEnd.assists")}`}
               statColor="text-sky-500"
               statBg="bg-sky-500/20"
             />
@@ -159,30 +161,30 @@ export function SeasonEndScreen() {
           {/* Your Summary */}
           <div className="card-arcade rounded-xl p-6 border-glow">
             <h3 className="text-lg font-bold font-display uppercase tracking-wider text-primary mb-4 m-0">
-              Your Season Summary
+              {t("seasonEnd.yourSeasonSummary")}
             </h3>
             <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
               <div className="text-center">
                 <p className="text-2xl font-black font-display text-primary m-0">
                   {data.yourStats.finalPosition}{ordinal(data.yourStats.finalPosition)}
                 </p>
-                <p className="text-xs text-muted-foreground uppercase m-0">Final Position</p>
+                <p className="text-xs text-muted-foreground uppercase m-0">{t("seasonEnd.finalPosition")}</p>
               </div>
               <div className="text-center">
                 <p className="text-2xl font-black font-display m-0">{data.yourStats.matchesManaged}</p>
-                <p className="text-xs text-muted-foreground uppercase m-0">Matches</p>
+                <p className="text-xs text-muted-foreground uppercase m-0">{t("seasonEnd.matches")}</p>
               </div>
               <div className="text-center">
                 <p className="text-2xl font-black font-display text-primary m-0">{data.yourStats.wins}</p>
-                <p className="text-xs text-muted-foreground uppercase m-0">Wins</p>
+                <p className="text-xs text-muted-foreground uppercase m-0">{t("seasonEnd.wins")}</p>
               </div>
               <div className="text-center">
                 <p className="text-2xl font-black font-display text-yellow-500 m-0">{data.yourStats.draws}</p>
-                <p className="text-xs text-muted-foreground uppercase m-0">Draws</p>
+                <p className="text-xs text-muted-foreground uppercase m-0">{t("seasonEnd.draws")}</p>
               </div>
               <div className="text-center">
                 <p className="text-2xl font-black font-display text-destructive m-0">{data.yourStats.losses}</p>
-                <p className="text-xs text-muted-foreground uppercase m-0">Losses</p>
+                <p className="text-xs text-muted-foreground uppercase m-0">{t("seasonEnd.losses")}</p>
               </div>
             </div>
           </div>
@@ -193,13 +195,13 @@ export function SeasonEndScreen() {
               href="/leagues"
               className="px-8 py-3 rounded-xl border border-border text-foreground hover:border-primary font-bold text-sm uppercase tracking-wider transition-all no-underline text-center"
             >
-              View Full Standings
+              {t("seasonEnd.viewFullStandings")}
             </a>
             <a
               href="/dashboard"
               className="px-8 py-3 rounded-xl bg-primary text-primary-foreground font-bold text-sm uppercase tracking-wider glow-primary hover:scale-[1.02] transition-all no-underline text-center inline-flex items-center justify-center gap-2"
             >
-              Continue to Next Season
+              {t("seasonEnd.continueNextSeason")}
               <ArrowRight className="w-4 h-4" />
             </a>
           </div>
@@ -221,8 +223,9 @@ function PodiumCard({
   height: string;
   isWinner?: boolean;
 }) {
+  const { t } = useTranslation();
   const Icon = styles.icon;
-  const posLabel = position === 1 ? "Champion" : position === 2 ? "2nd Place" : "3rd Place";
+  const posLabel = position === 1 ? t("seasonEnd.champion") : position === 2 ? t("seasonEnd.2ndPlace") : t("seasonEnd.3rdPlace");
 
   return (
     <div className={`card-arcade rounded-xl ${height} p-4 flex flex-col justify-between border-2 ${styles.border} ${team.isYourTeam ? "ring-2 ring-primary ring-offset-2 ring-offset-background" : ""} relative`}>

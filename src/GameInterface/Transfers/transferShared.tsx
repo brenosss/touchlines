@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { CheckCircle2, XCircle } from "lucide-react";
 import type { ComponentType, SVGProps } from "react";
 import type { TransferRecord } from "@/types/transferTypes";
@@ -11,10 +12,25 @@ import {
 
 type TransferStatus = TransferRecord["status"];
 
-const statusConfig: Record<TransferStatus, { icon: ComponentType<SVGProps<SVGSVGElement>>; label: string; class: string }> = {
-  accepted: { icon: CheckCircle2, label: "Complete", class: "text-emerald-400 bg-emerald-500/20 border-emerald-500/30" },
-  rejected: { icon: XCircle, label: "Rejected", class: "text-red-400 bg-red-500/20 border-red-500/30" },
+const statusConfig: Record<TransferStatus, { icon: ComponentType<SVGProps<SVGSVGElement>>; labelKey: string; class: string }> = {
+  accepted: { icon: CheckCircle2, labelKey: "transfers.complete", class: "text-emerald-400 bg-emerald-500/20 border-emerald-500/30" },
+  rejected: { icon: XCircle,      labelKey: "transfers.rejected", class: "text-red-400 bg-red-500/20 border-red-500/30" },
 };
+
+const KNOWN_REJECT_CODES = new Set(["squadDepth", "playerImportant", "offerTooLow", "clubRejected"]);
+const KNOWN_ACCEPT_CODES = new Set(["strongOffer", "willingToSell", "financial"]);
+
+/** Translate a reason returned by the engine. Falls back to the raw string for legacy records. */
+export function translateTransferReason(t: (key: string, opts?: Record<string, unknown>) => string, reason: string | undefined, accepted: boolean): string {
+  if (!reason) return "";
+  if (accepted && KNOWN_ACCEPT_CODES.has(reason)) {
+    return t(`transfers.acceptReasons.${reason}`);
+  }
+  if (!accepted && KNOWN_REJECT_CODES.has(reason)) {
+    return t(`transfers.rejectReasons.${reason}`);
+  }
+  return reason;
+}
 
 export function formatTransferFee(fee: number): string {
   const m = fee / 1_000_000;
@@ -97,7 +113,10 @@ function ClubLink({
 }
 
 export function TransferRow({ record }: { record: TransferRecord }) {
+  const { t } = useTranslation();
   const cfg = statusConfig[record.status];
+  const cfgLabel = t(cfg.labelKey);
+  const reasonText = translateTransferReason(t, record.reason, record.status === "accepted");
   const StatusIcon = cfg.icon;
   const pHref = playerHref(record);
   const rawPos = record.playerPosition;
@@ -118,17 +137,17 @@ export function TransferRow({ record }: { record: TransferRecord }) {
             className={`text-[10px] px-2 py-0.5 rounded-full border flex items-center gap-1 cursor-help ${cfg.class}`}
           >
             <StatusIcon className="w-3 h-3" />
-            {cfg.label}
+            {cfgLabel}
           </span>
         }
         content={
-          <p className="text-sm text-foreground max-w-xs m-0 leading-snug">{record.reason}</p>
+          <p className="text-sm text-foreground max-w-xs m-0 leading-snug">{reasonText}</p>
         }
       />
     ) : (
       <span className={`text-[10px] px-2 py-0.5 rounded-full border flex items-center gap-1 ${cfg.class}`}>
         <StatusIcon className="w-3 h-3" />
-        {cfg.label}
+        {cfgLabel}
       </span>
     );
 

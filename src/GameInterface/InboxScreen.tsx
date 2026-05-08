@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Newspaper, TrendingUp, ArrowDownLeft, ArrowUpRight, ArrowRight, CheckCheck, X } from "lucide-react";
 import { useGameSave } from "@/GameInterface/GameSaveProvider";
 import type { InboxCategory, InboxMessage } from "@/types/inboxTypes";
@@ -7,24 +8,24 @@ type FilterTab = "all" | "unread";
 
 const CATEGORY_META: Record<
   InboxCategory,
-  { label: string; color: string; bg: string; border: string; Icon: typeof TrendingUp }
+  { labelKey: string; color: string; bg: string; border: string; Icon: typeof TrendingUp }
 > = {
   development: {
-    label: "Development",
+    labelKey: "inbox.categories.development",
     color: "text-primary",
     bg: "bg-primary/15",
     border: "border-primary/30",
     Icon: TrendingUp,
   },
   transfer_in: {
-    label: "Transfer In",
+    labelKey: "inbox.categories.transfer_in",
     color: "text-emerald-400",
     bg: "bg-emerald-500/15",
     border: "border-emerald-500/30",
     Icon: ArrowDownLeft,
   },
   transfer_out: {
-    label: "Transfer Out",
+    labelKey: "inbox.categories.transfer_out",
     color: "text-amber-400",
     bg: "bg-amber-500/15",
     border: "border-amber-500/30",
@@ -54,6 +55,7 @@ function formatFee(fee: number): string {
 }
 
 export function InboxScreen({ onClose }: { onClose?: () => void }) {
+  const { t } = useTranslation();
   const { session, inboxMessages, setInboxMessages, refreshInbox } = useGameSave();
   const [filter, setFilter] = useState<FilterTab>("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -119,7 +121,7 @@ export function InboxScreen({ onClose }: { onClose?: () => void }) {
       {/* Modal header */}
       <div className="flex items-center gap-3 px-5 py-4 border-b border-border shrink-0">
         <h2 className="flex-1 text-xl font-black font-display m-0">
-          <span className="text-primary glow-text">Inbox</span>
+          <span className="text-primary glow-text">{t("inbox.title")}</span>
         </h2>
         <div className="flex items-center gap-2">
           <div className="flex rounded-xl overflow-hidden border border-border bg-card/50">
@@ -132,7 +134,7 @@ export function InboxScreen({ onClose }: { onClose?: () => void }) {
                   : "text-muted-foreground hover:text-foreground hover:bg-muted/50 bg-transparent"
               }`}
             >
-              All
+              {t("common.all")}
             </button>
             <button
               type="button"
@@ -143,7 +145,7 @@ export function InboxScreen({ onClose }: { onClose?: () => void }) {
                   : "text-muted-foreground hover:text-foreground hover:bg-muted/50 bg-transparent"
               }`}
             >
-              Unread
+              {t("inbox.unread")}
               {unreadCount > 0 && (
                 <span
                   className={`ml-1.5 text-[10px] px-1.5 py-0.5 rounded-full ${
@@ -164,7 +166,7 @@ export function InboxScreen({ onClose }: { onClose?: () => void }) {
             className="px-3 py-1.5 text-xs font-bold uppercase tracking-wider rounded-xl border border-border bg-card/50 text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1.5"
           >
             <CheckCheck className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Mark all read</span>
+            <span className="hidden sm:inline">{t("inbox.markAllRead")}</span>
           </button>
           {onClose && (
             <button
@@ -182,7 +184,7 @@ export function InboxScreen({ onClose }: { onClose?: () => void }) {
       <div className="flex-1 min-h-0 p-4">
         {loading ? (
           <div className="card-arcade rounded-xl p-12 text-center h-full flex items-center justify-center">
-            <p className="text-muted-foreground text-sm m-0">Loading messages…</p>
+            <p className="text-muted-foreground text-sm m-0">{t("inbox.loadingMessages")}</p>
           </div>
         ) : messages.length === 0 ? (
           <EmptyState />
@@ -192,7 +194,7 @@ export function InboxScreen({ onClose }: { onClose?: () => void }) {
               <div className="flex-1 overflow-y-auto divide-y divide-border">
                 {filtered.length === 0 ? (
                   <p className="p-6 text-center text-sm text-muted-foreground m-0">
-                    No messages in this view.
+                    {t("inbox.noMessagesInView")}
                   </p>
                 ) : (
                   filtered.map((m) => (
@@ -212,7 +214,7 @@ export function InboxScreen({ onClose }: { onClose?: () => void }) {
               ) : (
                 <div className="flex-1 flex items-center justify-center p-12">
                   <p className="text-sm text-muted-foreground m-0">
-                    Select a message to read it.
+                    {t("inbox.selectMessage")}
                   </p>
                 </div>
               )}
@@ -225,13 +227,14 @@ export function InboxScreen({ onClose }: { onClose?: () => void }) {
 }
 
 function EmptyState() {
+  const { t } = useTranslation();
   return (
     <div className="card-arcade rounded-xl p-16 text-center flex flex-col items-center gap-3">
       <div className="w-14 h-14 rounded-xl bg-muted/30 border border-border flex items-center justify-center">
         <Newspaper className="w-7 h-7 text-muted-foreground" />
       </div>
       <p className="text-muted-foreground text-sm m-0">
-        No messages yet — check back after advancing days.
+        {t("inbox.emptyState")}
       </p>
     </div>
   );
@@ -246,6 +249,7 @@ function MessageRow({
   active: boolean;
   onClick: () => void;
 }) {
+  const { t } = useTranslation();
   const meta = CATEGORY_META[message.category];
   const MetaIcon = meta.Icon;
   const unread = !message.read;
@@ -283,6 +287,7 @@ function MessageRow({
 }
 
 function MessageDetail({ message }: { message: InboxMessage }) {
+  const { t } = useTranslation();
   const meta = CATEGORY_META[message.category];
   const MetaIcon = meta.Icon;
 
@@ -299,7 +304,7 @@ function MessageDetail({ message }: { message: InboxMessage }) {
             <span
               className={`text-[10px] font-black uppercase tracking-wider ${meta.color}`}
             >
-              {meta.label}
+              {t(meta.labelKey)}
             </span>
             <h2 className="text-lg font-black font-display text-foreground m-0 leading-tight">
               {message.subject}
@@ -340,15 +345,13 @@ function DevelopmentBody({
 }: {
   message: Extract<InboxMessage, { category: "development" }>;
 }) {
+  const { t } = useTranslation();
+  const summary = message.changes.length === 1
+    ? t("inbox.developmentLevelUpOne", { player: message.playerName })
+    : t("inbox.developmentLevelUpMany", { player: message.playerName, count: message.changes.length });
   return (
     <div className="space-y-4">
-      <p className="text-sm text-foreground m-0 leading-relaxed">
-        <span className="font-bold">{message.playerName}</span> levelled up{" "}
-        {message.changes.length === 1
-          ? "one attribute"
-          : `${message.changes.length} attributes`}{" "}
-        today.
-      </p>
+      <p className="text-sm text-foreground m-0 leading-relaxed">{summary}</p>
       <div className="rounded-lg border border-border divide-y divide-border overflow-hidden">
         {message.changes.map((c) => (
           <div
@@ -383,17 +386,17 @@ function TransferBody({
   fee: number;
   date: string;
 }) {
-  const headline = direction === "in" ? "Signed from" : "Sold to";
+  const { t } = useTranslation();
+  const headline = direction === "in" ? t("inbox.signedFrom") : t("inbox.soldTo");
+  const summary = direction === "in"
+    ? t("inbox.transferInBody", { player: playerName, date: formatFullDate(date) })
+    : t("inbox.transferOutBody", { player: playerName, date: formatFullDate(date) });
   return (
     <div className="space-y-4">
-      <p className="text-sm text-foreground m-0 leading-relaxed">
-        <span className="font-bold">{playerName}</span>{" "}
-        {direction === "in" ? "joined the club" : "left the club"} on{" "}
-        <span className="font-medium text-foreground/80">{formatFullDate(date)}</span>.
-      </p>
+      <p className="text-sm text-foreground m-0 leading-relaxed">{summary}</p>
       <div className="rounded-lg border border-border overflow-hidden divide-y divide-border">
         <DetailRow label={headline} value={club} />
-        <DetailRow label="Fee" value={formatFee(fee)} accent />
+        <DetailRow label={t("transfers.fee")} value={formatFee(fee)} accent />
       </div>
     </div>
   );

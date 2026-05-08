@@ -1,4 +1,5 @@
 import { useState, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { ChevronUp, ChevronDown, Star } from "lucide-react";
 import type { Squad } from "@/types/playerTypes";
 import { comparePositions } from "@/types/positionOrder";
@@ -7,22 +8,6 @@ import type { DisplayPlayer, StatusLevel } from "@/GameInterface/playerHelpers";
 import { getPositionColor, getMainRole, MAIN_ROLE_ABBR } from "@/GameInterface/positionHelpers";
 import { AvgBadge } from "@/GameInterface/Components/AvgBadge";
 import { ratingTextClass10 } from "@/GameInterface/scoreColors";
-
-const columns = [
-  { key: "pos", label: "Pos", width: "w-24 min-w-[4.5rem]" },
-  { key: "name", label: "Name", width: "flex-1 min-w-[140px]" },
-  { key: "age", label: "Age", width: "w-12" },
-  { key: "avg", label: "Avg", width: "w-14" },
-  { key: "energy", label: "Energy", width: "w-24" },
-  { key: "phase", label: "Phase", width: "w-20" },
-  { key: "training", label: "Train", width: "w-20" },
-  { key: "moral", label: "Moral", width: "w-20" },
-  { key: "salary", label: "Salary", width: "w-20" },
-  { key: "value", label: "Value", width: "w-16" },
-  { key: "goals", label: "G", width: "w-10" },
-  { key: "assists", label: "A", width: "w-10" },
-  { key: "avgRating", label: "Rating", width: "w-20" },
-];
 
 export function SquadTable({
   squad,
@@ -33,8 +18,25 @@ export function SquadTable({
   selectedId: string;
   onSelectPlayer: (player: DisplayPlayer | null) => void;
 }) {
+  const { t } = useTranslation();
   const [sortKey, setSortKey] = useState<string>("pos");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
+
+  const columns = [
+    { key: "pos", label: t("dashboard.squadTable.pos"), width: "w-24 min-w-[4.5rem]" },
+    { key: "name", label: t("dashboard.squadTable.name"), width: "flex-1 min-w-[140px]" },
+    { key: "age", label: t("dashboard.squadTable.age"), width: "w-12" },
+    { key: "avg", label: t("dashboard.squadTable.avg"), width: "w-14" },
+    { key: "energy", label: t("dashboard.squadTable.energy"), width: "w-24" },
+    { key: "phase", label: t("dashboard.squadTable.phase"), width: "w-20" },
+    { key: "training", label: t("dashboard.squadTable.train"), width: "w-20" },
+    { key: "moral", label: t("dashboard.squadTable.moral"), width: "w-20" },
+    { key: "salary", label: t("dashboard.squadTable.salary"), width: "w-20" },
+    { key: "value", label: t("dashboard.squadTable.value"), width: "w-16" },
+    { key: "goals", label: t("dashboard.squadTable.goals"), width: "w-10" },
+    { key: "assists", label: t("dashboard.squadTable.assists"), width: "w-10" },
+    { key: "avgRating", label: t("dashboard.squadTable.rating"), width: "w-20" },
+  ];
 
   const players = useMemo<DisplayPlayer[]>(() => {
     if (!squad) return [];
@@ -72,7 +74,7 @@ export function SquadTable({
   if (!squad || players.length === 0) {
     return (
       <div className="flex-1 flex items-center justify-center p-12">
-        <p className="text-muted-foreground text-sm m-0">No squad data available.</p>
+        <p className="text-muted-foreground text-sm m-0">{t("dashboard.squadTable.noSquadData")}</p>
       </div>
     );
   }
@@ -180,7 +182,6 @@ function EnergyBar({ value }: { value: number }) {
   );
 }
 
-const statusLabels: Record<StatusLevel, string> = { 1: "Bad", 2: "Poor", 3: "OK", 4: "Good", 5: "Top" };
 const statusColors: Record<StatusLevel, string> = {
   1: "bg-destructive/20 text-destructive border-destructive/40",
   2: "bg-orange-500/20 text-orange-400 border-orange-500/40",
@@ -190,6 +191,14 @@ const statusColors: Record<StatusLevel, string> = {
 };
 
 function StatusBadge({ level }: { level: StatusLevel }) {
+  const { t } = useTranslation();
+  const statusLabels: Record<StatusLevel, string> = {
+    1: t("dashboard.squadTable.bad"),
+    2: t("dashboard.squadTable.poor"),
+    3: t("dashboard.squadTable.ok"),
+    4: t("dashboard.squadTable.good"),
+    5: t("dashboard.squadTable.top"),
+  };
   return (
     <span className={`inline-flex items-center justify-center w-full px-1 py-0.5 rounded text-[9px] font-bold border uppercase tracking-wide ${statusColors[level]}`}>
       {statusLabels[level]}
@@ -198,9 +207,10 @@ function StatusBadge({ level }: { level: StatusLevel }) {
 }
 
 function FitStatusIcon({ status }: { status: string }) {
-  if (status === "fit") return <div className="w-3 h-3 rounded-full bg-primary glow-primary-sm" title="Fit" />;
-  if (status === "injured") return <div className="w-3 h-3 rounded-full bg-destructive" title="Injured" style={{ boxShadow: "0 0 8px rgb(239 68 68 / 0.5)" }} />;
-  if (status === "suspended") return <div className="w-3 h-3 rounded-full bg-chart-4" title="Suspended" style={{ boxShadow: "0 0 8px rgb(250 204 21 / 0.5)" }} />;
+  const { t } = useTranslation();
+  if (status === "fit") return <div className="w-3 h-3 rounded-full bg-primary glow-primary-sm" title={t("dashboard.squadTable.fit")} />;
+  if (status === "injured") return <div className="w-3 h-3 rounded-full bg-destructive" title={t("dashboard.squadTable.injured")} style={{ boxShadow: "0 0 8px rgb(239 68 68 / 0.5)" }} />;
+  if (status === "suspended") return <div className="w-3 h-3 rounded-full bg-chart-4" title={t("dashboard.squadTable.suspended")} style={{ boxShadow: "0 0 8px rgb(250 204 21 / 0.5)" }} />;
   return null;
 }
 

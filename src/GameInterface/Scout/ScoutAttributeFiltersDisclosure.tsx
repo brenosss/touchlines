@@ -1,4 +1,5 @@
 import { useCallback, useRef } from "react";
+import { useTranslation } from "react-i18next";
 import { Disclosure, DisclosureButton, DisclosurePanel } from "@headlessui/react";
 import { ChevronDown, SlidersHorizontal } from "lucide-react";
 import {
@@ -9,19 +10,23 @@ import { ATTRIBUTE_LIST, ATTRIBUTE_LABELS, type AttributeId } from "@/GameInterf
 
 // ── Range slider (adapted from TacticSlider in FormationScreen) ───────────────
 
+interface AttrRangeSliderProps {
+  label: string;
+  description?: string;
+  minValue: number;
+  maxValue: number;
+  onChange: (min: number, max: number) => void;
+  t?: (key: string) => string;
+}
+
 function AttrRangeSlider({
   label,
   description,
   minValue,
   maxValue,
   onChange,
-}: {
-  label: string;
-  description?: string;
-  minValue: number;
-  maxValue: number;
-  onChange: (min: number, max: number) => void;
-}) {
+  t: i18n,
+}: AttrRangeSliderProps) {
   const trackRef = useRef<HTMLDivElement>(null);
   const MAX = 10;
   const minPct = (minValue / MAX) * 100;
@@ -63,7 +68,7 @@ function AttrRangeSlider({
             isActive ? "text-primary" : "text-muted-foreground/50"
           }`}
         >
-          {minValue === 0 && maxValue === MAX ? "any" : `${minValue} – ${maxValue}`}
+          {minValue === 0 && maxValue === MAX ? (i18n ? i18n("scout.attributeFilters.any") : "any") : `${minValue} – ${maxValue}`}
         </span>
       </div>
 
@@ -116,6 +121,7 @@ export function ScoutAttributeFiltersDisclosure({
   filters: ScoutFilterState;
   setFilters: (f: ScoutFilterState) => void;
 }) {
+  const { t } = useTranslation();
   const active = activeAttributeFilterCount(filters.attributeRanges);
 
   function patchAttr(id: AttributeId, min: number, max: number) {
@@ -139,10 +145,10 @@ export function ScoutAttributeFiltersDisclosure({
               </span>
               <span>
                 <span className="block text-sm font-black uppercase tracking-wider text-foreground font-display">
-                  Attribute filters
+                  {t("scout.attributeFilters.attributes")}
                 </span>
                 <span className="block text-[11px] text-muted-foreground font-medium mt-0.5">
-                  Click the track to set min–max (0–10)
+                  {t("scout.attributeFilters.description")}
                 </span>
               </span>
               {active > 0 && (
@@ -170,7 +176,7 @@ export function ScoutAttributeFiltersDisclosure({
                       setFilters({ ...filters, attributeRanges: defaultAttributeRanges() })
                     }
                   >
-                    Clear all stats
+                    {t("scout.attributeFilters.clearAll")}
                   </button>
                 </div>
 
@@ -186,6 +192,7 @@ export function ScoutAttributeFiltersDisclosure({
                           minValue={row.min}
                           maxValue={row.max}
                           onChange={(min, max) => patchAttr(attr.id, min, max)}
+                          t={t}
                         />
                       );
                     })}

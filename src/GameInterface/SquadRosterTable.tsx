@@ -1,4 +1,5 @@
 import { useState, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { ChevronUp, ChevronDown, Star, UserPlus } from "lucide-react";
 import type { Squad } from "@/types/playerTypes";
 import { comparePositions } from "@/types/positionOrder";
@@ -7,17 +8,6 @@ import type { DisplayPlayer } from "@/GameInterface/playerHelpers";
 import { getPositionColor, getMainRole, MAIN_ROLE_ABBR } from "@/GameInterface/positionHelpers";
 import { AvgBadge } from "@/GameInterface/Components/AvgBadge";
 import { ratingTextClass10 } from "@/GameInterface/scoreColors";
-
-const columns = [
-  { key: "pos", label: "Pos", width: "w-24 min-w-[4.5rem]" },
-  { key: "name", label: "Name", width: "flex-1 min-w-[140px]" },
-  { key: "age", label: "Age", width: "w-12" },
-  { key: "avg", label: "Avg", width: "w-14" },
-  { key: "salary", label: "Salary", width: "w-20" },
-  { key: "valueMillions", label: "Value", width: "w-16" },
-  { key: "goals", label: "G", width: "w-10" },
-  { key: "avgRating", label: "Rating", width: "w-20" },
-];
 
 export function SquadRosterTable({
   squad,
@@ -32,8 +22,20 @@ export function SquadRosterTable({
   mySquadId: string;
   onOffer: (player: DisplayPlayer) => void;
 }) {
+  const { t } = useTranslation();
   const [sortKey, setSortKey] = useState<string>("pos");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
+
+  const columns = [
+    { key: "pos", label: t("dashboard.squadRosterTable.pos"), width: "w-24 min-w-[4.5rem]" },
+    { key: "name", label: t("dashboard.squadRosterTable.name"), width: "flex-1 min-w-[140px]" },
+    { key: "age", label: t("dashboard.squadRosterTable.age"), width: "w-12" },
+    { key: "avg", label: t("dashboard.squadRosterTable.avg"), width: "w-14" },
+    { key: "salary", label: t("dashboard.squadRosterTable.salary"), width: "w-20" },
+    { key: "valueMillions", label: t("dashboard.squadRosterTable.value"), width: "w-16" },
+    { key: "goals", label: t("dashboard.squadRosterTable.goals"), width: "w-10" },
+    { key: "avgRating", label: t("dashboard.squadRosterTable.rating"), width: "w-20" },
+  ];
 
   const players = useMemo<DisplayPlayer[]>(() => {
     return squad.players.map((p) => ({
@@ -74,7 +76,7 @@ export function SquadRosterTable({
   if (players.length === 0) {
     return (
       <div className="flex-1 flex items-center justify-center p-12">
-        <p className="text-muted-foreground text-sm m-0">No players in this squad.</p>
+        <p className="text-muted-foreground text-sm m-0">{t("dashboard.squadRosterTable.noPlayers")}</p>
       </div>
     );
   }
@@ -87,7 +89,7 @@ export function SquadRosterTable({
     <div className="flex-1 card-arcade rounded-xl overflow-hidden flex flex-col">
       <div className="px-4 py-3 bg-muted/20 border-b border-border flex items-center justify-between">
         <span className="text-xs text-muted-foreground font-semibold uppercase tracking-wider">
-          <span className="text-primary font-black font-display">{players.length}</span> players
+          <span className="text-primary font-black font-display">{players.length}</span> {t("dashboard.squadRosterTable.players")}
         </span>
       </div>
 
@@ -109,7 +111,7 @@ export function SquadRosterTable({
           </button>
         ))}
         <div className="w-10 px-3 py-3" />
-        <div className="w-20 px-3 py-3 text-center">Action</div>
+        <div className="w-20 px-3 py-3 text-center">{t("dashboard.squadRosterTable.action")}</div>
       </div>
 
       <div className="flex-1 overflow-y-auto max-h-[calc(100vh-280px)]">
@@ -163,7 +165,7 @@ export function SquadRosterTable({
                   e.stopPropagation();
                   onOffer(player);
                 }}
-                title={!!mySquadId && player.squadId === mySquadId ? "Your player" : "Make an offer"}
+                title={!!mySquadId && player.squadId === mySquadId ? t("dashboard.squadRosterTable.yourPlayer") : t("dashboard.squadRosterTable.makeOffer")}
                 className={`flex items-center gap-1.5 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider border rounded-lg transition-all ${
                   !!mySquadId && player.squadId === mySquadId
                     ? "bg-muted/30 text-muted-foreground border-border cursor-not-allowed opacity-60"
@@ -171,7 +173,7 @@ export function SquadRosterTable({
                 }`}
               >
                 <UserPlus className="w-3 h-3" />
-                Offer
+                {t("dashboard.squadRosterTable.offer")}
               </button>
             </div>
           </div>
@@ -194,10 +196,11 @@ function RatingBadge({ value }: { value: number }) {
 }
 
 function FitStatusIcon({ status }: { status: string }) {
-  if (status === "fit") return <div className="w-3 h-3 rounded-full bg-primary glow-primary-sm" title="Fit" />;
+  const { t } = useTranslation();
+  if (status === "fit") return <div className="w-3 h-3 rounded-full bg-primary glow-primary-sm" title={t("dashboard.squadRosterTable.fit")} />;
   if (status === "injured")
-    return <div className="w-3 h-3 rounded-full bg-destructive" title="Injured" style={{ boxShadow: "0 0 8px rgb(239 68 68 / 0.5)" }} />;
+    return <div className="w-3 h-3 rounded-full bg-destructive" title={t("dashboard.squadRosterTable.injured")} style={{ boxShadow: "0 0 8px rgb(239 68 68 / 0.5)" }} />;
   if (status === "suspended")
-    return <div className="w-3 h-3 rounded-full bg-chart-4" title="Suspended" style={{ boxShadow: "0 0 8px rgb(250 204 21 / 0.5)" }} />;
+    return <div className="w-3 h-3 rounded-full bg-chart-4" title={t("dashboard.squadRosterTable.suspended")} style={{ boxShadow: "0 0 8px rgb(250 204 21 / 0.5)" }} />;
   return null;
 }

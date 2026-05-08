@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { Search, RotateCcw, Tag } from "lucide-react";
 import { SelectListbox, formSelectBoxClass } from "@/GameInterface/Components/SelectListbox";
 import { ScoutAttributeFiltersDisclosure } from "@/GameInterface/Scout/ScoutAttributeFiltersDisclosure";
@@ -33,6 +34,7 @@ export function ScoutFilters({
   leagueOptions: ScoutFilterOption[];
   nationalityOptions: ScoutFilterOption[];
 }) {
+  const { t } = useTranslation();
   const handleReset = () => {
     setFilters(createDefaultScoutFilters());
   };
@@ -43,14 +45,14 @@ export function ScoutFilters({
     <div className="card-arcade rounded-xl p-5">
       <div className="flex items-center justify-between mb-5">
         <h2 className="text-sm font-black text-foreground font-display uppercase tracking-wider m-0">
-          Search Filters
+          {t("scout.filters.searchFilters")}
         </h2>
         <button
           onClick={handleReset}
           className="flex items-center gap-2 text-xs text-muted-foreground hover:text-primary transition-colors font-semibold uppercase tracking-wider cursor-pointer bg-transparent border-0"
         >
           <RotateCcw className="w-3.5 h-3.5" />
-          Reset
+          {t("scout.filters.reset")}
         </button>
       </div>
 
@@ -58,7 +60,7 @@ export function ScoutFilters({
         {/* Name Search */}
         <div className="col-span-2">
           <label className="block text-xs text-muted-foreground mb-2 font-semibold uppercase tracking-wider">
-            Player Name
+            {t("scout.filters.playerName")}
           </label>
           <div className="relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
@@ -66,7 +68,7 @@ export function ScoutFilters({
               type="text"
               value={filters.name}
               onChange={(e) => setFilters({ ...filters, name: e.target.value })}
-              placeholder="Search by name..."
+              placeholder={t("scout.filters.searchByName")}
               className={`${inputClass} pl-10`}
             />
           </div>
@@ -74,7 +76,7 @@ export function ScoutFilters({
 
         {/* Position */}
         <SelectListbox
-          label="Position"
+          label={t("scout.filters.position")}
           value={filters.position}
           onChange={(v) => setFilters({ ...filters, position: v })}
           options={positionOptions}
@@ -83,7 +85,7 @@ export function ScoutFilters({
         {/* Age Range */}
         <div>
           <label className="block text-xs text-muted-foreground mb-2 font-semibold uppercase tracking-wider">
-            Age Range
+            {t("scout.filters.ageRange")}
           </label>
           <div className="flex items-center gap-2">
             <input
@@ -163,14 +165,14 @@ export function ScoutFilters({
         </div>
 
         <SelectListbox
-          label="League"
+          label={t("scout.filters.league")}
           value={filters.league}
           onChange={(v) => setFilters({ ...filters, league: v })}
           options={leagueOptions}
         />
 
         <SelectListbox
-          label="Nationality"
+          label={t("scout.filters.nationality")}
           value={filters.nationality}
           onChange={(v) => setFilters({ ...filters, nationality: v })}
           options={nationalityOptions}
@@ -189,7 +191,7 @@ export function ScoutFilters({
           }`}
         >
           <Tag className="w-3.5 h-3.5" />
-          For Sale Only
+          {t("scout.filters.forSaleOnly")}
         </button>
       </div>
 

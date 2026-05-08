@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Cloud,
   MapPin,
@@ -179,6 +180,7 @@ function TacticsRow({
   side: "home" | "away";
   accentHex: string;
 }) {
+  const { t } = useTranslation();
   const isHome = side === "home";
   const pillStyle = tacticPillStyle(accentHex);
 
@@ -186,7 +188,7 @@ function TacticsRow({
     <div className="flex items-center gap-2 pt-3 border-t border-border/30">
       <div className={`flex-1 flex items-center gap-2 ${isHome ? "" : "flex-row-reverse"}`}>
         <Swords className="w-3 h-3 text-muted-foreground shrink-0" />
-        <span className="text-[10px] text-muted-foreground">Style</span>
+        <span className="text-[10px] text-muted-foreground">{t("matchPreview.style")}</span>
         <span className="text-[10px] font-bold px-1.5 py-0.5 rounded border border-border" style={pillStyle}>
           {tacticalStyleLabel(tacticalStyle)}
         </span>
@@ -218,6 +220,7 @@ function TeamCard({
   accentHex: string;
   squadUrl?: string;
 }) {
+  const { t } = useTranslation();
   const allOrdered = squad ? getOrderedPlayers(squad.players, lineup) : [];
   const starting = allOrdered.slice(0, 11);
   const benchCount = Math.max(0, allOrdered.length - 11);
@@ -274,11 +277,11 @@ function TeamCard({
       {/* Starting XI — all 11 */}
       <div className="flex-1">
         <p className="text-[9px] font-black text-muted-foreground uppercase tracking-widest mb-1.5">
-          Starting XI
+          {t("matchPreview.startingXI")}
         </p>
         <div>
           {starting.length === 0 ? (
-            <p className="text-[11px] text-muted-foreground italic">No lineup set</p>
+            <p className="text-[11px] text-muted-foreground italic">{t("matchPreview.noLineupSet")}</p>
           ) : (
             starting.map((player, idx) => {
               const slotRole = formationSlots[idx]?.role;
@@ -293,7 +296,7 @@ function TeamCard({
 
         {benchCount > 0 && (
           <p className={`text-[10px] text-muted-foreground mt-2 m-0 ${isHome ? "" : "text-right"}`}>
-            + {benchCount} Substitute{benchCount !== 1 ? "s" : ""}
+            + {benchCount} {t(benchCount !== 1 ? "matchPreview.substitutes" : "matchPreview.substitutes")}
           </p>
         )}
       </div>
@@ -325,6 +328,7 @@ function LastMinuteSubsModal({
   onSwap: (newLineup: string[]) => void;
   onClose: () => void;
 }) {
+  const { t } = useTranslation();
   const [selectedSlot, setSelectedSlot] = useState<number | null>(null);
   const [swapLog, setSwapLog] = useState<Array<{ outName: string; inName: string }>>([]);
 
@@ -376,13 +380,13 @@ function LastMinuteSubsModal({
           <div className="flex items-center gap-3">
             <ArrowRightLeft className="w-5 h-5 text-primary" />
             <h2 className="font-black font-display uppercase tracking-wider text-foreground m-0 text-base">
-              Last-Minute Subs
+              {t("matchPreview.lastMinuteSubs")}
             </h2>
           </div>
           <div className="flex items-center gap-3">
             {swapLog.length > 0 && (
               <span className="text-xs font-bold text-emerald-400 bg-emerald-400/10 border border-emerald-400/30 px-2 py-1 rounded-full">
-                {swapLog.length} change{swapLog.length !== 1 ? "s" : ""}
+                {swapLog.length} {t(swapLog.length !== 1 ? "matchPreview.changes" : "matchPreview.change")}
               </span>
             )}
             <button
@@ -399,7 +403,7 @@ function LastMinuteSubsModal({
           {swapLog.length > 0 && (
             <div className="shrink-0 px-4 py-2 border-b border-border/60 bg-emerald-400/5">
               <p className="text-[10px] font-black uppercase tracking-wider text-emerald-400 m-0 mb-1.5">
-                Changes this session
+                {t("matchPreview.changesThisSession")}
               </p>
               <div className="flex flex-wrap gap-2">
                 {swapLog.map((s, i) => (
@@ -415,8 +419,8 @@ function LastMinuteSubsModal({
 
           <p className="shrink-0 px-4 pt-2 pb-1 text-xs text-muted-foreground">
             {selectedSlot !== null
-              ? "Choose a bench player on the right."
-              : "Tap a starter (left), then pick from the bench (right)."}
+              ? t("matchPreview.chooseABench")
+              : t("matchPreview.chooseStarter")}
           </p>
 
           {/* 1v1 preview strip */}
@@ -424,7 +428,7 @@ function LastMinuteSubsModal({
             <div className="shrink-0 px-4 pb-2">
               <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr] gap-2 items-stretch rounded-xl border border-primary/30 bg-primary/5 p-3">
                 <div className="flex flex-col gap-1 min-w-0 rounded-lg border border-border/60 bg-card/80 px-3 py-2">
-                  <span className="text-[9px] font-black uppercase tracking-widest text-muted-foreground">Out</span>
+                  <span className="text-[9px] font-black uppercase tracking-widest text-muted-foreground">{t("matchPreview.out")}</span>
                   <div className="flex items-center gap-2 min-w-0">
                     <SubRoleBadge role={selectedOut.role} />
                     <span className={`text-sm font-bold truncate ${getPositionColor(selectedOut.role)}`}>
@@ -433,17 +437,17 @@ function LastMinuteSubsModal({
                   </div>
                   <div className="flex items-center justify-between text-[10px] text-muted-foreground">
                     <span className={ratingTextClass10(Player.weightedScore(selectedOut.player.stats, selectedOut.role))}>
-                      {Player.weightedScore(selectedOut.player.stats, selectedOut.role).toFixed(1)} rating
+                      {Player.weightedScore(selectedOut.player.stats, selectedOut.role).toFixed(1)} {t("matchPreview.rating")}
                     </span>
-                    <span>Fitness {Math.round(selectedOut.player.seasonLog?.fitness ?? 100)}</span>
+                    <span>{t("matchPreview.fitness")} {Math.round(selectedOut.player.seasonLog?.fitness ?? 100)}</span>
                   </div>
                 </div>
                 <div className="flex items-center justify-center py-1 sm:py-0">
                   <ArrowRightLeft className="w-6 h-6 text-primary shrink-0" aria-hidden />
                 </div>
                 <div className="flex flex-col gap-1 min-w-0 rounded-lg border border-dashed border-emerald-500/40 bg-emerald-500/5 px-3 py-2 justify-center">
-                  <span className="text-[9px] font-black uppercase tracking-widest text-emerald-600 dark:text-emerald-400">In</span>
-                  <p className="text-sm text-muted-foreground m-0">Tap a player on the bench →</p>
+                  <span className="text-[9px] font-black uppercase tracking-widest text-emerald-600 dark:text-emerald-400">{t("matchPreview.in")}</span>
+                  <p className="text-sm text-muted-foreground m-0">{t("matchPreview.tapAPlayer")}</p>
                 </div>
               </div>
             </div>
@@ -454,7 +458,7 @@ function LastMinuteSubsModal({
             {/* Starting XI */}
             <div className="flex-1 min-w-0 flex flex-col border border-border/50 rounded-xl overflow-hidden bg-secondary/20">
               <div className="shrink-0 px-3 py-2 border-b border-border/50">
-                <span className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Starting XI</span>
+                <span className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">{t("matchPreview.startingXI")}</span>
               </div>
               <div className="flex-1 min-h-0 overflow-y-auto p-2 space-y-1">
                 {starters.map(({ player, slotIndex, role }) => {
@@ -501,7 +505,7 @@ function LastMinuteSubsModal({
                     onClick={() => setSelectedSlot(null)}
                     className="text-xs text-muted-foreground hover:text-foreground w-full py-1 cursor-pointer bg-transparent border-0"
                   >
-                    Cancel selection
+                    {t("matchPreview.cancelSelection")}
                   </button>
                 </div>
               )}
@@ -510,11 +514,11 @@ function LastMinuteSubsModal({
             {/* Bench */}
             <div className="flex-1 min-w-0 flex flex-col border border-border/50 rounded-xl overflow-hidden bg-secondary/10">
               <div className="shrink-0 px-3 py-2 border-b border-border/50">
-                <span className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Bench</span>
+                <span className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">{t("matchPreview.bench")}</span>
               </div>
               <div className="flex-1 min-h-0 overflow-y-auto p-2 space-y-1">
                 {bench.length === 0 ? (
-                  <p className="text-xs text-muted-foreground px-2 py-4 text-center">No bench players available.</p>
+                  <p className="text-xs text-muted-foreground px-2 py-4 text-center">{t("matchPreview.noBenchPlayers")}</p>
                 ) : (
                   bench.map((p) => {
                     const role = p.positions[0] ?? "CM";
@@ -722,12 +726,14 @@ export function MatchPreviewScreen() {
 
   // ── Loading / guard states ────────────────────────────────────────────────
 
+  const { t } = useTranslation();
+
   if (saveLoading || loading || !session) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center">
         <div className="text-center space-y-3">
           <div className="w-8 h-8 border-2 border-primary border-t-transparent rounded-full animate-spin mx-auto" />
-          <p className="text-muted-foreground text-sm">Loading match preview…</p>
+          <p className="text-muted-foreground text-sm">{t("matchPreview.loadingMatchPreview")}</p>
         </div>
       </div>
     );
@@ -737,7 +743,7 @@ export function MatchPreviewScreen() {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center p-6">
         <div className="max-w-lg text-center space-y-3">
-          <p className="text-destructive font-bold text-lg">Cannot load match setup</p>
+          <p className="text-destructive font-bold text-lg">{t("matchPreview.cannotLoadMatchSetup")}</p>
           <p className="text-muted-foreground text-sm m-0">{matchSetupError}</p>
           <p className="text-muted-foreground text-xs m-0">Save Formation and Tactics (11 starters) then try again.</p>
         </div>
@@ -749,8 +755,8 @@ export function MatchPreviewScreen() {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center">
         <div className="text-center space-y-3">
-          <p className="text-foreground font-bold text-lg">No match today</p>
-          <p className="text-muted-foreground text-sm">Redirecting to dashboard…</p>
+          <p className="text-foreground font-bold text-lg">{t("matchPreview.noMatchToday")}</p>
+          <p className="text-muted-foreground text-sm">{t("matchPreview.redirectingToDashboard")}</p>
         </div>
       </div>
     );
@@ -833,7 +839,7 @@ export function MatchPreviewScreen() {
           Matchday {matchday} &bull; {competition}
         </p>
         <h1 className="text-4xl font-black font-display text-foreground uppercase tracking-wider m-0">
-          Match Preview
+          {t("matchPreview.title")}
         </h1>
         <div
           className="w-16 h-0.5 mx-auto rounded-full opacity-80"
@@ -885,10 +891,10 @@ export function MatchPreviewScreen() {
       <div className="w-full max-w-5xl shrink-0">
         <div className="card-arcade rounded-xl px-6 py-4">
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-6">
-            <InfoCell icon={MapPin} label="Venue" value={venue} />
-            <InfoCell icon={Cloud} label="Weather" value={`${weather.icon} ${weather.label}`} />
-            <InfoCell icon={Clock} label="Kickoff" value="20:00 GMT" />
-            <InfoCell icon={User} label="Officials" value={referee} />
+            <InfoCell icon={MapPin} label={t("matchPreview.venue")} value={venue} />
+            <InfoCell icon={Cloud} label={t("matchPreview.weather")} value={`${weather.icon} ${weather.label}`} />
+            <InfoCell icon={Clock} label={t("matchPreview.kickoff")} value="20:00 GMT" />
+            <InfoCell icon={User} label={t("matchPreview.officials")} value={referee} />
           </div>
         </div>
       </div>
@@ -900,7 +906,7 @@ export function MatchPreviewScreen() {
           className="flex items-center gap-2 px-6 py-3 rounded-xl border border-border bg-card/60 text-foreground font-bold text-sm uppercase tracking-wider hover:bg-card hover:border-border/80 transition-all no-underline"
         >
           <Settings className="w-4 h-4" />
-          Edit Tactics
+          {t("matchPreview.editTactics")}
         </a>
 
         <button
@@ -909,7 +915,7 @@ export function MatchPreviewScreen() {
           className="flex items-center gap-2 px-6 py-3 rounded-xl border border-border bg-card/60 text-foreground font-bold text-sm uppercase tracking-wider hover:bg-card hover:border-border/80 transition-all cursor-pointer"
         >
           <ArrowRightLeft className="w-4 h-4" />
-          Last-minute subs
+          {t("matchPreview.lastMinuteSubs")}
         </button>
 
         <button
@@ -918,7 +924,7 @@ export function MatchPreviewScreen() {
           disabled={commencing}
           className="flex items-center gap-2 px-6 py-3 rounded-xl border border-border bg-card/60 text-foreground font-bold text-sm uppercase tracking-wider hover:bg-card hover:border-border/80 transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
         >
-          {commencing ? "Simulating…" : "Send assistant"}
+          {commencing ? t("matchPreview.simulating") : t("matchPreview.sendAssistant")}
           {!commencing && <ChevronRight className="w-4 h-4" />}
         </button>
 
@@ -928,7 +934,7 @@ export function MatchPreviewScreen() {
           disabled={commencing}
           className="flex items-center gap-2 px-8 py-3 rounded-xl bg-primary text-primary-foreground font-bold text-sm uppercase tracking-wider glow-primary hover:scale-[1.02] active:scale-[0.98] transition-all cursor-pointer border-0 disabled:opacity-60 disabled:cursor-not-allowed disabled:scale-100"
         >
-          Start game
+          {t("matchPreview.startGame")}
           <Play className="w-4 h-4" />
         </button>
       </div>

@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
+import { useTranslation } from "react-i18next";
 import { PageHeadline } from "@/GameInterface/Components/PageHeadline";
 import type { Squad } from "@/types/playerTypes";
 import { useGameSave } from "@/GameInterface/GameSaveProvider";
@@ -10,6 +11,7 @@ import type { DisplayPlayer } from "@/GameInterface/playerHelpers";
 import type { TransferRecord } from "@/types/transferTypes";
 
 export function SquadScreen({ league, club }: { league: string; club: string }) {
+  const { t } = useTranslation();
   const { session, squad: mySquad, loading: saveLoading, refresh } = useGameSave();
   const [squad, setSquad] = useState<Squad | null>(null);
   const [loading, setLoading] = useState(true);
@@ -68,14 +70,14 @@ export function SquadScreen({ league, club }: { league: string; club: string }) 
   }
 
   if (saveLoading || loading) {
-    return <p className="text-muted-foreground text-sm p-6">Loading squad...</p>;
+    return <p className="text-muted-foreground text-sm p-6">{t("squadScreen.loadingSquad")}</p>;
   }
 
   if (error || !squad) {
     return (
       <div className="p-6 space-y-4">
         <PageHeadline hideTitle backHref={`/leagues/${league}`} />
-        <p className="text-muted-foreground text-sm">Squad not found.</p>
+        <p className="text-muted-foreground text-sm">{t("squadScreen.squadNotFound")}</p>
       </div>
     );
   }
@@ -87,7 +89,7 @@ export function SquadScreen({ league, club }: { league: string; club: string }) 
         <PageHeadline
           backHref={`/leagues/${league}`}
           trailing={
-            <div className="text-sm text-muted-foreground font-semibold">{squad.players.length} players</div>
+            <div className="text-sm text-muted-foreground font-semibold">{squad.players.length} {t("squadScreen.players")}</div>
           }
         >
           <span className="inline-flex items-center gap-3">

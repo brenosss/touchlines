@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Cloud,
   MapPin,
@@ -259,7 +260,7 @@ function ResultTeamCard({
             {squadName}
           </h2>
           <p className="text-[10px] font-bold uppercase tracking-widest m-0" style={{ color: accentHex }}>
-            Match ratings
+            {t("matchResult.matchRatings")}
           </p>
         </div>
         <div className="flex-1" />
@@ -269,11 +270,11 @@ function ResultTeamCard({
 
       <div className="flex-1">
         <p className="text-[9px] font-black text-muted-foreground uppercase tracking-widest mb-1.5">
-          Squad performance
+          {t("matchResult.squadPerformance")}
         </p>
         <div>
           {ids.length === 0 ? (
-            <p className="text-[11px] text-muted-foreground italic">No player data</p>
+            <p className="text-[11px] text-muted-foreground italic">{t("matchResult.noPlayerData")}</p>
           ) : (
             ids.map((id) => (
               <ResultPlayerRow
@@ -294,6 +295,7 @@ function ResultTeamCard({
 // ── Main ────────────────────────────────────────────────────────────────────
 
 export function MatchResultScreen() {
+  const { t } = useTranslation();
   const { session, loading: saveLoading, fixtures, squad, currentDate: simCurrentDate } = useGameSave();
   const [leagues, setLeagues] = useState<LeagueData[]>([]);
   const [matchEvent, setMatchEvent] = useState<MatchEvent | null>(null);
@@ -359,7 +361,7 @@ export function MatchResultScreen() {
 
         const res = await fetch(`/api/saves/${encodeURIComponent(session.saveId)}/days/${encodeURIComponent(date)}`);
         if (!res.ok) {
-          if (!cancelled) setError("Could not load that day’s log.");
+          if (!cancelled) setError(t("match.loadError"));
           return;
         }
 
@@ -371,7 +373,7 @@ export function MatchResultScreen() {
         );
 
         if (!ev) {
-          if (!cancelled) setError("No match involving your club on that date.");
+          if (!cancelled) setError(t("match.noMatchOnDate"));
           return;
         }
 
@@ -393,7 +395,7 @@ export function MatchResultScreen() {
         setHomeSquad(hs);
         setAwaySquad(as);
       } catch (e) {
-        if (!cancelled) setError(e instanceof Error ? e.message : "Failed to load");
+        if (!cancelled) setError(e instanceof Error ? e.message : t("common.loading"));
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -402,7 +404,7 @@ export function MatchResultScreen() {
     return () => {
       cancelled = true;
     };
-  }, [saveLoading, session, fixtures, mySquadId, leagues, simCurrentDate]);
+  }, [saveLoading, session, fixtures, mySquadId, leagues, simCurrentDate, t]);
 
   const leagueData = useMemo(() => leagues.find((l) => l.slug === session?.leagueSlug), [leagues, session?.leagueSlug]);
 
@@ -484,10 +486,10 @@ export function MatchResultScreen() {
             backgroundClip: "text",
           }}
         >
-          Matchday {matchEvent.round} &bull; {competition}
+          {t("matchResult.matchdayRound", { round: matchEvent.round, competition })}
         </p>
         <h1 className="text-4xl font-black font-display text-foreground uppercase tracking-wider m-0">
-          Match result
+          {t("matchResult.title")}
         </h1>
         <div className="flex items-center justify-center gap-6 pt-2">
           <span
@@ -522,7 +524,7 @@ export function MatchResultScreen() {
                 >
                   <Target className="w-3.5 h-3.5 shrink-0" />
                   {s.playerName}
-                  {s.goals > 1 ? ` (${s.goals})` : ""}
+                  {s.goals > 1 ? ` (${s.goals} ${t("matchResult.goals")})` : ` (${t("matchResult.goal")})`}
                   <span className="text-muted-foreground/60">{s.team === "home" ? homeName : awayName}</span>
                 </span>
               ))}
@@ -538,7 +540,7 @@ export function MatchResultScreen() {
                     >
                       <span className="font-black">A</span>
                       {matchEvent.playerNames[pid] ?? pid}
-                      {(ps.assists ?? 0) > 1 ? ` (${ps.assists})` : ""}
+                      {(ps.assists ?? 0) > 1 ? ` (${ps.assists} ${t("matchResult.assists")})` : ` (${t("matchResult.assist")})`}
                       <span className="text-muted-foreground/60">
                         {matchEvent.playerTeams[pid] === "home" ? homeName : awayName}
                       </span>
@@ -590,32 +592,32 @@ export function MatchResultScreen() {
           />
           <div className="px-6 py-4">
             <p className="text-[10px] font-black text-muted-foreground uppercase tracking-widest mb-4 m-0">
-              Match statistics
+              {t("matchResult.matchStatistics")}
             </p>
             <div className="grid gap-4 md:grid-cols-2">
               <StatsCompareBar
-                label="Shots"
+                label={t("match.shots")}
                 home={th.shots}
                 away={ta.shots}
                 homeColor={homeHex}
                 awayColor={awayHex}
               />
               <StatsCompareBar
-                label="Passes completed"
+                label={t("matchResult.passesCompleted")}
                 home={th.passesCompleted}
                 away={ta.passesCompleted}
                 homeColor={homeHex}
                 awayColor={awayHex}
               />
               <StatsCompareBar
-                label="Tackles"
+                label={t("match.tackles")}
                 home={th.tackles}
                 away={ta.tackles}
                 homeColor={homeHex}
                 awayColor={awayHex}
               />
               <StatsCompareBar
-                label="Interceptions"
+                label={t("match.interceptions")}
                 home={th.interceptions}
                 away={ta.interceptions}
                 homeColor={homeHex}
@@ -632,7 +634,7 @@ export function MatchResultScreen() {
             <div className="flex items-center gap-2 mb-3">
               <ArrowRightLeft className="w-3.5 h-3.5 text-muted-foreground" />
               <p className="text-[10px] font-black text-muted-foreground uppercase tracking-widest m-0">
-                Substitutions
+                {t("match.lastMinuteSubs")}
               </p>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-1.5">
@@ -664,10 +666,10 @@ export function MatchResultScreen() {
       <div className="w-full max-w-5xl shrink-0">
         <div className="card-arcade rounded-xl px-6 py-4">
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-6">
-            <InfoCell icon={MapPin} label="Venue" value={venue} />
-            <InfoCell icon={Cloud} label="Weather" value={`${weather.icon} ${weather.label}`} />
-            <InfoCell icon={Clock} label="Date" value={resolvedDate} />
-            <InfoCell icon={User} label="Officials" value={referee} />
+            <InfoCell icon={MapPin} label={t("matchResult.venue")} value={venue} />
+            <InfoCell icon={Cloud} label={t("matchResult.weather")} value={`${weather.icon} ${weather.label}`} />
+            <InfoCell icon={Clock} label={t("matchResult.date")} value={resolvedDate} />
+            <InfoCell icon={User} label={t("matchResult.officials")} value={referee} />
           </div>
         </div>
       </div>
@@ -678,7 +680,7 @@ export function MatchResultScreen() {
           href="/dashboard"
           className="flex items-center gap-2 px-8 py-3 rounded-xl bg-primary text-primary-foreground font-bold text-sm uppercase tracking-wider glow-primary hover:scale-[1.02] active:scale-[0.98] transition-all no-underline border-0"
         >
-          Continue
+          {t("common.continue")}
           <ChevronRight className="w-4 h-4" />
         </a>
       </div>

@@ -1,3 +1,5 @@
+import { useTranslation } from "react-i18next";
+
 export type AttrDirection = "up" | "stable" | "down";
 export type AttrFocus = "primary" | "secondary" | "limited";
 
@@ -64,10 +66,11 @@ function AttributePillRow({
 }
 
 export function AttributesPanel({ attributes }: AttributesPanelProps) {
+  const { t } = useTranslation();
   return (
     <div className="card-arcade rounded-xl p-5">
       <h3 className="text-lg font-bold font-display uppercase tracking-wider mb-4 m-0">
-        Attributes
+        {t("development.attributesTitle")}
       </h3>
 
       <div className="space-y-5">
@@ -82,17 +85,17 @@ export function AttributesPanel({ attributes }: AttributesPanelProps) {
                     </span>
                     {attr.focus === "primary" && (
                       <span className="text-[10px] px-1.5 py-0.5 rounded border border-primary/50 text-primary font-bold uppercase bg-transparent shrink-0">
-                        Primary
+                        {t("development.attributesPrimary")}
                       </span>
                     )}
                     {attr.focus === "secondary" && (
                       <span className="text-[10px] px-1.5 py-0.5 rounded border border-blue-400/50 text-blue-400 font-bold uppercase bg-transparent shrink-0">
-                        Secondary
+                        {t("development.attributesSecondary")}
                       </span>
                     )}
                   </div>
                   <span className="text-[10px] text-muted-foreground tabular-nums mt-0.5 block">
-                    Development:{" "}
+                    {t("development.developmentProgress")}:{" "}
                     {Math.round((attr.progressPct ?? 0) * 100)}%
                   </span>
                 </div>
