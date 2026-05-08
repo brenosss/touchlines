@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo } from "react";
+import { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import type { Fixture } from "@/types/calendarTypes";
 import type { Squad } from "@/types/playerTypes";
 import { Pause, Play, BarChart3, Settings, ArrowRightLeft } from "lucide-react";
@@ -35,8 +35,26 @@ import { buildPlayedMatchRecording } from "@/GameInterface/buildPlayedMatchRecor
 import { resolveMatchTeamKitColors } from "@/GameInterface/matchTeamColors";
 import { getBroadcastLine, onBroadcastLine } from "@/GameInterface/Broadcast/BroadcastLog";
 
-const PITCH_W = 640;
-const PITCH_H = 400;
+// Pitch geometry: 120 yds + 2×2 yd goal nets = 124, width 80. Aspect locks the canvas to that ratio.
+// No max cap — the pitch fills the available host space (which is itself constrained by the column
+// layout: 100vh − header − broadcast vertically, and viewport − 2× team panel widths horizontally).
+// PixiPitch is initialised with autoDensity: true so the canvas's CSS size matches the requested
+// logical dims (any DPR multiplication only affects the backing-store buffer for HiDPI sharpness).
+const PITCH_ASPECT = 124 / 80;
+const PITCH_MIN_W = 320;
+const PITCH_MIN_H = Math.round(PITCH_MIN_W / PITCH_ASPECT);
+
+function fitPitch(containerW: number, containerH: number): { w: number; h: number } | null {
+  if (containerW <= 0 || containerH <= 0) return null;
+  const widthFromHeight = containerH * PITCH_ASPECT;
+  let w: number, h: number;
+  if (widthFromHeight <= containerW) { w = widthFromHeight; h = containerH; }
+  else { w = containerW; h = containerW / PITCH_ASPECT; }
+  return {
+    w: Math.max(PITCH_MIN_W, Math.floor(w)),
+    h: Math.max(PITCH_MIN_H, Math.floor(h)),
+  };
+}
 
 /** Team A must come from a saved tactics file — no silent defaults. */
 function assertSavedMyClubTactics(t: TacticsSave): void {
@@ -77,6 +95,31 @@ export function MatchScreen() {
   const [ratings, setRatings] = useState<Record<number, number>>(() => getAllRatings());
   const [selectedPlayerId, setSelectedPlayerId] = useState<number | null>(null);
   const [broadcastLine, setBroadcastLine] = useState(() => getBroadcastLine());
+  const [pitchSize, setPitchSize] = useState<{ w: number; h: number } | null>(null);
+  // Two-phase render: layout paints first with a loader in the host slot, then we measure on the
+  // next animation frame (once the layout has settled) and mount PixiPitch with the measured size.
+  // ResizeObserver is intentionally avoided — it can fire during PixiPitch's own layout reflow and
+  // create a remount feedback loop.
+  const pitchHostElRef = useRef<HTMLDivElement | null>(null);
+  const measurePitch = useCallback(() => {
+    const host = pitchHostElRef.current;
+    if (!host) return;
+    const rect = host.getBoundingClientRect();
+    const next = fitPitch(rect.width, rect.height);
+    if (!next) return;
+    setPitchSize((prev) => (prev && prev.w === next.w && prev.h === next.h ? prev : next));
+  }, []);
+  const pitchHostRef = useCallback(
+    (host: HTMLDivElement | null) => {
+      pitchHostElRef.current = host;
+      if (host) requestAnimationFrame(measurePitch);
+    },
+    [measurePitch],
+  );
+  useEffect(() => {
+    window.addEventListener("resize", measurePitch);
+    return () => window.removeEventListener("resize", measurePitch);
+  }, [measurePitch]);
   const goalTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const overlayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const matchEndFinalizeRef = useRef(false);
@@ -374,7 +417,7 @@ export function MatchScreen() {
   );
 
   return (
-    <div className="min-h-screen bg-background flex flex-col">
+    <div className="h-screen overflow-hidden bg-background flex flex-col">
       <GoalOverlay
         scoringTeam={goalFlash?.team ?? null}
         score={goalFlash?.score ?? gameState.score}
@@ -460,7 +503,7 @@ export function MatchScreen() {
       </header>
 
       {/* Main Match View */}
-      <main className="flex-1 flex overflow-hidden">
+      <main className="flex-1 flex overflow-hidden min-h-0">
         <TeamPanel
           team="A"
           accentColor={matchKitColors.teamA}
@@ -479,17 +522,25 @@ export function MatchScreen() {
         />
 
         <div className="flex-1 flex flex-col min-w-0">
-          <div className="flex-1 flex items-center justify-center">
-            <PixiPitch
-              canvasWidth={PITCH_W}
-              canvasHeight={PITCH_H}
-              paused={paused}
-              debugMode={debug}
-              initialState={gameState}
-              gameSpeed={gameSpeed}
-              teamAColor={matchKitColors.teamA}
-              teamBColor={matchKitColors.teamB}
-            />
+          <div
+            ref={pitchHostRef}
+            className="flex-1 flex items-center justify-center min-h-0 overflow-hidden"
+          >
+            {pitchSize ? (
+              <PixiPitch
+                key={`${pitchSize.w}x${pitchSize.h}`}
+                canvasWidth={pitchSize.w}
+                canvasHeight={pitchSize.h}
+                paused={paused}
+                debugMode={debug}
+                initialState={gameState}
+                gameSpeed={gameSpeed}
+                teamAColor={matchKitColors.teamA}
+                teamBColor={matchKitColors.teamB}
+              />
+            ) : (
+              <span className="text-muted-foreground text-sm font-mono">Sizing pitch…</span>
+            )}
           </div>
           {/* Broadcast ticker */}
           <div className="px-4 py-2 border-t border-border bg-card/40">

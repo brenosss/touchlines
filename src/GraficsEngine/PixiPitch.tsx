@@ -307,6 +307,7 @@ export function PixiPitch({
   useEffect(() => {
     if (!hostRef.current) return;
     let disposed = false;
+    let initialized = false;
 
     const run = async () => {
       const app = new Application();
@@ -318,12 +319,27 @@ export function PixiPitch({
         background: "#0b6b2f",
         antialias: true,
         resolution: window.devicePixelRatio || 1,
+        // autoDensity is critical: without it, Pixi sets the canvas's HTML width/height attributes
+        // to (logical × resolution) but leaves CSS unset — so the browser lays out the canvas at
+        // backing-store size (e.g. 1376×886 instead of 688×443 on a HiDPI display).
+        autoDensity: true,
       });
 
+      // Unmounted during init — destroy now and bail.
+      // Touching app.canvas before init returns throws (Pixi v8 getter reads through _renderer).
+      // The hostRef.current null check covers a race where React unsets the ref (mutation phase)
+      // before firing the effect cleanup that flips disposed (passive phase) — they're separate
+      // commit phases, so init can resolve in between.
+      if (disposed || !hostRef.current) {
+        try { app.destroy(true); } catch { /* swallow — already torn down */ }
+        appRef.current = null;
+        return;
+      }
+
+      initialized = true;
       app.ticker.maxFPS = 60;
 
-      if (disposed) return;
-      hostRef.current!.appendChild(app.canvas);
+      hostRef.current.appendChild(app.canvas);
 
       const m = buildMetrics(canvasWidth, canvasHeight);
 
@@ -1009,8 +1025,10 @@ export function PixiPitch({
       cleanup?.();
       const app = appRef.current;
       appRef.current = null;
-      if (app?.canvas?.parentNode) app.canvas.parentNode.removeChild(app.canvas);
-      app?.destroy(true);
+      // If init never completed, run() will destroy the app once it resolves (sees disposed).
+      if (!initialized || !app) return;
+      if (app.canvas?.parentNode) app.canvas.parentNode.removeChild(app.canvas);
+      app.destroy(true);
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
