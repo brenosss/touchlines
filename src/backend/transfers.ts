@@ -11,6 +11,7 @@ import {
 } from "@/Domain/transfer/transferAcceptance";
 import { getSellPriority } from "@/Domain/transfer/sellList";
 import { initMarketState } from "@/Domain/transfer/marketRotation";
+import { requireSaveOwner } from "@/backend/auth/middleware";
 
 function splitTransfersByClub(
   transfers: TransferRecord[],
@@ -60,6 +61,8 @@ export const transferRoutes = {
     req: Request & { params: Record<string, string> },
   ) => {
     const saveId = req.params.saveId!;
+    const auth = requireSaveOwner(req, saveId);
+    if (auth instanceof Response) return auth;
 
     if (req.method === "GET") {
       const meta = await saveService.getMeta(saveId);
@@ -206,6 +209,8 @@ export const transferRoutes = {
     req: Request & { params: Record<string, string> },
   ) => {
     const saveId = req.params.saveId!;
+    const auth = requireSaveOwner(req, saveId);
+    if (auth instanceof Response) return auth;
     const rawMarket = await saveService.getMarket(saveId);
     const market = rawMarket ? { ...rawMarket, playerSellList: (rawMarket.playerSellList ?? []) as SellCandidate[] } : null;
 
@@ -253,6 +258,8 @@ export const transferRoutes = {
     }
 
     const saveId = req.params.saveId!;
+    const auth = requireSaveOwner(req, saveId);
+    if (auth instanceof Response) return auth;
     const rawMarket = await saveService.getMarket(saveId);
     const market = rawMarket ? { ...rawMarket, playerSellList: (rawMarket.playerSellList ?? []) as SellCandidate[] } : null;
 

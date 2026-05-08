@@ -2,6 +2,7 @@ import { serve } from "bun";
 import { apiRoutes } from "@/backend/routes";
 
 import landingPage from "./pages/landing/index.html";
+import loginPage from "./pages/login/index.html";
 import startPage from "./pages/start/index.html";
 import dashboardPage from "./pages/dashboard/index.html";
 import matchPage from "./pages/match/index.html";
@@ -24,6 +25,7 @@ import inboxPage from "./pages/inbox/index.html";
 const server = serve({
   routes: {
     "/": landingPage,
+    "/login": loginPage,
     "/start": startPage,
     "/new-game": newGamePage,
     "/dashboard": dashboardPage,

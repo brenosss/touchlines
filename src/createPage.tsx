@@ -2,15 +2,27 @@ import { createRoot } from "react-dom/client";
 import "@/index.css";
 import { GameSaveProvider } from "@/GameInterface/GameSaveProvider";
 import { LanguageProvider } from "@/i18n/LanguageProvider";
+import { AuthGate } from "@/GameInterface/AuthGate";
 
-export function createPage(Component: React.ComponentType) {
+export interface CreatePageOptions {
+  /** Skip the auth gate + GameSaveProvider. Used for landing & login. */
+  public?: boolean;
+}
+
+export function createPage(Component: React.ComponentType, options: CreatePageOptions = {}) {
   function start() {
-    createRoot(document.getElementById("root")!).render(
-      <LanguageProvider>
+    const inner = options.public ? (
+      <Component />
+    ) : (
+      <AuthGate>
         <GameSaveProvider>
           <Component />
         </GameSaveProvider>
-      </LanguageProvider>,
+      </AuthGate>
+    );
+
+    createRoot(document.getElementById("root")!).render(
+      <LanguageProvider>{inner}</LanguageProvider>,
     );
   }
 

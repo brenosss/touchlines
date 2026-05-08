@@ -128,6 +128,7 @@ export function NewGameWizard() {
   const [clubProfile, setClubProfile] = useState<ClubProfile | null>(null);
   const [profileLoading, setProfileLoading] = useState(false);
   const [starting, setStarting] = useState(false);
+  const [startError, setStartError] = useState<string | null>(null);
 
   // Load leagues once on mount.
   useEffect(() => {
@@ -204,6 +205,7 @@ export function NewGameWizard() {
       return;
     }
     setStarting(true);
+    setStartError(null);
     try {
       await createGameSave({
         leagueSlug: activeLeague.slug,
@@ -225,8 +227,9 @@ export function NewGameWizard() {
         },
       });
       window.location.href = "/dashboard";
-    } catch {
+    } catch (err) {
       setStarting(false);
+      setStartError(err instanceof Error ? err.message : "Failed to create save");
     }
   }
 
@@ -396,6 +399,12 @@ export function NewGameWizard() {
             />
           )}
         </div>
+
+        {startError && (
+          <div className="mx-6 mb-3 rounded-lg border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-300">
+            {startError}
+          </div>
+        )}
 
         <footer className="h-20 border-t border-border/30 flex items-center justify-between px-6 bg-card/30">
           <button onClick={handleBack} className={`${OUTLINE_BUTTON} h-10 px-5 text-xs`}>

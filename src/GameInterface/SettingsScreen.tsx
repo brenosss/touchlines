@@ -1,9 +1,10 @@
 import "flag-icons/css/flag-icons.min.css";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { X, Check } from "lucide-react";
+import { X, Check, LogOut } from "lucide-react";
 import { useLanguage } from "@/i18n/LanguageProvider";
 import { SUPPORTED_LANGUAGES, type SupportedLanguage } from "@/i18n/i18n";
+import { fetchCurrentUser, logout, type CurrentUser } from "@/GameInterface/AuthGate";
 
 interface SettingsOverlayProps {
   open: boolean;
@@ -13,6 +14,7 @@ interface SettingsOverlayProps {
 export function SettingsOverlay({ open, onClose }: SettingsOverlayProps) {
   const { t } = useTranslation();
   const { language, setLanguage } = useLanguage();
+  const [user, setUser] = useState<CurrentUser | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -21,6 +23,7 @@ export function SettingsOverlay({ open, onClose }: SettingsOverlayProps) {
     }
     window.addEventListener("keydown", onKey);
     document.body.style.overflow = "hidden";
+    fetchCurrentUser().then(setUser);
     return () => {
       window.removeEventListener("keydown", onKey);
       document.body.style.overflow = "";
@@ -60,6 +63,23 @@ export function SettingsOverlay({ open, onClose }: SettingsOverlayProps) {
             />
           ))}
         </div>
+
+        {user && (
+          <div className="mt-10 pt-6 border-t border-border flex items-center justify-between gap-4">
+            <div className="min-w-0">
+              <div className="text-[10px] uppercase tracking-wider text-muted-foreground">Signed in as</div>
+              <div className="text-sm font-medium text-foreground truncate">{user.email}</div>
+            </div>
+            <button
+              type="button"
+              onClick={() => { void logout(); }}
+              className="flex items-center gap-2 px-4 py-2 rounded-lg border border-border bg-card/40 text-sm text-muted-foreground hover:text-foreground hover:bg-card transition-colors cursor-pointer"
+            >
+              <LogOut className="w-4 h-4" />
+              Sign out
+            </button>
+          </div>
+        )}
       </div>
 
       <button

@@ -20,6 +20,9 @@ export function StartScreen() {
   const [loadingId, setLoadingId] = useState<string | null>(null);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
+  const MAX_SAVES = 5;
+  const atLimit = saves.length >= MAX_SAVES;
+
   useEffect(() => {
     fetch("/api/saves")
       .then((r) => r.json())
@@ -89,13 +92,23 @@ export function StartScreen() {
 
         {!showSaves ? (
           <div className="flex flex-col gap-4 w-full max-w-sm">
-            <a
-              href="/new-game"
-              className="flex items-center justify-center gap-3 w-full py-4 px-8 bg-primary text-primary-foreground rounded-xl font-bold text-lg uppercase tracking-wider transition-all hover:scale-[1.02] active:scale-[0.98] glow-primary no-underline"
-            >
-              <Gamepad2 className="w-6 h-6" />
-              {t("startScreen.newGame")}
-            </a>
+            {atLimit ? (
+              <div
+                aria-disabled
+                className="flex items-center justify-center gap-3 w-full py-4 px-8 bg-primary/40 text-primary-foreground rounded-xl font-bold text-lg uppercase tracking-wider opacity-60 cursor-not-allowed"
+              >
+                <Gamepad2 className="w-6 h-6" />
+                {t("startScreen.newGame")}
+              </div>
+            ) : (
+              <a
+                href="/new-game"
+                className="flex items-center justify-center gap-3 w-full py-4 px-8 bg-primary text-primary-foreground rounded-xl font-bold text-lg uppercase tracking-wider transition-all hover:scale-[1.02] active:scale-[0.98] glow-primary no-underline"
+              >
+                <Gamepad2 className="w-6 h-6" />
+                {t("startScreen.newGame")}
+              </a>
+            )}
 
             <button
               onClick={() => setShowSaves(true)}
@@ -104,12 +117,16 @@ export function StartScreen() {
             >
               <FolderOpen className="w-6 h-6" />
               {t("startScreen.loadGame")}
-              {saves.length > 0 && (
-                <span className="ml-1 text-xs bg-primary/20 text-primary px-2 py-0.5 rounded-full font-mono">
-                  {saves.length}
-                </span>
-              )}
+              <span className="ml-1 text-xs bg-primary/20 text-primary px-2 py-0.5 rounded-full font-mono">
+                {saves.length}/{MAX_SAVES}
+              </span>
             </button>
+
+            {atLimit && (
+              <p className="text-xs text-center text-muted-foreground -mt-1">
+                Save limit reached. Delete an old save to start a new career.
+              </p>
+            )}
 
             <button
               type="button"

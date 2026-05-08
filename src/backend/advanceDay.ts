@@ -28,6 +28,7 @@ import { computeMatchSimulationLineups } from "@/Domain/advanceDay/matchSimulati
 import { defaultRng } from "@/Domain/transfer/transferNeeds";
 import { dailyMarketTick, initMarketState } from "@/Domain/transfer/marketRotation";
 import { runSeasonTransition } from "@/Domain/season";
+import { requireSaveOwner } from "@/backend/auth/middleware";
 import { computeStandings } from "@/Domain/season/computeStandings";
 import { LEAGUE_SCHEDULE_CONFIGS } from "@/Domain/season/leagueScheduleConfig";
 import { debugLog, logSeason, LOG_NS_SEASON } from "@/Logger";
@@ -69,6 +70,9 @@ export const advanceDayRoutes = {
     if (req.method !== "POST") {
       return Response.json({ error: "method not allowed" }, { status: 405 });
     }
+
+    const auth = requireSaveOwner(req, req.params.saveId!);
+    if (auth instanceof Response) return auth;
 
     // ── Parse body ──────────────────────────────────────────────────────────
     let playedMatchOverride: PlayedMatchRecording | null = null;
@@ -694,6 +698,8 @@ export const advanceDayRoutes = {
       return Response.json({ error: "method not allowed" }, { status: 405 });
     }
     const { saveId, date } = req.params;
+    const auth = requireSaveOwner(req, saveId!);
+    if (auth instanceof Response) return auth;
     const resolved = await saveService.resolveDayLog(saveId!, date!);
     if (!resolved) return Response.json({ error: "day log not found" }, { status: 404 });
     return Response.json(resolved);
@@ -706,6 +712,8 @@ export const advanceDayRoutes = {
       return Response.json({ error: "method not allowed" }, { status: 405 });
     }
     const { saveId, date } = req.params;
+    const auth = requireSaveOwner(req, saveId!);
+    if (auth instanceof Response) return auth;
     const body = (await req.json()) as { type?: string };
     if (body.type !== "training" && body.type !== "rest") {
       return Response.json({ error: "type must be 'training' or 'rest'" }, { status: 400 });

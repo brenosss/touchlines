@@ -112,6 +112,10 @@ export async function createGameSave(data: {
     headers: { "content-type": "application/json" },
     body: JSON.stringify(data),
   });
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(body.error ?? "Failed to create save");
+  }
   const save = await res.json();
   const session = sessionFromSave(save);
   saveSession(session);

@@ -13,11 +13,15 @@ import { DEFAULT_TACTICAL_STYLE } from "@/types/tacticsTypes";
 import type { TacticsSave } from "@/types/tacticsTypes";
 import type { Fixture } from "@/types/calendarTypes";
 import { clubSlugFromSquadId, squadIdToClubSlugMap } from "@/backend/squadIdResolve";
+import { authRoutes } from "@/backend/auth/routes";
+import { requireAuth, requireSaveOwner } from "@/backend/auth/middleware";
+import { listUserSaveIds } from "@/backend/auth/saveOwnership";
 
 const DATA_DIR       = new URL("../Data",            import.meta.url).pathname;
 const FORMATIONS_DIR = new URL("../Data/formations", import.meta.url).pathname;
 
 export const apiRoutes = {
+  ...authRoutes,
   ...saveRoutes,
   ...advanceDayRoutes,
   ...transferRoutes,
@@ -171,6 +175,8 @@ export const apiRoutes = {
     req: Request & { params: Record<string, string> },
   ) => {
     const { saveId, league, club } = req.params;
+    const auth = requireSaveOwner(req, saveId!);
+    if (auth instanceof Response) return auth;
     if (req.method === "PUT") {
       const squad = await saveService.getSquad(saveId!, league!, club!);
       if (!squad) return Response.json({ error: "save squad not found" }, { status: 404 });
@@ -190,6 +196,8 @@ export const apiRoutes = {
     req: Request & { params: Record<string, string> },
   ) => {
     const { saveId, league } = req.params;
+    const auth = requireSaveOwner(req, saveId!);
+    if (auth instanceof Response) return auth;
     const squads = await saveService.getSquadsInLeague(saveId!, league!);
     if (squads.length === 0)
       return Response.json({ error: "save squads not found" }, { status: 404 });
@@ -200,6 +208,8 @@ export const apiRoutes = {
     req: Request & { params: Record<string, string> },
   ) => {
     const { saveId } = req.params;
+    const auth = requireSaveOwner(req, saveId!);
+    if (auth instanceof Response) return auth;
     const squads = await saveService.getAllSquads(saveId!);
     if (squads.length === 0)
       return Response.json({ error: "save squads not found" }, { status: 404 });
@@ -213,6 +223,8 @@ export const apiRoutes = {
       return Response.json({ error: "method not allowed" }, { status: 405 });
 
     const saveId        = req.params.saveId!;
+    const auth = requireSaveOwner(req, saveId);
+    if (auth instanceof Response) return auth;
     const squadsRootSrc = `${DATA_DIR}/squads`;
     const leagues = (await readdir(squadsRootSrc, { withFileTypes: true }))
       .filter((d) => d.isDirectory())
@@ -251,15 +263,22 @@ export const apiRoutes = {
    * and may synthesize tactics defaults (legacy).
    */
   "/api/match-setup": async (req: Request) => {
+    const auth = requireAuth(req);
+    if (auth instanceof Response) return auth;
+
     const url = new URL(req.url);
     const saveIdParam = url.searchParams.get("saveId");
-    const saves = await saveService.listSaves();
     let save: SaveMeta | null = null;
     if (saveIdParam) {
+      const owned = requireSaveOwner(req, saveIdParam);
+      if (owned instanceof Response) return owned;
       save = await saveService.getMeta(saveIdParam);
       if (!save) return Response.json({ error: "save not found" }, { status: 404 });
     } else {
-      save = saves[0] ?? null;
+      const userIds = listUserSaveIds(auth.userId);
+      const metas = (await Promise.all(userIds.map((id) => saveService.getMeta(id))))
+        .filter((m): m is SaveMeta => !!m);
+      save = metas[0] ?? null;
       if (!save) return Response.json({ error: "no save found" }, { status: 404 });
     }
 
@@ -415,6 +434,8 @@ export const apiRoutes = {
   "/api/saves/:saveId/leagues/:leagueSlug/standings": async (req: Request & { params: Record<string, string> }) => {
     if (req.method !== "GET") return Response.json({ error: "method not allowed" }, { status: 405 });
     const { saveId, leagueSlug } = req.params;
+    const auth = requireSaveOwner(req, saveId!);
+    if (auth instanceof Response) return auth;
     const standings = await saveService.getLeagueStandings(saveId!, leagueSlug!);
     if (!standings) return Response.json({ error: "standings not found" }, { status: 404 });
     return Response.json(standings);
@@ -423,6 +444,8 @@ export const apiRoutes = {
   "/api/saves/:saveId/leagues/:leagueSlug/fixtures": async (req: Request & { params: Record<string, string> }) => {
     if (req.method !== "GET") return Response.json({ error: "method not allowed" }, { status: 405 });
     const { saveId, leagueSlug } = req.params;
+    const auth = requireSaveOwner(req, saveId!);
+    if (auth instanceof Response) return auth;
     const fixtures = await saveService.getAllFixturesForLeague(saveId!, leagueSlug!);
     return Response.json(fixtures);
   },
@@ -430,6 +453,8 @@ export const apiRoutes = {
   "/api/saves/:saveId/leagues": async (req: Request & { params: Record<string, string> }) => {
     if (req.method !== "GET") return Response.json({ error: "method not allowed" }, { status: 405 });
     const { saveId } = req.params;
+    const auth = requireSaveOwner(req, saveId!);
+    if (auth instanceof Response) return auth;
     const meta = await saveService.getMeta(saveId!);
     if (!meta) return Response.json({ error: "save not found" }, { status: 404 });
     return Response.json(meta.activeLeagues ?? []);

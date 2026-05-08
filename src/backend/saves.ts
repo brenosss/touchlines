@@ -4,20 +4,48 @@ import { applyBroadcasting } from "@/backend/FinancialService";
 import { DEFAULT_TACTICAL_STYLE } from "@/types/tacticsTypes";
 import type { TacticalStyle, TacticsSave } from "@/types/tacticsTypes";
 import type { TrainingIntensity } from "@/types/developmentTypes";
+import { requireAuth, requireSaveOwner } from "@/backend/auth/middleware";
+import {
+  recordSaveOwnership,
+  deleteSaveOwnership,
+  listUserSaveIds,
+} from "@/backend/auth/saveOwnership";
 
 // Re-export SaveMeta as SaveFile so existing imports keep working
 export type SaveFile = SaveMeta;
 export type { SaveMeta };
 export type { SeasonData } from "@/types/calendarTypes";
 
+export const MAX_SAVES_PER_USER = 5;
+
 export const saveRoutes = {
   "/api/saves": async (req: Request) => {
     if (req.method === "GET") {
-      const saves = await saveService.listSaves();
-      return Response.json(saves);
+      const auth = requireAuth(req);
+      if (auth instanceof Response) return auth;
+      const ids = listUserSaveIds(auth.userId);
+      const metas = (await Promise.all(ids.map((id) => saveService.getMeta(id))))
+        .filter((m): m is SaveMeta => !!m);
+      return Response.json(metas);
     }
 
     if (req.method === "POST") {
+      const auth = requireAuth(req);
+      if (auth instanceof Response) return auth;
+
+      const existing = listUserSaveIds(auth.userId);
+      if (existing.length >= MAX_SAVES_PER_USER) {
+        return Response.json(
+          {
+            error:   `Save limit reached. Delete an existing save to start a new one.`,
+            code:    "SAVE_LIMIT_REACHED",
+            limit:   MAX_SAVES_PER_USER,
+            current: existing.length,
+          },
+          { status: 409 },
+        );
+      }
+
       let body: Record<string, unknown>;
       try {
         body = await req.json();
@@ -26,6 +54,7 @@ export const saveRoutes = {
       }
       try {
         const meta = await saveService.createSave(body as Parameters<typeof saveService.createSave>[0]);
+        recordSaveOwnership(meta.id, auth.userId);
         // Credit season broadcasting revenue to initial balance
         const finalMeta = await applyBroadcasting(meta.id, meta, meta.leagueSlug, meta.clubId);
         return Response.json(finalMeta, { status: 201 });
@@ -40,6 +69,8 @@ export const saveRoutes = {
 
   "/api/saves/:id": async (req: Request & { params: Record<string, string> }) => {
     const id = req.params.id!;
+    const auth = requireSaveOwner(req, id);
+    if (auth instanceof Response) return auth;
 
     if (req.method === "GET") {
       const meta = await saveService.getMeta(id);
@@ -108,6 +139,7 @@ export const saveRoutes = {
       const existing = await saveService.getMeta(id);
       if (!existing) return Response.json({ error: "save not found" }, { status: 404 });
       await saveService.deleteSave(id);
+      deleteSaveOwnership(id);
       return Response.json({ ok: true });
     }
 
@@ -116,6 +148,8 @@ export const saveRoutes = {
 
   "/api/saves/:id/tactics": async (req: Request & { params: Record<string, string> }) => {
     const id = req.params.id!;
+    const auth = requireSaveOwner(req, id);
+    if (auth instanceof Response) return auth;
 
     if (req.method === "GET") {
       const meta = await saveService.getMeta(id);
