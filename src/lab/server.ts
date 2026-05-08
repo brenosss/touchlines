@@ -7,7 +7,11 @@
 
 import { serve } from "bun";
 import { labApiRoutes } from "@/lab/routes";
+import { debugApiRoutes } from "@/lab/debugApi";
+import { apiRoutes } from "@/backend/routes";
 import labPage from "./index.html";
+import testPage from "./pages/test/index.html";
+import simulatePage from "./pages/simulate/index.html";
 
 const port = parseInt(process.env.LAB_PORT ?? "4000", 10);
 
@@ -16,6 +20,10 @@ const server = serve({
   routes: {
     "/": labPage,
     "/lab": labPage,
+    "/test": testPage,
+    "/simulate": simulatePage,
+    ...apiRoutes,
+    ...debugApiRoutes,
     ...labApiRoutes,
   },
   idleTimeout: 0, // long-running SSE streams

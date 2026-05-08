@@ -23,6 +23,7 @@ import {
   Palette,
   Save,
   Upload,
+  X,
 } from "lucide-react";
 import type { SVGProps } from "react";
 
@@ -51,7 +52,8 @@ export type IconName =
   | "chevron-down"
   | "palette"
   | "save"
-  | "upload";
+  | "upload"
+  | "close";
 
 type IconComponent = React.ComponentType<SVGProps<SVGSVGElement>>;
 
@@ -81,6 +83,7 @@ const ICON_MAP: Record<IconName, IconComponent> = {
   "palette":      Palette,
   "save":         Save,
   "upload":       Upload,
+  "close":        X,
 };
 
 export interface IconProps {

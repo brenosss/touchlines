@@ -1,5 +1,5 @@
 import "flag-icons/css/flag-icons.min.css";
 import { createPage } from "@/createPage";
-import { TeamSelectScreen } from "@/GameInterface/TeamSelectScreen";
+import { NewGameWizard } from "@/GameInterface/NewGameWizard";
 
-createPage(TeamSelectScreen);
+createPage(NewGameWizard);

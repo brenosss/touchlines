@@ -1,14 +1,13 @@
 import { serve } from "bun";
 import { apiRoutes } from "@/backend/routes";
 
+import landingPage from "./pages/landing/index.html";
 import startPage from "./pages/start/index.html";
 import dashboardPage from "./pages/dashboard/index.html";
 import matchPage from "./pages/match/index.html";
 import leaguesPage from "./pages/leagues/index.html";
 import squadPage from "./pages/squad/index.html";
 import playerPage from "./pages/player/index.html";
-import testPage from "./pages/test/index.html";
-import simulatePage from "./pages/simulate/index.html";
 import scoutPage from "./pages/scout/index.html";
 import transfersPage from "./pages/transfers/index.html";
 import comingSoonPage from "./pages/coming-soon/index.html";
@@ -24,7 +23,8 @@ import inboxPage from "./pages/inbox/index.html";
 
 const server = serve({
   routes: {
-    "/": startPage,
+    "/": landingPage,
+    "/start": startPage,
     "/new-game": newGamePage,
     "/dashboard": dashboardPage,
     "/match": matchPage,
@@ -49,9 +49,6 @@ const server = serve({
     "/stats": comingSoonPage,
     "/season-end": seasonEndPage,
     "/fired": firedPage,
-
-    "/test": testPage,
-    "/simulate": simulatePage,
 
     ...apiRoutes,
   },

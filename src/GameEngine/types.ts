@@ -65,7 +65,14 @@ export type MatchPhase = 'preMatch' | 'firstHalf' | 'halfTime' | 'secondHalf' | 
 // ── Set pieces ────────────────────────────────────────────────────────────────
 
 /** Restart types currently modelled as a set-piece freeze. */
-export type SetPieceType = 'kickoff' | 'offside_fk' | 'goal_kick';
+export type SetPieceType =
+  | 'kickoff'
+  | 'offside_fk'
+  | 'goal_kick'
+  /** Awarded when the ball goes over a touchline. The taker plays from the sideline. */
+  | 'throw_in'
+  /** Awarded when a defender's team puts the ball over their own goal line. Taken from the corner flag on the side the ball went out. */
+  | 'corner';
 
 /**
  * Active set-piece freeze. When non-null the engine is waiting for players to
@@ -289,18 +296,24 @@ export interface PassState {
 }
 
 /**
- * Loose-ball state — ball sitting in space after a through ball lands. Persists
- * until a player physically reaches it (within LOOSE_BALL_TOUCH_RADIUS) or the
- * settle timeout expires.
+ * Loose-ball state — ball drifting in space after a through ball lands. The ball
+ * carries small residual velocity (friction-decayed each tick) so it never
+ * appears frozen, and persists until either:
+ *   • a player reaches it (within LOOSE_BALL_TOUCH_RADIUS), or
+ *   • it crosses a pitch boundary (awarded to the opposing team), or
+ *   • velocity reaches zero and a player eventually arrives.
  *
  * `state.pass` is null during this phase. `ballHolderId` continues to reference
  * the last toucher (the passer) for stat attribution and team-with-ball checks.
  */
 export interface LooseBallState {
-  /** Where the ball is sitting (yards). */
+  /** Where the ball is right now (yards). Updated each tick when velocity > 0. */
   x: number;
   y: number;
-  /** Match-time (game seconds) when the ball became loose — settle-timeout reference. */
+  /** Current velocity in yards per real-second. Decays via LOOSE_BALL_DECELERATION until 0. */
+  vx: number;
+  vy: number;
+  /** Match-time (game seconds) when the ball became loose. */
   startTime: number;
   /** Engine ID of the passer who played the through ball — for stat attribution. */
   fromPasserId: number;
@@ -405,4 +418,20 @@ export interface GameState {
    * re-evaluate after a turnover.
    */
   lastIntentEvalTime?: number;
+
+  /**
+   * Cached through-ball candidate cells for the current ball holder. Refreshed
+   * every TB_CACHE_REFRESH_TICKS ticks while the same player holds the ball
+   * (race-margin and path-clearness signals shift slowly), invalidated on
+   * holder change. The decision tree reuses these cells without re-running the
+   * full grid enumeration each tick.
+   *
+   * `ticksSinceRefresh` counts how many ticks have elapsed since the cells were
+   * computed. When it reaches the refresh threshold, the next tick recomputes.
+   */
+  throughBallCellsCache: {
+    holderId: number;
+    ticksSinceRefresh: number;
+    cells: import('./Domain/ThroughBallCells').CandidateCell[];
+  } | null;
 }

@@ -107,7 +107,12 @@ export function ClubSidebar({
           logoUrl={`/api/logos/${session.leagueSlug}/${session.clubId}`}
         />
         <div className="mt-2 text-center">
-          <p className="text-xs text-primary font-bold m-0">Manager Mode</p>
+          <p className="text-[10px] text-muted-foreground uppercase tracking-widest m-0">
+            Manager
+          </p>
+          <p className="text-sm text-primary font-bold m-0 mt-0.5">
+            {session.manager?.name ?? "—"}
+          </p>
         </div>
         <div className="mt-2">
           <ClubGradientAccent

@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import { useState, useEffect, useRef, useMemo, useCallback, lazy, Suspense } from "react";
 import type { Fixture } from "@/types/calendarTypes";
 import type { Squad } from "@/types/playerTypes";
 import { Pause, Play, BarChart3, Settings, ArrowRightLeft } from "lucide-react";
@@ -27,8 +27,16 @@ import { applyTeamAttackConfig } from "@/GameEngine/Configs/AttackConfig";
 import { TeamPanel } from "@/GameInterface/TeamPanel";
 import { ScoreBar, type TeamMeta } from "@/GameInterface/ScoreBar";
 import { clubLogoUrl } from "@/GameInterface/Components/ClubLogo";
-import { DebugPanel } from "@/GameInterface/DebugPanel";
 import { StatsPanel } from "@/GameInterface/StatsPanel";
+
+// Dev-only: DebugPanel pulls in react-json-view-lite (and its CSS, a side-effect
+// import that prevents tree-shaking). Loading it via a lazy() guarded by
+// process.env.NODE_ENV — which Bun's `define` constant-folds at build time —
+// makes the entire dynamic import disappear from production bundles.
+const DebugPanel = process.env.NODE_ENV !== "production"
+  ? lazy(() => import("@/GameInterface/DebugPanel").then(m => ({ default: m.DebugPanel })))
+  : null;
+
 import { GoalOverlay } from "@/GameInterface/GoalOverlay";
 import { MatchOverlay } from "@/GameInterface/MatchOverlay";
 import { buildPlayedMatchRecording } from "@/GameInterface/buildPlayedMatchRecording";
@@ -558,7 +566,11 @@ export function MatchScreen() {
               teamColorB={matchKitColors.teamB}
             />
           )}
-          {debug && <DebugPanel gameState={gameState} selectedPlayerId={selectedPlayerId} ballHolderId={gameState.ballHolderId} />}
+          {DebugPanel && debug && (
+            <Suspense fallback={null}>
+              <DebugPanel gameState={gameState} selectedPlayerId={selectedPlayerId} ballHolderId={gameState.ballHolderId} />
+            </Suspense>
+          )}
         </div>
 
         <TeamPanel

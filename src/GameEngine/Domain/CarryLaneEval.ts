@@ -101,17 +101,31 @@ function getPressurePenalty(player: GamePlayer, opponents: GamePlayer[]): number
 
 // ── Public API ────────────────────────────────────────────────────────────────
 
+/** Per-component breakdown of a carry lane evaluation — used by the debug panel. */
+export interface CarryLaneBreakdown {
+  clearanceScore:  number;
+  progressScore:   number;
+  angleScore:      number;
+  crowdPenalty:    number;
+  roleBias:        number;
+  visionBonus:     number;
+  pressurePenalty: number;
+  baseScore:       number;
+  playerModifier:  number;
+  score:           number;
+}
+
 /**
- * Score a single carry lane direction.
+ * Score a single carry lane direction with full component breakdown.
  * Formula: baseScore + playerModifier, per carry.md.
  */
-export function evaluateCarryLane(
+export function evaluateCarryLaneBreakdown(
   player: GamePlayer,
   dirX: number, dirY: number,
   goalTargetY: number,
   opponents: GamePlayer[],
   cfg: { [K in keyof typeof CARRY_CONFIG]: number },
-): number {
+): CarryLaneBreakdown {
   const targetX    = player.x + dirX * cfg.LOOKAHEAD_DISTANCE;
   const targetY    = player.y + dirY * cfg.LOOKAHEAD_DISTANCE;
   const visionNorm = Math.min(1, player.runtimeStats.withBall.carryVision / 18);
@@ -139,7 +153,26 @@ export function evaluateCarryLane(
     (roleBias * CARRY_CONFIG.ROLE_BIAS_WEIGHT + visionBonus) * clearanceScore
     - pressurePenalty;
 
-  return baseScore + playerModifier;
+  return {
+    clearanceScore, progressScore, angleScore, crowdPenalty,
+    roleBias, visionBonus, pressurePenalty,
+    baseScore, playerModifier,
+    score: baseScore + playerModifier,
+  };
+}
+
+/**
+ * Score a single carry lane direction.
+ * Formula: baseScore + playerModifier, per carry.md.
+ */
+export function evaluateCarryLane(
+  player: GamePlayer,
+  dirX: number, dirY: number,
+  goalTargetY: number,
+  opponents: GamePlayer[],
+  cfg: { [K in keyof typeof CARRY_CONFIG]: number },
+): number {
+  return evaluateCarryLaneBreakdown(player, dirX, dirY, goalTargetY, opponents, cfg).score;
 }
 
 /** Rotate a 2-D unit vector by `angle` radians. */

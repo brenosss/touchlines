@@ -2,7 +2,7 @@ import { DEFAULT_TACTICAL_STYLE } from "@/types/tacticsTypes";
 import type { TacticalStyle, TacticsSave } from "@/types/tacticsTypes";
 import type { TrainingIntensity } from "@/types/developmentTypes";
 import { DEFAULT_MIN_ENERGY_TO_TRAIN, DEFAULT_TRAINING_INTENSITY } from "@/types/developmentTypes";
-import type { SaveMeta } from "@/backend/SaveService";
+import type { SaveMeta, SaveDatabase, SaveManager } from "@/backend/SaveService";
 
 const STORAGE_KEY = "futsim:session";
 
@@ -14,6 +14,8 @@ export interface GameSession {
   clubName: string;
   clubColors: [string, string];
   budget: number;
+  database?: SaveDatabase;
+  manager?:  SaveManager;
   /** Formation id (e.g. "4-3-3"). Persisted in save file. */
   formation: string;
   /** User-facing tactical style. */
@@ -33,6 +35,8 @@ function sessionFromSave(save: Record<string, unknown>): GameSession {
     clubName: save.clubName as string,
     clubColors: save.clubColors as [string, string],
     budget: (save.budget as number) ?? 0,
+    database: save.database as SaveDatabase | undefined,
+    manager:  save.manager  as SaveManager  | undefined,
     formation: (save.formation as string) ?? "4-3-3",
     currentDate: save.currentDate as string | undefined,
     tactical_style: (save.tactical_style as TacticalStyle) ?? DEFAULT_TACTICAL_STYLE,
@@ -87,7 +91,7 @@ export function clearSession() {
 export function requireSession(): GameSession {
   const session = loadSession();
   if (!session) {
-    window.location.href = "/";
+    window.location.href = "/start";
     throw new Error("No active game session");
   }
   return session;
@@ -100,6 +104,8 @@ export async function createGameSave(data: {
   clubName: string;
   clubColors: [string, string];
   budget: number;
+  database?: SaveDatabase;
+  manager?:  SaveManager;
 }): Promise<GameSession> {
   const res = await fetch("/api/saves", {
     method: "POST",

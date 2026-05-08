@@ -37,7 +37,6 @@ const navItems: NavItem[] = [
   { icon: Trophy, label: "Leagues", href: "/leagues" },
   { icon: ShoppingBag, label: "Transfers", href: "/transfers" },
   { icon: Search, label: "Scout", href: "/scout" },
-  { icon: Newspaper, label: "Match", href: "/match" },
   { icon: BarChart3, label: "Stats", href: "/stats" },
 ];
 
@@ -81,7 +80,7 @@ export function TopNavigation({ onAdvanceDay, advancing, leagues = [] }: Props =
   return (
     <header className="fixed top-0 left-0 right-0 z-50 h-16 border-b border-border bg-card/90 backdrop-blur-md">
       <nav className="h-full flex items-center justify-between px-4">
-        <a href="/" className="flex items-center gap-2 no-underline">
+        <a href="/dashboard" className="flex items-center gap-2 no-underline">
           <span className="text-2xl font-black font-display tracking-tight">
             <span className="text-foreground">FUT</span>
             <span className="text-primary glow-text">SIM</span>

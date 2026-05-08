@@ -19,13 +19,27 @@ const CATEGORY_CLASS: Record<DebugEntry["category"], string> = {
   throughBall:  "text-purple-400",
 };
 
-const ACTION_ROWS: { key: keyof Omit<GameEvents['decisionScores'], 'playerName' | 'playerId' | 'best'>; label: string; color: string; bestKey: GameEvents['decisionScores']['best'] }[] = [
+type ActionScoreKey = 'shoot' | 'pass' | 'carry' | 'dribble' | 'throughBall';
+
+const ACTION_ROWS: { key: ActionScoreKey; label: string; color: string; bestKey: GameEvents['decisionScores']['best'] }[] = [
   { key: 'shoot',       label: 'SHOOT',   color: 'bg-red-500',     bestKey: 'shoot' },
   { key: 'pass',        label: 'PASS',    color: 'bg-blue-500',    bestKey: 'pass' },
   { key: 'carry',       label: 'CARRY',   color: 'bg-emerald-500', bestKey: 'carry' },
   { key: 'dribble',     label: 'DRIBBLE', color: 'bg-fuchsia-500', bestKey: 'dribble' },
   { key: 'throughBall', label: 'TB',      color: 'bg-purple-500',  bestKey: 'through_ball' },
 ];
+
+/** Single component row inside an action breakdown grid. */
+function BdItem({ label, value, sign = '+' }: { label: string; value: number; sign?: '+' | '-' }) {
+  const cls = sign === '+' ? 'text-emerald-400/80' : 'text-rose-400/80';
+  const prefix = sign === '+' ? (value >= 0 ? '+' : '') : (value > 0 ? '−' : '');
+  const display = sign === '-' ? Math.abs(value) : value;
+  return (
+    <span>
+      {label} <span className={`tabular-nums ${cls}`}>{prefix}{display.toFixed(2)}</span>
+    </span>
+  );
+}
 
 type OffBallIntent = GameEvents['offBallScores']['intent'];
 type DefIntent    = GameEvents['defensiveScores']['chosenIntent'];
@@ -168,11 +182,11 @@ export function DebugPanel({ gameState, selectedPlayerId, ballHolderId, slot = '
   }
 
   const scoresSection = (
-    <div className={`${slot === 'both' ? 'w-52 shrink-0' : 'w-full'} flex flex-col`}>
-        <div className="px-3 py-1.5 border-b border-border text-[10px] font-bold tracking-widest uppercase text-muted-foreground">
+    <div className={`${slot === 'both' ? 'w-52 shrink-0' : 'w-full'} flex flex-col min-h-0`}>
+        <div className="px-3 py-1.5 border-b border-border text-[10px] font-bold tracking-widest uppercase text-muted-foreground shrink-0">
           {rightPanelMode === 'holder' ? 'Decision Scores' : rightPanelMode === 'offball' ? 'Off-Ball Scores' : rightPanelMode === 'defensive' ? 'Defensive Scores' : 'Scores'}
         </div>
-        <div className="flex-1 flex flex-col justify-center px-3 py-2 gap-2">
+        <div className="flex-1 flex flex-col px-3 py-2 gap-2 overflow-y-auto">
 
           {/* ── Ball holder view ── */}
           {rightPanelMode === 'holder' && (scores ? (
@@ -198,6 +212,122 @@ export function DebugPanel({ gameState, selectedPlayerId, ballHolderId, slot = '
                   </div>
                 );
               })}
+              {/* ── Per-action breakdowns (raw weights driving each score) ── */}
+              {scores.breakdowns && (
+                <div className="mt-1 pt-1.5 border-t border-white/5 space-y-1.5">
+                  {/* SHOOT */}
+                  {(() => {
+                    const b = scores.breakdowns.shoot;
+                    return (
+                      <div className="space-y-0.5">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[9px] font-bold tracking-widest uppercase text-red-400/80">Shoot (raw)</span>
+                          <span className="text-[10px] font-bold tabular-nums text-red-400">{(b.score * 100).toFixed(0)}%</span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-x-2 text-[9px] tabular-nums text-muted-foreground/70">
+                          <BdItem label="xG"    value={b.xg} />
+                          <BdItem label="role"  value={b.roleScore} />
+                          <BdItem label="floor" value={b.xgFloor} />
+                          <BdItem label="int"   value={b.intentBonus} />
+                        </div>
+                        <div className="text-[9px] tabular-nums text-muted-foreground/50">
+                          dist {b.dist.toFixed(1)}y
+                          <span className="ml-2">∠ {(b.openAngle * 180 / Math.PI).toFixed(0)}°</span>
+                          <span className="ml-2">press {b.pressure.toFixed(2)}</span>
+                          <span className="ml-2">thr {b.threshold.toFixed(2)}</span>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  {/* PASS */}
+                  {(() => {
+                    const b = scores.breakdowns.pass;
+                    return (
+                      <div className="space-y-0.5">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[9px] font-bold tracking-widest uppercase text-blue-400/80">Pass (raw)</span>
+                          <span className="text-[10px] font-bold tabular-nums text-blue-400">{(b.score * 100).toFixed(0)}%</span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-x-2 text-[9px] tabular-nums text-muted-foreground/70">
+                          <BdItem label="prog"  value={b.progressScore} />
+                          <BdItem label="lane"  value={b.laneScore} />
+                          <BdItem label="space" value={b.receiverSpaceScore} />
+                          <BdItem label="goal"  value={b.goalProximityBonus} />
+                          <BdItem label="dist"  value={b.distancePenalty} sign="-" />
+                          <BdItem label="vis"   value={b.visionRangePenalty} sign="-" />
+                          <BdItem label="mod"   value={b.playerModifier} />
+                          <BdItem label="tac"   value={b.tacticalModifier} />
+                        </div>
+                        <div className="text-[9px] tabular-nums text-muted-foreground/50">
+                          base {b.baseScore.toFixed(2)}
+                          <span className="ml-2">raw {b.rawScore.toFixed(2)}</span>
+                          {b.toId != null && (() => {
+                            const r = gameState?.players.find(p => p.id === b.toId);
+                            return r ? <span className="ml-2">→ {r.name}</span> : null;
+                          })()}
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  {/* CARRY */}
+                  {scores.breakdowns.carry && (() => {
+                    const b = scores.breakdowns.carry;
+                    return (
+                      <div className="space-y-0.5">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[9px] font-bold tracking-widest uppercase text-emerald-400/80">Carry (raw)</span>
+                          <span className="text-[10px] font-bold tabular-nums text-emerald-400">{(b.score * 100).toFixed(0)}%</span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-x-2 text-[9px] tabular-nums text-muted-foreground/70">
+                          <BdItem label="clear" value={b.clearanceScore} />
+                          <BdItem label="prog"  value={b.progressScore} />
+                          <BdItem label="angle" value={b.angleScore} />
+                          <BdItem label="crowd" value={b.crowdPenalty} sign="-" />
+                          <BdItem label="role"  value={b.roleBias} />
+                          <BdItem label="vis"   value={b.visionBonus} />
+                          <BdItem label="press" value={b.pressurePenalty} sign="-" />
+                          <BdItem label="mod"   value={b.playerModifier} />
+                          <BdItem label="zone"  value={b.rolePenalty} sign="-" />
+                          <BdItem label="line"  value={b.bylinePenalty} sign="-" />
+                        </div>
+                        <div className="text-[9px] tabular-nums text-muted-foreground/50">
+                          base {b.baseScore.toFixed(2)}
+                          <span className="ml-2">raw {b.rawScore.toFixed(2)}</span>
+                          <span className="ml-2">dx {b.dx.toFixed(2)}</span>
+                          <span className="ml-1">dy {b.dy.toFixed(2)}</span>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  {/* DRIBBLE */}
+                  {(() => {
+                    const b = scores.breakdowns.dribble;
+                    return (
+                      <div className="space-y-0.5">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[9px] font-bold tracking-widest uppercase text-fuchsia-400/80">Dribble (raw)</span>
+                          <span className="text-[10px] font-bold tabular-nums text-fuchsia-400">{(b.score * 100).toFixed(0)}%</span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-x-2 text-[9px] tabular-nums text-muted-foreground/70">
+                          <BdItem label="role"  value={b.roleTendency} />
+                          <BdItem label="block" value={b.forwardBlock} />
+                        </div>
+                        <div className="text-[9px] tabular-nums text-muted-foreground/50">
+                          raw {b.rawScore.toFixed(2)}
+                          {b.targetId != null && (() => {
+                            const t = gameState?.players.find(p => p.id === b.targetId);
+                            return t ? <span className="ml-2">vs {t.name}</span> : null;
+                          })()}
+                        </div>
+                      </div>
+                    );
+                  })()}
+                </div>
+              )}
+
               {/* ── Through-ball best cell breakdown ── */}
               {tbScores && tbScores.playerId === scores.playerId && tbScores.cells.length > 0 && (() => {
                 const best = tbScores.cells[0]!;

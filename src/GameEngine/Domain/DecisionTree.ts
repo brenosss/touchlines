@@ -27,7 +27,8 @@ import { CARRY_CONFIG } from '@/GameEngine/Configs/CarryConfig';
 import { getTeamCarryConfig } from '@/GameEngine/Configs/AttackConfig';
 import { applyCarryIntent, getShootIntentBonus } from '@/GameEngine/Configs/IntentConfig';
 import { evaluateDefensiveDecision } from '@/GameEngine/Domain/DefensivePositioning';
-import { evaluateCarryLane, rot } from '@/GameEngine/Domain/CarryLaneEval';
+import { evaluateCarryLane, evaluateCarryLaneBreakdown, rot } from '@/GameEngine/Domain/CarryLaneEval';
+import type { CarryLaneBreakdown } from '@/GameEngine/Domain/CarryLaneEval';
 import { evaluateOffBall } from '@/GameEngine/Domain/OffBallMovement';
 import {
   getCellIndex, GRID_COLS, GRID_ROWS, type CrowdGrid, type GridMatrix,
@@ -37,7 +38,8 @@ import {
   computeXG, MAX_XG, computeOpenAngle, computeWeightedPressure,
 } from '@/GameEngine/Infrastructure/ActionOutcomes';
 import { PITCH_LENGTH, GOAL_Y_MIN, GOAL_Y_MAX } from '@/GameEngine/Domain/pitch';
-import { evaluatePassLanes } from '@/GameEngine/Domain/PassLanes';
+import { evaluatePassLanes, scorePassToReceiverBreakdown } from '@/GameEngine/Domain/PassLanes';
+import type { PassBreakdown } from '@/GameEngine/Domain/PassLanes';
 import { enumerateCandidateCells } from '@/GameEngine/Domain/ThroughBallCells';
 import { computeOffsideLine } from '@/GameEngine/Domain/Offside';
 import { debugLog, isDebugEnabled } from '@/GameEngine/Suport/DebugLog';
@@ -180,13 +182,28 @@ function forwardPathClearness(player: GamePlayer, defendingOutfield: GridMatrix 
   return 1 - Math.min(1, total / cfg.PATH_DENSITY_SATURATION);
 }
 
+/** Best-lane carry result, including the underlying breakdown for debug emission. */
+interface BestCarryLane {
+  dx: number;
+  dy: number;
+  score: number;
+  /** Component breakdown of the chosen lane (clearance/progress/angle/crowd/role/vision/pressure). */
+  breakdown: CarryLaneBreakdown;
+  /** Role-fit penalty applied (out-of-zone target softened by team advance + path clearness). */
+  rolePenalty: number;
+  /** Byline penalty applied (faded by path clearness). */
+  bylinePenalty: number;
+  /** Score before penalties — equals breakdown.score. */
+  rawScore: number;
+}
+
 function getBestCarryLane(
   player: GamePlayer,
   opponents: GamePlayer[],
   allPlayers: GamePlayer[],
   defendingOutfield: GridMatrix | null,
   intent: TeamIntent = 'balanced',
-): { dx: number; dy: number; score: number } | null {
+): BestCarryLane | null {
   const baseCfg = getTeamCarryConfig(player.team);
   const cfg     = { ...baseCfg, ...applyCarryIntent(baseCfg, intent) };
 
@@ -216,10 +233,8 @@ function getBestCarryLane(
     rot(baseDx, baseDy, +Math.PI / 6),
   ];
 
-  let bestDx    = 0;
-  let bestDy    = 0;
+  let bestLane: BestCarryLane | null = null;
   let bestScore: number = cfg.MIN_TOTAL_SCORE;
-  let found     = false;
 
   // Path clearness fades both penalties when no defender stands between the carrier
   // and goal — being out of zone or near the byline only matters when defenders can
@@ -228,7 +243,8 @@ function getBestCarryLane(
   const penaltyDamper = 1 - clearness;
 
   for (const lane of lanes) {
-    const rawScore = evaluateCarryLane(player, lane.dx, lane.dy, goalTargetY, opponents, cfg);
+    const breakdown = evaluateCarryLaneBreakdown(player, lane.dx, lane.dy, goalTargetY, opponents, cfg);
+    const rawScore  = breakdown.score;
 
     // Role-fit penalty — softened when the whole team is advanced (pressing high)
     // and faded when the forward path is clear (no defender to punish the gap).
@@ -236,34 +252,80 @@ function getBestCarryLane(
     const targetY  = player.y + lane.dy * cfg.LOOKAHEAD_DISTANCE;
     const xOverrun = Math.max(0, targetX - player.bounds.maxX, player.bounds.minX - targetX);
     const yOverrun = Math.max(0, targetY - player.bounds.maxY, player.bounds.minY - targetY);
-    let penalty    = (xOverrun + yOverrun) * cfg.ROLE_FIT_PENALTY_SCALE * rolePenaltyScale * penaltyDamper;
+    const rolePenalty = (xOverrun + yOverrun) * cfg.ROLE_FIT_PENALTY_SCALE * rolePenaltyScale * penaltyDamper;
 
     // Byline penalty: forward lanes lose score in the last BYLINE_PENALTY_START yards.
     // Faded by clearness — a clear run becomes a shot, not a forced cross.
     const endLineX        = player.attackDir === 1 ? PITCH_LENGTH : 0;
     const distToEndLine   = (endLineX - player.x) * player.attackDir;
     const forwardComp     = Math.max(0, lane.dx * player.attackDir);
+    let bylinePenalty = 0;
     if (distToEndLine < cfg.BYLINE_PENALTY_START && forwardComp > 0) {
       const t = 1 - distToEndLine / cfg.BYLINE_PENALTY_START; // 0 at 5 yds, 1 at endline
-      penalty += t * forwardComp * cfg.BYLINE_MAX_PENALTY * penaltyDamper;
+      bylinePenalty = t * forwardComp * cfg.BYLINE_MAX_PENALTY * penaltyDamper;
     }
 
-    const score = rawScore - penalty;
+    const score = rawScore - rolePenalty - bylinePenalty;
 
     if (score > bestScore) {
       bestScore = score;
-      bestDx    = lane.dx;
-      bestDy    = lane.dy;
-      found     = true;
+      bestLane  = { dx: lane.dx, dy: lane.dy, score, breakdown, rolePenalty, bylinePenalty, rawScore };
     }
   }
 
-  return found ? { dx: bestDx, dy: bestDy, score: bestScore } : null;
+  return bestLane;
 }
 
 // ── Ball-holder unified scoring ───────────────────────────────────────────────
 
 const MIN_ACTION_SCORE = 0.15;
+
+/** Shoot breakdown — debug-only view of how the shoot ActionScore is produced. */
+interface ShootBreakdown {
+  dist:        number;
+  openAngle:   number;
+  pressure:    number;
+  xg:          number;
+  threshold:   number;
+  roleScore:   number;
+  xgFloor:     number;
+  intentBonus: number;
+  score:       number;
+}
+
+/** Dribble breakdown — debug-only view of how the dribble ActionScore is produced. */
+interface DribbleBreakdown {
+  targetId:     number | null;
+  roleTendency: number;
+  forwardBlock: number;
+  rawScore:     number;
+  score:        number;
+}
+
+/** Carry breakdown attached to the carry ActionScore (best lane only). */
+interface CarryActionBreakdown {
+  dx:              number;
+  dy:              number;
+  clearanceScore:  number;
+  progressScore:   number;
+  angleScore:      number;
+  crowdPenalty:    number;
+  roleBias:        number;
+  visionBonus:     number;
+  pressurePenalty: number;
+  baseScore:       number;
+  playerModifier:  number;
+  rolePenalty:     number;
+  bylinePenalty:   number;
+  rawScore:        number;
+  score:           number;
+}
+
+/** Pass breakdown attached to the pass ActionScore (best receiver only). */
+interface PassActionBreakdown extends PassBreakdown {
+  toId:     number | null;
+  rawScore: number;
+}
 
 interface ActionScore {
   type: 'shoot' | 'pass' | 'carry' | 'dribble' | 'through_ball';
@@ -274,6 +336,10 @@ interface ActionScore {
   cellX?: number;
   cellY?: number;
   intendedRunnerId?: number | null;
+  shootBreakdown?:   ShootBreakdown;
+  passBreakdown?:    PassActionBreakdown;
+  carryBreakdown?:   CarryActionBreakdown | null;
+  dribbleBreakdown?: DribbleBreakdown;
 }
 
 
@@ -312,19 +378,52 @@ function evalShoot(player: GamePlayer, opponents: GamePlayer[], intent: TeamInte
   // xG² is gentle below ~0.7 (role still decides) but dominates above ~0.9.
   const xgFloor = xg * xg;
   // Intent flat bonus (small — never large enough to force a shot from nowhere)
-  const score = Math.max(roleScore, xgFloor) + getShootIntentBonus(intent);
-  return { type: 'shoot', score };
+  const intentBonus = getShootIntentBonus(intent);
+  const score = Math.max(roleScore, xgFloor) + intentBonus;
+  return {
+    type: 'shoot',
+    score,
+    shootBreakdown: {
+      dist, openAngle, pressure, xg, threshold,
+      roleScore, xgFloor, intentBonus, score,
+    },
+  };
 }
 
 function evalPass(player: GamePlayer, opponents: GamePlayer[], allPlayers: GamePlayer[], intent: TeamIntent): ActionScore {
   const teammates = allPlayers.filter(p => p.team === player.team && p.id !== player.id);
-  if (teammates.length === 0) return { type: 'pass', score: 0 };
+  if (teammates.length === 0) {
+    return {
+      type: 'pass', score: 0,
+      passBreakdown: {
+        toId: null, laneScore: 0, progressScore: 0, receiverSpaceScore: 0,
+        distancePenalty: 0, goalProximityBonus: 0, visionRangePenalty: 0,
+        baseScore: 0, playerModifier: 0, tacticalModifier: 0,
+        rawScore: 0, score: 0,
+      },
+    };
+  }
 
   const lanes = evaluatePassLanes(player, teammates, opponents, intent);
   const best  = lanes.reduce((a, b) => b.score > a.score ? b : a);
+  const bestReceiver = teammates.find(p => p.id === best.toId);
+  const breakdown = bestReceiver
+    ? scorePassToReceiverBreakdown(player, bestReceiver, opponents, intent)
+    : null;
 
   // PASS_STRONG_RAW=0.8: a clear lane to a good receiver (raw≈0.8) scores 0.632.
-  return { type: 'pass', score: compress(best.score, PASS_STRONG_RAW), targetId: best.toId };
+  const score = compress(best.score, PASS_STRONG_RAW);
+  return {
+    type: 'pass', score, targetId: best.toId,
+    passBreakdown: breakdown
+      ? { toId: best.toId, rawScore: best.score, ...breakdown }
+      : {
+          toId: best.toId, laneScore: 0, progressScore: 0, receiverSpaceScore: 0,
+          distancePenalty: 0, goalProximityBonus: 0, visionRangePenalty: 0,
+          baseScore: 0, playerModifier: 0, tacticalModifier: 0,
+          rawScore: best.score, score: best.score,
+        },
+  };
 }
 
 function evalCarry(
@@ -336,24 +435,56 @@ function evalCarry(
 ): ActionScore {
   // GK is already excluded by the caller — handled by the shoot decision (xG + GK effect).
   const lane = getBestCarryLane(player, outfieldOpponents, allPlayers, defendingOutfield, intent);
-  if (!lane) return { type: 'carry', score: 0 };
+  if (!lane) return { type: 'carry', score: 0, carryBreakdown: null };
 
   // CARRY_STRONG_RAW=0.9: a clear lane with a solid player (raw≈0.9) scores 0.632.
-  return { type: 'carry', score: compress(lane.score, CARRY_STRONG_RAW), dx: lane.dx, dy: lane.dy };
+  const score = compress(lane.score, CARRY_STRONG_RAW);
+  const b = lane.breakdown;
+  return {
+    type: 'carry',
+    score, dx: lane.dx, dy: lane.dy,
+    carryBreakdown: {
+      dx: lane.dx, dy: lane.dy,
+      clearanceScore:  b.clearanceScore,
+      progressScore:   b.progressScore,
+      angleScore:      b.angleScore,
+      crowdPenalty:    b.crowdPenalty,
+      roleBias:        b.roleBias,
+      visionBonus:     b.visionBonus,
+      pressurePenalty: b.pressurePenalty,
+      baseScore:       b.baseScore,
+      playerModifier:  b.playerModifier,
+      rolePenalty:     lane.rolePenalty,
+      bylinePenalty:   lane.bylinePenalty,
+      rawScore:        lane.rawScore,
+      score:           lane.score,
+    },
+  };
 }
 
 /**
  * Evaluate through-ball candidates for the holder. Returns an ActionScore with
  * the best cell + intended runner, plus the full ranked cell list so the debug
  * emit can reuse it without re-scoring.
+ *
+ * `cachedCells` — if provided (the engine's per-tick TB cache), skip the grid
+ * enumeration and use the cached cells. Safe because the dominant ranking
+ * signals (race margin, path clearness) shift slowly, and the cache is
+ * invalidated on holder change. See `tickState` in gameState.ts.
  */
 function evalThroughBall(
-  player:     GamePlayer,
-  allPlayers: GamePlayer[],
-  crowdGrid:  CrowdGrid | null,
+  player:      GamePlayer,
+  allPlayers:  GamePlayer[],
+  crowdGrid:   CrowdGrid | null,
+  cachedCells: ReturnType<typeof enumerateCandidateCells> | null = null,
 ): { action: ActionScore; cells: ReturnType<typeof enumerateCandidateCells> } {
-  const offsideLine = computeOffsideLine(player.attackDir, allPlayers, player.team, player.x);
-  const cells = enumerateCandidateCells(player, allPlayers, crowdGrid, offsideLine);
+  let cells: ReturnType<typeof enumerateCandidateCells>;
+  if (cachedCells !== null) {
+    cells = cachedCells;
+  } else {
+    const offsideLine = computeOffsideLine(player.attackDir, allPlayers, player.team, player.x);
+    cells = enumerateCandidateCells(player, allPlayers, crowdGrid, offsideLine);
+  }
   if (cells.length === 0) {
     return { action: { type: 'through_ball', score: 0 }, cells };
   }
@@ -372,8 +503,12 @@ function evalThroughBall(
 }
 
 function evalDribble(player: GamePlayer, opponents: GamePlayer[]): ActionScore {
-  if (roleEngine(player.role).carryBias < DRIBBLE_MIN_BIAS) {
-    return { type: 'dribble', score: 0 };
+  const roleTendency = roleEngine(player.role).carryBias;
+  if (roleTendency < DRIBBLE_MIN_BIAS) {
+    return {
+      type: 'dribble', score: 0,
+      dribbleBreakdown: { targetId: null, roleTendency, forwardBlock: 0, rawScore: 0, score: 0 },
+    };
   }
 
   let closestDist = Infinity;
@@ -385,7 +520,13 @@ function evalDribble(player: GamePlayer, opponents: GamePlayer[]): ActionScore {
   }
 
   if (!closest || closestDist > DRIBBLE_ATTEMPT_RANGE) {
-    return { type: 'dribble', score: 0 };
+    return {
+      type: 'dribble', score: 0,
+      dribbleBreakdown: {
+        targetId: closest?.id ?? null,
+        roleTendency, forwardBlock: 0, rawScore: 0, score: 0,
+      },
+    };
   }
 
   // How much the defender is blocking forward progress (0 = behind, 1 = directly ahead).
@@ -394,13 +535,14 @@ function evalDribble(player: GamePlayer, opponents: GamePlayer[]): ActionScore {
   const fwdDist      = Math.sqrt((closest.x - player.x) ** 2 + (closest.y - player.y) ** 2);
   const forwardBlock = fwdDist > 0 ? Math.max(0, fwdDx / fwdDist) : 0;
 
-  // Role tendency: wingers/attackers actively seek 1v1s; defenders avoid them.
-  const roleTendency = roleEngine(player.role).carryBias; // 0..1
-
   // Score = role says "I like dribbling" AND the defender is actually blocking me.
   // No execution quality here — that belongs in resolveDribble (gameState.ts).
-  const raw = roleTendency * 0.6 + forwardBlock * 0.4;
-  return { type: 'dribble', score: compress(raw, DRIBBLE_STRONG_RAW), targetId: closest.id };
+  const raw   = roleTendency * 0.6 + forwardBlock * 0.4;
+  const score = compress(raw, DRIBBLE_STRONG_RAW);
+  return {
+    type: 'dribble', score, targetId: closest.id,
+    dribbleBreakdown: { targetId: closest.id, roleTendency, forwardBlock, rawScore: raw, score },
+  };
 }
 
 function decideBallHolder(
@@ -408,6 +550,7 @@ function decideBallHolder(
   allPlayers: GamePlayer[],
   crowdGrid: CrowdGrid | null,
   intent: TeamIntent,
+  tbCachedCells: ReturnType<typeof enumerateCandidateCells> | null = null,
 ): PlayerDecision {
   // Exclude recovering opponents — they are stumbling and pose no real threat to the carrier.
   const opponents         = allPlayers.filter(p => p.team !== player.team && !isPlayerInRecovery(p));
@@ -421,13 +564,29 @@ function decideBallHolder(
   const ps = evalPass(player, opponents, allPlayers, intent);
   const ca = evalCarry(player, outfieldOpponents, allPlayers, defendingOutfield, intent);  // GK excluded — handled by shoot decision
   const dr = evalDribble(player, outfieldOpponents); // GK excluded — don't dribble the GK
-  const tbResult = evalThroughBall(player, allPlayers, crowdGrid);
+  const tbResult = evalThroughBall(player, allPlayers, crowdGrid, tbCachedCells);
   const tb = tbResult.action;
   const actions: ActionScore[] = [sh, ca, ps, dr, tb];
 
   const best = actions.reduce((a, b) => b.score > a.score ? b : a);
 
   if (isDebugEnabled()) {
+    // Defaults guarantee every breakdown is present in the event payload, even when
+    // an action returns 0 because of a hard cull (e.g. dribble bias too low, no teammates).
+    const shootBd   = sh.shootBreakdown   ?? {
+      dist: 0, openAngle: 0, pressure: 0, xg: 0, threshold: 0,
+      roleScore: 0, xgFloor: 0, intentBonus: 0, score: 0,
+    };
+    const passBd    = ps.passBreakdown    ?? {
+      toId: null, laneScore: 0, progressScore: 0, receiverSpaceScore: 0,
+      distancePenalty: 0, goalProximityBonus: 0, visionRangePenalty: 0,
+      baseScore: 0, playerModifier: 0, tacticalModifier: 0,
+      rawScore: 0, score: 0,
+    };
+    const dribbleBd = dr.dribbleBreakdown ?? {
+      targetId: null, roleTendency: 0, forwardBlock: 0, rawScore: 0, score: 0,
+    };
+
     gameBus.emit('decisionScores', {
       playerName:  player.name,
       playerId:    player.id,
@@ -437,6 +596,12 @@ function decideBallHolder(
       dribble:     dr.score,
       throughBall: tb.score,
       best:        best.type,
+      breakdowns: {
+        shoot:   shootBd,
+        pass:    passBd,
+        carry:   ca.carryBreakdown ?? null,
+        dribble: dribbleBd,
+      },
     });
 
     // Emit through-ball candidate cells (re-uses the same cells already scored
@@ -512,6 +677,7 @@ export function decide(
   setPiece: SetPiece | null = null,
   crowdGrid: CrowdGrid | null = null,
   teamIntent: { A: TeamIntent; B: TeamIntent } = { A: 'balanced', B: 'balanced' },
+  tbCachedCells: ReturnType<typeof enumerateCandidateCells> | null = null,
 ): PlayerDecision {
 
   // ── With ball — unified scoring ─────────────────────────────────────────
@@ -520,7 +686,7 @@ export function decide(
     if (setPiece && player.id === setPiece.takerId) {
       return { type: 'pass' };
     }
-    return decideBallHolder(player, allPlayers, crowdGrid, teamIntent[player.team]);
+    return decideBallHolder(player, allPlayers, crowdGrid, teamIntent[player.team], tbCachedCells);
   }
 
   // ── Attacking teammate (off-ball) ───────────────────────────────────────

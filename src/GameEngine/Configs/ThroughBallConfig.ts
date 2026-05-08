@@ -15,6 +15,15 @@ export const THROUGH_BALL_CONFIG = {
   // ── Phase 1 cull thresholds ────────────────────────────────────────────────
   /** Cell must be at least this many yards ahead of the passer in attack dir. */
   MIN_FORWARD_PROGRESS: 5,
+  /**
+   * The intended runner must currently be at least this many yards BEHIND the
+   * cell in attack direction — i.e. they must run *forward* onto it. A cell
+   * that is level with or behind the attacker isn't a through ball; it's a
+   * sideways/backward pass into space. Setting this slightly negative would
+   * tolerate "the run was already starting" cases, but 2 yards forward is the
+   * minimum to call it a through ball.
+   */
+  MIN_RUNNER_FORWARD_PROGRESS: 2,
   /** Vision = 0 sees this far for through-ball purposes. */
   VISION_HORIZON_MIN: 25,
   /** Vision = 1.0 sees this far. */
@@ -102,6 +111,20 @@ export const THROUGH_BALL_CONFIG = {
   DUEL_RADIUS: 2.0,
   /** Yards — arrival gap below which we duel instead of clean pickup. */
   DUEL_GAP_TRIGGER: 1,
+
+  // ── Loose-ball drift physics ─────────────────────────────────────────────
+  /**
+   * Yds/s — initial residual speed when the through ball lands. The ball keeps
+   * trickling forward in the same direction so it never appears frozen mid-pitch.
+   * Slow enough that a chasing attacker reaches it within a tick or two, but
+   * visible enough to feel realistic.
+   */
+  LOOSE_BALL_INITIAL_SPEED: 4,
+  /**
+   * Yds/s² — friction-style deceleration applied each tick (real seconds).
+   * From INITIAL_SPEED=4 with DECEL=2 the ball comes to rest in ~2 real seconds.
+   */
+  LOOSE_BALL_DECELERATION: 2,
 } as const;
 
 import type { PlayerRole } from '@/GameEngine/types';

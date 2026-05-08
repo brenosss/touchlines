@@ -16,7 +16,9 @@ shipped + what is deferred.
 | `Configs/ThroughBallConfig.ts` | All tunable weights, sprint constants, per-role chase weights |
 | `Domain/ThroughBallCells.ts` | Cell candidate generator + per-cell scoring |
 | `Domain/DecisionTree.ts` | `evalThroughBall()` + `through_ball` decision variant + `chase_loose_ball` decision variant |
-| `Domain/gameState.ts` | `startThroughBall()`, `commitLooseBallChasers()`, landing + duel resolution, `chase_loose_ball` movement |
+| `Domain/gameState.ts` | `startThroughBall()`, `commitLooseBallChasers()`, drift physics, `resolveOOBSetPiece()` (throw-in / goal-kick / corner), duel resolution, `chase_loose_ball` movement |
+| `Domain/SetPieceLayouts.ts` | All 9 set-piece layouts per formation (already existed; reused for OOB) |
+| `Domain/SetPiecePositioning.ts` | `applySetPieceToTeam()` — teleport a team into a layout |
 | `Infrastructure/ActionOutcomes.ts` | `resolveLooseBallDuel()` |
 | `Infrastructure/EventBus.ts` | `throughBallStarted/Completed/LostInFlight/LostInRace/LostInDuel`, `looseBallWon`, `chaseCommit`, `throughBallScores` |
 | `Domain/Statistics.ts` | 6 new stat fields + subscriptions |
@@ -56,16 +58,27 @@ shipped + what is deferred.
                         intendedRunnerId, receiverOffside }
     Emits `looseBallStarted`
     ↓
-[Loose-ball wait — handleLooseBall runs each tick]
-    Players continue sprinting (chase pin extends to s.looseBall != null)
-    Each tick we sort non-recovering players by distance to looseBall and check:
-      0 in touch (≤ LOOSE_BALL_TOUCH_RADIUS) → ball SITS indefinitely
-        until someone physically arrives — no settle timeout
-      1 in touch (or top-2 same-team / gap > DUEL_GAP_TRIGGER) → clean pickup
-      2 opposing within DUEL_RADIUS, gap ≤ DUEL_GAP_TRIGGER
-        → resolveLooseBallDuel — physical-trait 50/50, both enter recovery
-    Offside enforced ONLY if the intended runner is the winner AND was offside
-    at kick time (Phase 3 simplification — Phase 6 will broaden to per-runner)
+[Loose-ball drift — handleLooseBall runs each tick with dt]
+    1. Advance ball: x += vx·dt, y += vy·dt
+       Decay velocity: speed -= LOOSE_BALL_DECELERATION·dt (clamped to 0)
+    2. Out-of-bounds check (x∉[0,PITCH_LENGTH] or y∉[0,PITCH_WIDTH]):
+       Touchline   → throw_in   set piece (awarded team = ≠ fromTeamLastTouch)
+       Opponent's goal line → goal_kick (defending team's GK takes from the 6-yd line)
+       Own goal line       → corner    (winger of opposing team at the corner flag)
+       resolveOOBSetPiece() applies the relevant _Attack / _Defend layouts,
+       moves the taker on top of the actual ball position, and freezes play
+       for 1.0–2.0s before normal AI resumes.
+    3. Otherwise persist {x, y, vx, vy} on state.looseBall.
+       Players continue sprinting — the decision-loop chase pin uses the
+       CURRENT loose-ball position so chasers track the drifting ball.
+       Sort non-recovering players by distance to looseBall:
+         0 in touch (≤ LOOSE_BALL_TOUCH_RADIUS) → ball keeps drifting (or
+           sits if velocity decayed to 0) until someone arrives.
+         1 in touch (or top-2 same-team / gap > DUEL_GAP_TRIGGER) → clean pickup
+         2 opposing within DUEL_RADIUS, gap ≤ DUEL_GAP_TRIGGER
+           → resolveLooseBallDuel — physical-trait 50/50, both enter recovery
+       Offside enforced ONLY if the intended runner is the winner AND was offside
+       at kick time (Phase 3 simplification — Phase 6 will broaden to per-runner).
     ↓
     if winner.team === fromTeamLastTouch:
         throughBallCompleted (+ looseBallWon)
@@ -73,7 +86,14 @@ shipped + what is deferred.
     else: throughBallLostInRace
 ```
 
-The crucial change vs the older "resolve at landing" model: the ball ACTUALLY waits in space. `getBallPos(state)` returns `state.looseBall.{x,y}` while it's set, so the rendered ball stays put. Possession only transfers when a player physically reaches the ball — until then the chase commitment keeps the sprinters moving and the duel only fires if both arrivals genuinely converge.
+The ball's behaviour after landing is "physical drift, then arrival or set piece": it carries small residual velocity in the pass direction (initial speed `LOOSE_BALL_INITIAL_SPEED = 4 yds/s`) and decelerates via `LOOSE_BALL_DECELERATION = 2 yds/s²` until it comes to rest (~2 real seconds). Because chase decisions are pinned to the *current* loose-ball position each tick, sprinting players track the moving ball naturally. `getBallPos(state)` continues to return `state.looseBall.{x,y}`, so the rendered ball drifts on screen instead of teleporting.
+
+If the ball drifts past any pitch edge before a player reaches it, `resolveOOBSetPiece` (in gameState.ts) classifies the boundary and applies the matching set piece:
+- **Touchline (top/bottom)** → `throw_in`. Awarded to the team that did NOT last touch. Nearest outfield player from that team takes from the touchline at the exit X. Countdown 1.5s.
+- **Opponent's goal line** (normal forward through ball that drifts past) → `goal_kick`. Defending GK takes from the six-yard line, centred. Both teams reposition into `goalKick` / `kickOffDefend` shapes. Countdown 1.0s.
+- **Passer's own goal line** (rare — backward through ball) → `corner`. Nearest winger of the opposing team takes from the corner flag on the side the ball went out. Countdown 2.0s.
+
+In all three cases, both teams snap into their formation's `_Attack` / `_Defend` set-piece layout, the taker is overridden onto the actual restart position, and the existing set-piece freeze rules apply (taker may pass but cannot carry until the countdown drains).
 
 ## Cell Scoring
 
@@ -95,6 +115,14 @@ cellScore =
 - Cell in own half → skip
 - Cell beyond passer's vision horizon (25 → 60 yds linear in vision) → skip
 - Cell with opponent density > `MAX_OPP_DENSITY` (12) → skip
+- **No attacker can run *forward* to the cell** — a through ball is by
+  definition a forward run into space. The runner search is restricted to
+  attackers currently at least `MIN_RUNNER_FORWARD_PROGRESS` (= 2 yds) behind
+  the cell in attack direction. If no teammate qualifies, the cell is
+  rejected. This is the structural guard against the "defenders are higher
+  than every attacker" case — the engine no longer rewards cells where the
+  closest attacker would have to run sideways/backward to receive (those
+  belong to `PassLanes`, not `ThroughBallCells`).
 
 ### `raceMargin` — central factor
 
@@ -254,6 +282,7 @@ All weights and thresholds live in `ThroughBallConfig.ts`. Notable:
 | Constant | Value | Meaning |
 |---|---|---|
 | `MIN_FORWARD_PROGRESS` | 5 yds | Phase 1 cull — cells at least this far ahead of passer |
+| `MIN_RUNNER_FORWARD_PROGRESS` | 2 yds | Phase 1 cull — at least one attacker must be this far behind cell in attack dir (forward run required) |
 | `VISION_HORIZON_MIN/MAX` | 25 / 60 yds | Vision-based cull horizon |
 | `MAX_OPP_DENSITY` | 12 | Phase 1 cull — opponent footprint sum (3×3) |
 | `W_RACE` … `W_OFFSIDE` | 0.40, 0.20, 0.15, 0.10, 0.10, 0.05 | Per-cell composite weights |

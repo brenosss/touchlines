@@ -74,6 +74,58 @@ export interface GameEvents {
     dribble: number;
     throughBall: number;
     best: 'shoot' | 'pass' | 'carry' | 'dribble' | 'through_ball';
+    /** Component breakdown for each action's chosen target (best lane / best receiver). */
+    breakdowns: {
+      shoot: {
+        dist:        number;
+        openAngle:   number;
+        pressure:    number;
+        xg:          number;
+        threshold:   number;
+        roleScore:   number;
+        xgFloor:     number;
+        intentBonus: number;
+        score:       number;
+      };
+      pass: {
+        toId:               number | null;
+        laneScore:          number;
+        progressScore:      number;
+        receiverSpaceScore: number;
+        distancePenalty:    number;
+        goalProximityBonus: number;
+        visionRangePenalty: number;
+        baseScore:          number;
+        playerModifier:     number;
+        tacticalModifier:   number;
+        rawScore:           number;
+        score:              number;
+      };
+      carry: {
+        dx:              number;
+        dy:              number;
+        clearanceScore:  number;
+        progressScore:   number;
+        angleScore:      number;
+        crowdPenalty:    number;
+        roleBias:        number;
+        visionBonus:     number;
+        pressurePenalty: number;
+        baseScore:       number;
+        playerModifier:  number;
+        rolePenalty:     number;
+        bylinePenalty:   number;
+        rawScore:        number;
+        score:           number;
+      } | null;
+      dribble: {
+        targetId:     number | null;
+        roleTendency: number;
+        forwardBlock: number;
+        rawScore:     number;
+        score:        number;
+      };
+    };
   };
   /** Emitted every tick for each defending player when debug mode is on. */
   defensiveScores: {

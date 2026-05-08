@@ -273,8 +273,11 @@ export function enumerateCandidateCells(
 
   const survivors: CandidateCell[] = [];
 
-  for (let r = 0; r < GRID_ROWS; r++) {
-    for (let c = 0; c < GRID_COLS; c++) {
+  // Skip the outermost cell ring on every side — a through ball that lands in
+  // the boundary cells almost always drifts out of bounds (touchline → throw-in,
+  // goal-line → goal kick or corner) which means we lose possession.
+  for (let r = 1; r < GRID_ROWS - 1; r++) {
+    for (let c = 1; c < GRID_COLS - 1; c++) {
       const cx = (c + 0.5) * CELL_W;
       const cy = (r + 0.5) * CELL_H;
 
@@ -294,10 +297,17 @@ export function enumerateCandidateCells(
       }
 
       // Phase 2 fine score
+      // Restrict candidate runners to attackers currently behind the cell in
+      // attack direction — a through ball is a *forward* run into space. An
+      // attacker who is level with or ahead of the cell would be running
+      // sideways/backward to receive it, which makes the play a regular pass
+      // (handled by PassLanes), not a through ball.
       let bestAttackerId: number | null = null;
       let bestAttacker:   GamePlayer | null = null;
       let bestAttackerEta = Infinity;
       for (const a of slice.attackers) {
+        const runnerForwardProgress = (cx - a.x) * holder.attackDir;
+        if (runnerForwardProgress < THROUGH_BALL_CONFIG.MIN_RUNNER_FORWARD_PROGRESS) continue;
         const eta = etaToCell(a, cx, cy);
         if (eta < bestAttackerEta) {
           bestAttackerEta = eta;
@@ -305,6 +315,10 @@ export function enumerateCandidateCells(
           bestAttacker    = a;
         }
       }
+      // No attacker has a forward run available — defenders are higher than
+      // every attacker. Through ball isn't viable; let the carry/pass paths
+      // handle this state.
+      if (!bestAttacker) continue;
 
       let bestDefenderId: number | null = null;
       let bestDefenderEta = Infinity;

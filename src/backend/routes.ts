@@ -5,9 +5,10 @@ import { inboxRoutes } from "@/backend/inbox";
 import { saveService } from "@/backend/SaveService";
 import type { SaveMeta } from "@/backend/SaveService";
 import { readdir } from "fs/promises";
-import type { Squad } from "@/types/playerTypes";
+import type { Squad, RosterPlayer } from "@/types/playerTypes";
 import { emptySeasonLog } from "@/types/playerTypes";
-import { simulateMatch } from "@/GameEngine/Domain/SimulateMatch";
+import { Player } from "@/Domain/Player";
+import { getMainRole } from "@/GameInterface/positionHelpers";
 import { DEFAULT_TACTICAL_STYLE } from "@/types/tacticsTypes";
 import type { TacticsSave } from "@/types/tacticsTypes";
 import type { Fixture } from "@/types/calendarTypes";
@@ -75,6 +76,95 @@ export const apiRoutes = {
 
   "/api/squad/:league/:club": async () => {
     return Response.json({ error: "use /api/saves/:saveId/squad/:league/:club" }, { status: 410 });
+  },
+
+  /**
+   * Pre-save read-only club profile, used by the new-game wizard.
+   * Resolves the source squad JSON in `Data/squads/{league}/{club}.json`,
+   * accepts either the squad slug or the numeric squadId.
+   */
+  "/api/club-profile/:league/:club": async (
+    req: Request & { params: Record<string, string> },
+  ) => {
+    const league = req.params.league!;
+    let clubFile = req.params.club!;
+
+    // Resolve numeric squadId to file slug
+    if (/^\d+$/.test(clubFile)) {
+      const leagueFile = Bun.file(`${DATA_DIR}/leagueData.json`);
+      if (await leagueFile.exists()) {
+        const leagues = (await leagueFile.json()) as Array<{
+          slug: string;
+          standings?: Array<{ squadId: string; slug?: string }>;
+        }>;
+        const row = leagues
+          .find((l) => l.slug === league)
+          ?.standings?.find((s) => s.squadId === clubFile);
+        if (row?.slug) clubFile = row.slug;
+      }
+    }
+
+    const file = Bun.file(`${DATA_DIR}/squads/${league}/${clubFile}.json`);
+    if (!(await file.exists())) {
+      return Response.json({ error: "club not found" }, { status: 404 });
+    }
+
+    const squad = (await file.json()) as Squad & {
+      founded?: number;
+      venue?: { name?: string; city?: string; capacity?: number };
+    };
+
+    const ratingByMain = (main: "Defender" | "Midfielder" | "Forward"): number => {
+      const players = squad.players.filter(
+        (p: RosterPlayer) => getMainRole(p.positions[0] ?? "CM") === main,
+      );
+      if (players.length === 0) return 0;
+      const sum = players.reduce((s, p) => s + Player.overallAvg(p), 0);
+      // Map 0–10 player rating space → 0–100 ratings shown in UI
+      return Math.round((sum / players.length) * 10);
+    };
+
+    const sortedPlayers = [...squad.players].sort(
+      (a, b) => Player.overallAvg(b) - Player.overallAvg(a),
+    );
+    const keyPlayers = sortedPlayers.slice(0, 4).map((p) => ({
+      id:       p.id,
+      name:     p.name,
+      position: p.positions[0] ?? "—",
+      age:      p.age,
+      ovr:      Math.round(Player.overallAvg(p) * 10),
+    }));
+
+    const teamAvg = squad.players.length
+      ? squad.players.reduce((s, p) => s + Player.overallAvg(p), 0) / squad.players.length
+      : 5;
+    // Reputation: 1–5 stars derived from team average rating.
+    // 5★ at avg ≥ 7.5, 4★ at ≥ 6.8, 3★ at ≥ 6.0, 2★ at ≥ 5.2, else 1★
+    const reputation =
+      teamAvg >= 7.5 ? 5 : teamAvg >= 6.8 ? 4 : teamAvg >= 6.0 ? 3 : teamAvg >= 5.2 ? 2 : 1;
+    const reputationLabels = [
+      "Local Outfit",
+      "Regional Side",
+      "National Power",
+      "Continental Force",
+      "World Elite",
+    ] as const;
+
+    return Response.json({
+      squadId:    squad.id,
+      slug:       squad.slug,
+      name:       squad.name,
+      colors:     squad.colors,
+      founded:    squad.founded ?? null,
+      stadium:    squad.venue?.name ?? null,
+      city:       squad.venue?.city ?? null,
+      attack:     ratingByMain("Forward"),
+      midfield:   ratingByMain("Midfielder"),
+      defense:    ratingByMain("Defender"),
+      keyPlayers,
+      reputation,
+      reputationLabel: reputationLabels[reputation - 1],
+    });
   },
 
   "/api/saves/:saveId/squad/:league/:club": async (
@@ -320,70 +410,6 @@ export const apiRoutes = {
 
   "/api/all-squads/:league": async () => {
     return Response.json({ error: "use /api/saves/:saveId/all-squads/:league" }, { status: 410 });
-  },
-
-  /**
-   * Debug endpoint — simulate a full headless match and return raw JSON results.
-   *
-   * Query params (all optional):
-   *   homeLeague  default: premier_league
-   *   homeClub    default: arsenal
-   *   awayLeague  default: premier_league
-   *   awayClub    default: manchester_city
-   *
-   * Example: GET /api/debug/simulate?homeClub=chelsea&awayClub=liverpool
-   */
-  "/api/debug/simulate": async (req: Request) => {
-    const url        = new URL(req.url);
-    const homeLeague = url.searchParams.get("homeLeague") ?? "premier_league";
-    const homeClub   = url.searchParams.get("homeClub")   ?? "arsenal";
-    const awayLeague = url.searchParams.get("awayLeague") ?? "premier_league";
-    const awayClub   = url.searchParams.get("awayClub")   ?? "manchester_city";
-
-    const homeFile = Bun.file(`${DATA_DIR}/squads/${homeLeague}/${homeClub}.json`);
-    const awayFile = Bun.file(`${DATA_DIR}/squads/${awayLeague}/${awayClub}.json`);
-
-    if (!(await homeFile.exists())) return Response.json({ error: `squad not found: ${homeLeague}/${homeClub}` }, { status: 404 });
-    if (!(await awayFile.exists())) return Response.json({ error: `squad not found: ${awayLeague}/${awayClub}` }, { status: 404 });
-
-    const squadA = (await homeFile.json()) as Squad;
-    const squadB = (await awayFile.json()) as Squad;
-
-    const result = simulateMatch(squadA, squadB);
-
-    // Build a name map for readable output
-    const nameMap = new Map<number, string>();
-    for (const p of result.players) nameMap.set(p.id, p.name ?? `#${p.id}`);
-
-    // playerStats is a Map — convert to plain array for JSON
-    const playerStats = Array.from(result.playerStats.entries()).map(([id, stats]) => ({
-      id,
-      name: nameMap.get(id) ?? `#${id}`,
-      team: result.players.find(p => p.id === id)?.team,
-      rating: Math.round((result.playerRatings[id] ?? 6) * 10) / 10,
-      ...stats,
-    })).sort((a, b) => (b.rating) - (a.rating));
-
-    return Response.json({
-      home: { league: homeLeague, club: homeClub },
-      away: { league: awayLeague, club: awayClub },
-      score: { home: result.score.A, away: result.score.B },
-      durationMs: Math.round(result.durationMs),
-      teamStats: result.teamStats,
-      players: playerStats,
-    });
-  },
-  "/api/debug/snapshot": async (req: Request) => {
-    if (req.method !== 'POST') return new Response('Method Not Allowed', { status: 405 });
-    try {
-      const body = await req.json();
-      const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-      const dir = `${process.cwd()}/debug`;
-      await Bun.write(`${dir}/${timestamp}.json`, JSON.stringify(body, null, 2));
-      return Response.json({ ok: true, file: `debug/${timestamp}.json` });
-    } catch (e) {
-      return Response.json({ error: String(e) }, { status: 500 });
-    }
   },
 
   "/api/saves/:saveId/leagues/:leagueSlug/standings": async (req: Request & { params: Record<string, string> }) => {

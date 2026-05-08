@@ -142,11 +142,12 @@ export function normalizeGamePlayers(players: GamePlayer[]): GamePlayer[] {
 export function normalizeGameState(state: GameState): GameState {
   return {
     ...state,
-    players:      normalizeGamePlayers(state.players),
-    benchA:       normalizeGamePlayers(state.benchA ?? []),
-    benchB:       normalizeGamePlayers(state.benchB ?? []),
-    pendingSubsA: state.pendingSubsA ?? [],
-    pendingSubsB: state.pendingSubsB ?? [],
+    players:               normalizeGamePlayers(state.players),
+    benchA:                normalizeGamePlayers(state.benchA ?? []),
+    benchB:                normalizeGamePlayers(state.benchB ?? []),
+    pendingSubsA:          state.pendingSubsA ?? [],
+    pendingSubsB:          state.pendingSubsB ?? [],
+    throughBallCellsCache: state.throughBallCellsCache ?? null,
   };
 }
 

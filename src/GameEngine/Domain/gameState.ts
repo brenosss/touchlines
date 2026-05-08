@@ -42,10 +42,12 @@ import { getInterceptionPerpDist } from './PositionalAwareness';
 import { computeCrowdGrid } from '@/GameEngine/Infrastructure/CrowdGrid';
 import { getDefenseConfig } from '@/GameEngine/Configs/DefenseConfig';
 import { computeOffsideLine } from '@/GameEngine/Domain/Offside';
+import { enumerateCandidateCells } from '@/GameEngine/Domain/ThroughBallCells';
 import { getOffBallBias } from '@/GameEngine/Domain/OffBallMovement';
 import { OFF_BALL_CONFIG } from '@/GameEngine/Configs/OffBallConfig';
 import { ATTACK_CONFIG, POSSESSION_PUSH_UP, PUSH_UP_ROLE_BIAS } from '@/GameEngine/Configs/AttackConfig';
 import { getFormationSetPieces, generateKickoffLayout } from '@/GameEngine/Domain/SetPieceLayouts';
+import type { FormationSetPieces, SetPieceLayout } from '@/GameEngine/Domain/SetPieceLayouts';
 import { applySetPieceToTeam, enforceKickoffCircleRule } from '@/GameEngine/Domain/SetPiecePositioning';
 import { evaluateAiSubstitutions, shouldCheckAiSubs } from '@/GameEngine/Domain/AiSubstitution';
 import { detectTeamIntent } from '@/GameEngine/Domain/IntentDetection';
@@ -325,6 +327,7 @@ export function createMatchState(
     possessionTime:        0,
     lastPasserId:          null,
     teamIntent:            { A: 'balanced', B: 'balanced' },
+    throughBallCellsCache: null,
   };
 }
 
@@ -983,24 +986,231 @@ function startThroughBall(
   return commitLooseBallChasers(stateWithPass, holder.id, landingX, landingY);
 }
 
+// ── Out-of-bounds set-piece helpers ─────────────────────────────────────────
+// Used by handleLooseBall when the drifting ball crosses a pitch boundary.
+// Resolves into a throw-in (touchline), goal kick (defending byline) or
+// corner (attacking team's own byline — rare for forward through balls but
+// kept for completeness).
+
+type OOBKind = 'throw_in' | 'goal_kick' | 'corner';
+
+function nearestPlayerTo(pool: GamePlayer[], pos: { x: number; y: number }): GamePlayer {
+  return pool.reduce((best, p) => {
+    const d  = (p.x - pos.x) ** 2 + (p.y - pos.y) ** 2;
+    const bd = (best.x - pos.x) ** 2 + (best.y - pos.y) ** 2;
+    return d < bd ? p : best;
+  });
+}
+
+function oobLayoutFor(
+  kind:    OOBKind,
+  side:    'attack' | 'defend',
+  layouts: FormationSetPieces,
+): SetPieceLayout {
+  if (kind === 'throw_in') return side === 'attack' ? layouts.throwIn_Attack : layouts.throwIn_Defend;
+  if (kind === 'corner')   return side === 'attack' ? layouts.corner_Attack  : layouts.corner_Defend;
+  // goal_kick: only an attacking layout (the GK's team). Defending team has no
+  // dedicated goalKick_Defend — they hold their kickoff defending shape.
+  return side === 'attack' ? layouts.goalKick : layouts.kickOffDefend;
+}
+
+function oobCountdownFor(kind: OOBKind): number {
+  if (kind === 'throw_in') return 1.5;
+  if (kind === 'corner')   return 2;
+  return 1; // goal_kick — matches the value used after saves/missed shots
+}
+
 /**
- * Tick the loose-ball phase — the ball is sitting in space at `state.looseBall`
- * after a through ball lands. Players continue sprinting (their `chase_loose_ball`
- * decisions are pinned by the decision loop). Each tick we check who's within
- * `LOOSE_BALL_TOUCH_RADIUS` of the ball:
+ * Compute the actual ball-restart position on the pitch boundary.
  *
- *   • 0 players in touch → ball sits indefinitely until someone arrives.
- *   • 1 player in touch (or top-2 are same-team / gap > DUEL_GAP_TRIGGER) →
- *     clean pickup, possession transfers.
- *   • 2 opposing players within DUEL_RADIUS and gap ≤ DUEL_GAP_TRIGGER →
- *     contested duel (resolveLooseBallDuel), both enter recovery.
+ * - throw_in: clamp X, snap Y to whichever touchline was crossed.
+ * - corner:   snap to the corner flag of the line crossed, on the side the ball went out.
+ * - goal_kick: 6-yard box edge of the awarded team's goal, centred.
+ */
+function computeOOBRestartPosition(
+  kind:        OOBKind,
+  exitX:       number,
+  exitY:       number,
+  awardedTeam: TeamId,
+  players:     GamePlayer[],
+): { x: number; y: number } {
+  if (kind === 'throw_in') {
+    const x = Math.max(0, Math.min(PITCH_LENGTH, exitX));
+    const y = exitY < 0 ? 0 : PITCH_WIDTH;
+    return { x, y };
+  }
+  if (kind === 'corner') {
+    const x = exitX < 0 ? 0 : PITCH_LENGTH;
+    const y = exitY < PITCH_WIDTH / 2 ? 0 : PITCH_WIDTH;
+    return { x, y };
+  }
+  // goal_kick — own goal line of the awarded team, six yards out, centred.
+  const someAwardedPlayer = players.find(p => p.team === awardedTeam);
+  const attackDir         = someAwardedPlayer?.attackDir ?? 1;
+  const ownGoalX          = attackDir === 1 ? 0 : PITCH_LENGTH;
+  const x                 = ownGoalX === 0 ? 6 : PITCH_LENGTH - 6;
+  return { x, y: 37 };
+}
+
+/**
+ * Pick which player on the awarded team takes the restart.
+ *
+ * - goal_kick: GK always.
+ * - corner:    nearest winger / wide player to the corner flag side.
+ * - throw_in:  nearest outfield player to the throw-in spot.
+ */
+function pickOOBTaker(
+  kind:        OOBKind,
+  awardedTeam: TeamId,
+  position:    { x: number; y: number },
+  players:     GamePlayer[],
+): GamePlayer {
+  const team = players.filter(p => p.team === awardedTeam);
+  if (kind === 'goal_kick') {
+    return team.find(p => p.role === 'GK') ?? nearestPlayerTo(team, position);
+  }
+  if (kind === 'corner') {
+    const isLeftSide = position.y === 0;
+    const preferred  = isLeftSide ? ['LW', 'LM', 'LWB', 'LB'] : ['RW', 'RM', 'RWB', 'RB'];
+    for (const role of preferred) {
+      const found = team.find(p => p.role === role as PlayerRole);
+      if (found) return found;
+    }
+    return nearestPlayerTo(team, position);
+  }
+  // throw_in — outfield only, nearest to throw point.
+  const outfield = team.filter(p => p.role !== 'GK');
+  return nearestPlayerTo(outfield.length > 0 ? outfield : team, position);
+}
+
+/**
+ * Resolve a ball-out-of-bounds event into a set-piece freeze.
+ *
+ * Full sequence:
+ *   1. Choose restart position (corner flag / touchline / six-yard line).
+ *   2. Pick taker (winger / GK / closest outfield).
+ *   3. Apply the awarded team into _Attack layout, opposite team into _Defend layout.
+ *   4. Move the taker on top of the ball position (overrides their layout slot).
+ *   5. Emit existing TB-lost stat events so /lab still tracks the failed pass.
+ *   6. Set state.setPiece with kind + taker + countdown + position.
+ */
+function resolveOOBSetPiece(
+  s:             GameState,
+  kind:          OOBKind,
+  awardedTeam:   TeamId,
+  exitX:         number,
+  exitY:         number,
+  fromPasserId:  number,
+): TickResult {
+  const oppositeTeam: TeamId = awardedTeam === 'A' ? 'B' : 'A';
+
+  const position = computeOOBRestartPosition(kind, exitX, exitY, awardedTeam, s.players);
+  const taker    = pickOOBTaker(kind, awardedTeam, position, s.players);
+
+  // Layouts — awarded team plays the _Attack shape, opposite team plays _Defend.
+  const awFmt = awardedTeam === 'A' ? s.formationA : s.formationB;
+  const opFmt = awardedTeam === 'A' ? s.formationB : s.formationA;
+  const aLay  = getFormationSetPieces(awFmt.id);
+  const oLay  = getFormationSetPieces(opFmt.id);
+
+  let players = s.players;
+  if (aLay) players = applySetPieceToTeam(players, awardedTeam,  oobLayoutFor(kind, 'attack', aLay));
+  if (oLay) players = applySetPieceToTeam(players, oppositeTeam, oobLayoutFor(kind, 'defend', oLay));
+
+  // Move the taker on top of the actual ball position so they're holding it.
+  players = players.map(p =>
+    p.id === taker.id
+      ? { ...p, x: position.x, y: position.y, targetPosition: { x: position.x, y: position.y } }
+      : p,
+  );
+
+  gameBus.emit('throughBallLostInRace', { player: fromPasserId, defenderWinnerId: taker.id });
+  debugLog('throughBall', `Ball OOB at (${exitX.toFixed(1)}, ${exitY.toFixed(1)}) → ${kind} for team ${awardedTeam} (taker ${taker.name})`, {
+    playerId: taker.id,
+    data:     { fromId: fromPasserId, kind, restart: position },
+  });
+
+  const prevHolderId = s.ballHolderId;
+  return {
+    state: onPossessionTransfer({
+      ...s,
+      players,
+      looseBall:      null,
+      ballHolderId:   taker.id,
+      possessionTime: 0,
+      lastPasserId:   null,
+      setPiece: {
+        type:      kind,
+        takerId:   taker.id,
+        countdown: oobCountdownFor(kind),
+        position,
+      },
+    }, prevHolderId),
+    passCompleted: false, tackled: false, goalScored: null,
+  };
+}
+
+/**
+ * Tick the loose-ball phase — the ball drifts in space at `state.looseBall.{x,y}`
+ * after a through ball lands. Each tick we:
+ *   1. Advance the ball by its current velocity.
+ *   2. Decay velocity via LOOSE_BALL_DECELERATION (friction).
+ *   3. If the ball crosses a pitch boundary → award to the opposing team.
+ *   4. Otherwise check who's within LOOSE_BALL_TOUCH_RADIUS:
+ *      • 0 players in touch → ball keeps drifting (or sits if velocity = 0).
+ *      • 1 player in touch (or top-2 are same-team / gap > DUEL_GAP_TRIGGER) →
+ *        clean pickup, possession transfers.
+ *      • 2 opposing players within DUEL_RADIUS and gap ≤ DUEL_GAP_TRIGGER →
+ *        contested duel (resolveLooseBallDuel), both enter recovery.
+ *
+ * Players continue sprinting because their `chase_loose_ball` decisions are
+ * pinned by the decision loop with the *current* loose-ball position, so
+ * chasers automatically track the drifting ball.
  *
  * Offside enforcement runs at pickup time only when the *intended runner* is
- * the one who collects.
+ * the one who collects. Out-of-bounds awards bypass offside entirely.
  */
-function handleLooseBall(s: GameState): TickResult {
-  const lb = s.looseBall!;
+function handleLooseBall(s: GameState, dt: number): TickResult {
   const cfg = THROUGH_BALL_CONFIG;
+  let lb = s.looseBall!;
+
+  // ── 1. Advance ball + decay velocity ─────────────────────────────────────
+  let { x, y, vx, vy } = lb;
+  const speed = Math.hypot(vx, vy);
+  if (speed > 0) {
+    const newSpeed = Math.max(0, speed - cfg.LOOSE_BALL_DECELERATION * dt);
+    const factor   = newSpeed / speed;
+    vx *= factor;
+    vy *= factor;
+    x  += lb.vx * dt;
+    y  += lb.vy * dt;
+  }
+
+  // ── 2. Out of bounds → throw-in / goal-kick / corner ──────────────────────
+  // Touchline crossing → throw-in. Goal-line crossing → goal kick if the passer's
+  // team played it over the OPPONENT'S goal line (normal forward through ball);
+  // corner if (rare) it crossed the passer's OWN goal line.
+  if (x < 0 || x > PITCH_LENGTH || y < 0 || y > PITCH_WIDTH) {
+    const passer       = s.players.find(p => p.id === lb.fromPasserId);
+    const passerDir    = passer?.attackDir ?? 1;
+    const awardedTeam: TeamId = lb.fromTeamLastTouch === 'A' ? 'B' : 'A';
+
+    let kind: OOBKind;
+    if (y < 0 || y > PITCH_WIDTH) {
+      kind = 'throw_in';
+    } else {
+      const overOpponentsGoal =
+        (passerDir === 1 && x > PITCH_LENGTH) ||
+        (passerDir === -1 && x < 0);
+      kind = overOpponentsGoal ? 'goal_kick' : 'corner';
+    }
+
+    return resolveOOBSetPiece(s, kind, awardedTeam, x, y, lb.fromPasserId);
+  }
+
+  // ── 3. Persist the new ball position + velocity for downstream lookups ────
+  s = { ...s, looseBall: { ...lb, x, y, vx, vy } };
+  lb = s.looseBall!;
   const passer = s.players.find(p => p.id === lb.fromPasserId);
 
   // Sort players by distance to the loose ball
@@ -1012,7 +1222,7 @@ function handleLooseBall(s: GameState): TickResult {
   // Players within touch radius — they can pick up
   const inTouch = ranked.filter(r => r.dist <= cfg.LOOSE_BALL_TOUCH_RADIUS);
 
-  // ── No one in reach yet — ball sits indefinitely ───────────────────────
+  // ── 4. No one in reach yet — ball keeps drifting (or sits if v = 0) ──────
   if (inTouch.length === 0) {
     return { state: s, passCompleted: false, tackled: false, goalScored: null };
   }
@@ -1271,6 +1481,39 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
   // check can fade role-fit/byline penalties when the path to goal is open.
   const crowdGrid     = computeCrowdGrid(s);
 
+  // ── Through-ball cell cache (refresh every TB_CACHE_REFRESH_TICKS) ─────
+  // The TB cell ranking is dominated by race-margin and path-clearness, both of
+  // which shift slowly tick-to-tick. Recomputing the full 2560-cell grid every
+  // tick is wasteful; reusing the previous tick's cells while the same player
+  // holds the ball is safe. Cache invalidates on holder change.
+  const TB_CACHE_REFRESH_TICKS = 2;
+  let tbCachedCells: import('./ThroughBallCells').CandidateCell[] | null = null;
+  // Loose `!= null` so a saved/loaded state without this field (`undefined`) is
+  // treated identically to an explicit `null` — without it, accessing
+  // `cache.holderId` on undefined crashes the tick.
+  let nextTbCache = s.throughBallCellsCache ?? null;
+  if (!inFlight && holder.role !== 'GK') {
+    const cache = s.throughBallCellsCache;
+    const sameHolder = cache != null && cache.holderId === s.ballHolderId;
+    const fresh      = sameHolder && cache!.ticksSinceRefresh < TB_CACHE_REFRESH_TICKS;
+    if (fresh) {
+      tbCachedCells = cache!.cells;
+      nextTbCache   = { ...cache!, ticksSinceRefresh: cache!.ticksSinceRefresh + 1 };
+    } else {
+      tbCachedCells = enumerateCandidateCells(holder, s.players, crowdGrid, offsideLine);
+      nextTbCache   = {
+        holderId:          s.ballHolderId,
+        ticksSinceRefresh: 1,
+        cells:             tbCachedCells,
+      };
+    }
+  } else if (s.throughBallCellsCache != null) {
+    // No valid TB context (in flight, or GK has the ball) — drop the cache so
+    // the next holder gets a fresh enumeration.
+    nextTbCache = null;
+  }
+  s = { ...s, throughBallCellsCache: nextTbCache };
+
   // ── Compute decisions with short-term memory ───────────────────────────
   // Each player has a DecisionPath (BALL_HOLDER | TEAM_WITH_BALL | TEAM_WITHOUT_BALL).
   // When the path is unchanged and commitTicks > 0, the previous decision is reused.
@@ -1329,8 +1572,12 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
       continue;
     }
 
-    // Fresh decision
-    const fresh = decide(p, holder, isBallHolder, inFlight, s.players, offsideLine, s.possessionTime, s.setPiece, crowdGrid, s.teamIntent);
+    // Fresh decision — only the holder uses tbCachedCells (no-op for everyone else)
+    const fresh = decide(
+      p, holder, isBallHolder, inFlight, s.players, offsideLine, s.possessionTime,
+      s.setPiece, crowdGrid, s.teamIntent,
+      isBallHolder ? tbCachedCells : null,
+    );
     newDecisions[p.id] = fresh;
     updatedMemory[p.id] = { path: currentPath, decision: fresh, commitTicks: COMMIT_TICKS[fresh.type] };
   }
@@ -1582,11 +1829,12 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
     };
   }
 
-  // ── Loose-ball wait — ball sits in space until someone arrives ──────────
+  // ── Loose-ball drift — ball trickles in space until someone arrives ─────
   // Replaces holder dispatch entirely while the through ball is uncollected.
-  // Players' chase decisions are pinned by the decision loop above.
+  // Players' chase decisions are pinned by the decision loop above with the
+  // current loose-ball position, so chasers track the drifting ball.
   if (s.looseBall) {
-    return handleLooseBall(s);
+    return handleLooseBall(s, dt);
   }
 
   // Only evaluate press/tackle while the ball is held (not in flight)
@@ -1881,7 +2129,18 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
     if (activePass.kind === 'through') {
       const landingX = activePass.toX;
       const landingY = activePass.toY;
-      const passerTeam = s.players.find(p => p.id === activePass.fromId)?.team ?? 'A';
+      const passer   = s.players.find(p => p.id === activePass.fromId);
+      const passerTeam = passer?.team ?? 'A';
+
+      // Residual velocity: same direction the pass was travelling, scaled to a
+      // slow trickle. The ball decelerates each tick (LOOSE_BALL_DECELERATION)
+      // until it comes to rest — never frozen instantly at the landing point.
+      const dx = landingX - (passer?.x ?? landingX);
+      const dy = landingY - (passer?.y ?? landingY);
+      const len = Math.hypot(dx, dy);
+      const initSpeed = THROUGH_BALL_CONFIG.LOOSE_BALL_INITIAL_SPEED;
+      const vx = len > 0.001 ? (dx / len) * initSpeed : 0;
+      const vy = len > 0.001 ? (dy / len) * initSpeed : 0;
 
       gameBus.emit('looseBallStarted', {
         x: landingX,
@@ -1899,6 +2158,7 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
           looseBall: {
             x: landingX,
             y: landingY,
+            vx, vy,
             startTime: s.matchTime,
             fromPasserId: activePass.fromId,
             fromTeamLastTouch: passerTeam,

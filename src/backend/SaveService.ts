@@ -43,6 +43,19 @@ async function resolveSquadFileStem(leagueSlug: string, clubParam: string): Prom
 
 // ── SaveMeta: the light metadata stored in {saveId}.json ────────────────────
 
+export interface SaveDatabase {
+  id:        string;   // e.g. "official-2024"
+  name:      string;   // e.g. "Official 2024/25"
+  version:   string;
+  startDate: string;   // ISO display date
+}
+
+export interface SaveManager {
+  name:           string;
+  nationalityIso: string;   // e.g. "br", "pt"
+  backgroundId:   string;   // e.g. "former-player"
+}
+
 export interface SaveMeta {
   id:         string;
   name:       string;
@@ -53,6 +66,10 @@ export interface SaveMeta {
   clubId:     string;
   clubName:   string;
   clubColors: [string, string];
+  /** Database picked at new-game time — versions/datasets the save was started against. */
+  database?: SaveDatabase;
+  /** Manager identity picked at new-game time. */
+  manager?:  SaveManager;
   formation?: string;
   tactical_style?: TacticalStyle;
   /** Current in-game date "YYYY-MM-DD". Advances as matches are played. */
@@ -411,6 +428,8 @@ export class SaveService {
     budget:  number;
     formation?:      string;
     tactical_style?: TacticalStyle;
+    database?: SaveDatabase;
+    manager?:  SaveManager;
   }): Promise<SaveMeta> {
     const id  = randomUUID();
     const now = new Date().toISOString();
@@ -497,6 +516,8 @@ export class SaveService {
       clubId:      body.clubId,
       clubName:    body.clubName,
       clubColors:  body.clubColors,
+      database:    body.database,
+      manager:     body.manager,
       formation:      body.formation      ?? "4-3-3",
       tactical_style: body.tactical_style ?? DEFAULT_TACTICAL_STYLE,
       currentDate: playerLeagueStart,

@@ -126,7 +126,7 @@ export function FiredScreen() {
           {/* Actions */}
           <div className="flex flex-col sm:flex-row gap-3 pt-4">
             <a
-              href="/"
+              href="/start"
               className="flex-1 py-3 rounded-xl border border-border text-foreground hover:border-primary font-bold text-sm uppercase tracking-wider transition-all no-underline text-center"
             >
               Return to Menu

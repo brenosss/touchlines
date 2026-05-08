@@ -56,6 +56,23 @@ const SPEEDS = [
   { label: '2×',    value: 2    },
 ];
 
+// Pitch sizing (mirrors MatchScreen). Aspect derived from canvas-mapped pitch + margins.
+const PITCH_ASPECT = 124 / 80;
+const PITCH_MIN_W = 320;
+const PITCH_MIN_H = Math.round(PITCH_MIN_W / PITCH_ASPECT);
+
+function fitPitch(containerW: number, containerH: number): { w: number; h: number } | null {
+  if (containerW <= 0 || containerH <= 0) return null;
+  const widthFromHeight = containerH * PITCH_ASPECT;
+  let w: number, h: number;
+  if (widthFromHeight <= containerW) { w = widthFromHeight; h = containerH; }
+  else { w = containerW; h = containerW / PITCH_ASPECT; }
+  return {
+    w: Math.max(PITCH_MIN_W, Math.floor(w)),
+    h: Math.max(PITCH_MIN_H, Math.floor(h)),
+  };
+}
+
 // ── URL params helpers ────────────────────────────────────────────────────────
 
 const VALID_SQUADS  = new Set(Object.keys(SQUADS));
@@ -350,6 +367,32 @@ export function TestScreen() {
   const [urlSearch, setUrlSearch] = useState(() => window.location.search);
   const [saveCounter, setSaveCounter] = useState(0);
   const [phaseCountdown, setPhaseCountdown] = useState<{ target: 'halfTime' | 'matchEnd'; remaining: number } | null>(null);
+
+  // ── Pitch sizing (responsive — mirrors MatchScreen) ───────────────────────
+  // Two-phase render: layout paints first with a loader in the host slot, then we measure on the
+  // next animation frame and mount PixiPitch with the measured size. ResizeObserver is avoided —
+  // it can fire during PixiPitch's own layout reflow and create a remount feedback loop.
+  const [pitchSize, setPitchSize] = useState<{ w: number; h: number } | null>(null);
+  const pitchHostElRef = useRef<HTMLDivElement | null>(null);
+  const measurePitch = useCallback(() => {
+    const host = pitchHostElRef.current;
+    if (!host) return;
+    const rect = host.getBoundingClientRect();
+    const next = fitPitch(rect.width, rect.height);
+    if (!next) return;
+    setPitchSize(prev => (prev && prev.w === next.w && prev.h === next.h ? prev : next));
+  }, []);
+  const pitchHostRef = useCallback(
+    (host: HTMLDivElement | null) => {
+      pitchHostElRef.current = host;
+      if (host) requestAnimationFrame(measurePitch);
+    },
+    [measurePitch],
+  );
+  useEffect(() => {
+    window.addEventListener('resize', measurePitch);
+    return () => window.removeEventListener('resize', measurePitch);
+  }, [measurePitch]);
 
   // ── Persisted state (save/load) ───────────────────────────────────────────
   const [loadedState, setLoadedState] = useState<GameState | null>(() => {
@@ -734,7 +777,7 @@ export function TestScreen() {
   const dpData     = roleData?.dpWeights;
 
   return (
-    <div className="space-y-3 w-full p-4">
+    <div className="flex flex-col gap-3 w-full p-4 h-screen overflow-y-auto">
 
       {/* ── Mode toggle ── */}
       <div className="flex items-center gap-2">
@@ -1048,7 +1091,7 @@ export function TestScreen() {
       )}
 
       {/* ── Pitch row: Team A | Pitch | Team B ── */}
-      <div className="flex gap-2 items-start">
+      <div className="flex-1 flex gap-2 min-h-[460px] min-w-0">
         {/* Team A */}
         {teamA.length > 0 && (
           <TeamList
@@ -1062,32 +1105,36 @@ export function TestScreen() {
           />
         )}
 
-        {/* Pitch */}
-        {activeState ? (
-          <PixiPitch
-            key={pitchKey}
-            canvasWidth={700}
-            canvasHeight={460}
-            paused={paused}
-            debugMode={debug}
-            debugOverlays={debugOverlays}
-            showYardRefs={true}
-            gameSpeed={speed}
-            initialState={activeState}
-            onPlayerClick={handlePlayerClick}
-            onPitchClick={handlePitchClick}
-            crowdOverlayEnabled={crowdEnabled}
-            crowdOverlayMode={crowdMode}
-            crowdEvalConfig={evalConfig}
-            crowdClickPos={pitchClickPos}
-            keepTickerAlive={true}
-          />
-        ) : (
-          <div className="flex items-center justify-center rounded-xl border border-border bg-secondary/20 text-muted-foreground text-sm"
-               style={{ width: 700, height: 460 }}>
-            Loading…
-          </div>
-        )}
+        {/* Pitch — fills remaining space, locked to PITCH_ASPECT */}
+        <div
+          ref={pitchHostRef}
+          className="flex-1 flex items-center justify-center min-w-0 min-h-0 overflow-hidden"
+        >
+          {activeState && pitchSize ? (
+            <PixiPitch
+              key={`${pitchKey}-${pitchSize.w}x${pitchSize.h}`}
+              canvasWidth={pitchSize.w}
+              canvasHeight={pitchSize.h}
+              paused={paused}
+              debugMode={debug}
+              debugOverlays={debugOverlays}
+              showYardRefs={true}
+              gameSpeed={speed}
+              initialState={activeState}
+              onPlayerClick={handlePlayerClick}
+              onPitchClick={handlePitchClick}
+              crowdOverlayEnabled={crowdEnabled}
+              crowdOverlayMode={crowdMode}
+              crowdEvalConfig={evalConfig}
+              crowdClickPos={pitchClickPos}
+              keepTickerAlive={true}
+            />
+          ) : (
+            <div className="text-muted-foreground text-sm font-mono">
+              {activeState ? 'Sizing pitch…' : 'Loading…'}
+            </div>
+          )}
+        </div>
 
         {/* Team B */}
         {teamB.length > 0 && (
@@ -1141,6 +1188,15 @@ export function TestScreen() {
             <span className="text-muted-foreground text-xs ml-auto">
               {livePlayer.attackDir === 1 ? '→ right' : '← left'}
             </span>
+            <button
+              type="button"
+              onClick={() => { setSelectedPlayerId(null); setLivePlayer(null); }}
+              aria-label="Close player detail"
+              title="Close"
+              className="text-muted-foreground hover:text-foreground hover:bg-white/10 rounded p-1 transition-colors cursor-pointer"
+            >
+              <Icon name="close" size={14} />
+            </button>
           </div>
 
           {/* Sections grid */}

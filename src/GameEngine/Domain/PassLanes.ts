@@ -201,12 +201,26 @@ function getWidthScore(_receiver: GamePlayer): number {
  *
  * Weights come from getTeamPassConfig(holder.team) so build_up tactics apply.
  */
-export function scorePassToReceiver(
+/** Per-component breakdown of a pass evaluation — used by the debug panel. */
+export interface PassBreakdown {
+  laneScore:          number;
+  progressScore:      number;
+  receiverSpaceScore: number;
+  distancePenalty:    number;
+  goalProximityBonus: number;
+  visionRangePenalty: number;
+  baseScore:          number;
+  playerModifier:     number;
+  tacticalModifier:   number;
+  score:              number;
+}
+
+export function scorePassToReceiverBreakdown(
   holder:    GamePlayer,
   receiver:  GamePlayer,
   opponents: GamePlayer[],
   intent:    TeamIntent = 'balanced',
-): number {
+): PassBreakdown {
   const baseCfg     = getTeamPassConfig(holder.team);
   const cfg         = { ...baseCfg, ...applyPassIntent(baseCfg, intent) };
   const widthTactic = getTeamWidth(holder.team);
@@ -239,7 +253,21 @@ export function scorePassToReceiver(
   const tacticalModifier =
     getWidthScore(receiver) * PASS_CONFIG.WIDTH_PREFERENCE_WEIGHT;
 
-  return Math.max(0, baseScore + playerModifier + tacticalModifier);
+  return {
+    laneScore, progressScore, receiverSpaceScore,
+    distancePenalty, goalProximityBonus, visionRangePenalty,
+    baseScore, playerModifier, tacticalModifier,
+    score: Math.max(0, baseScore + playerModifier + tacticalModifier),
+  };
+}
+
+export function scorePassToReceiver(
+  holder:    GamePlayer,
+  receiver:  GamePlayer,
+  opponents: GamePlayer[],
+  intent:    TeamIntent = 'balanced',
+): number {
+  return scorePassToReceiverBreakdown(holder, receiver, opponents, intent).score;
 }
 
 /**

@@ -117,9 +117,12 @@ if (existsSync(outdir)) {
 
 const start = performance.now();
 
-const entrypoints = [...new Bun.Glob("**.html").scanSync("src")]
+const entrypoints = [...new Bun.Glob("**/*.html").scanSync("src")]
   .map(a => path.resolve("src", a))
-  .filter(dir => !dir.includes("node_modules"));
+  .filter(dir => !dir.includes("node_modules"))
+  // Lab + lab-only pages (test, simulate) are dev tooling — never ship them
+  // in the production bundle. They are served at runtime by `bun run lab`.
+  .filter(dir => !dir.includes(`${path.sep}lab${path.sep}`));
 console.log(`📄 Found ${entrypoints.length} HTML ${entrypoints.length === 1 ? "file" : "files"} to process\n`);
 
 const result = await Bun.build({
