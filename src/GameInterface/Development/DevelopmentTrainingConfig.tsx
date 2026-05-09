@@ -58,8 +58,11 @@ export function DevelopmentTrainingConfig() {
       <h3 className="text-xs font-black font-display uppercase tracking-wider text-muted-foreground m-0 mb-3">
         {t("development.trainingSetupTitle")}
       </h3>
-      <p className="text-[11px] text-muted-foreground m-0 mb-4 leading-relaxed">
+      <p className="text-[11px] text-muted-foreground m-0 mb-2 leading-relaxed">
         {t("development.trainingSetupDescription")}
+      </p>
+      <p className="text-[11px] text-muted-foreground/80 m-0 mb-4 leading-relaxed">
+        {t("development.trainingDpHint")}
       </p>
 
       <div className="grid gap-4 sm:grid-cols-2">

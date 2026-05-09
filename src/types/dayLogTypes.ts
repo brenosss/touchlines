@@ -77,6 +77,10 @@ export interface TrainingEffect {
   name:           string;
   fitnessDelta:   number;
   trainingPoints: number;
+  /** Net DP gained from this training session (only set for players ≤30). */
+  dpGained?:      number;
+  /** Stat level changes triggered by training DP. Omitted when no levels changed. */
+  levelChanges?:  StatLevelChange[];
 }
 
 export interface TrainingEvent {

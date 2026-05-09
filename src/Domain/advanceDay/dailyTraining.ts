@@ -1,5 +1,5 @@
 import type { Squad } from "@/types/playerTypes";
-import type { TrainingEvent } from "@/types/dayLogTypes";
+import type { TrainingEffect, TrainingEvent } from "@/types/dayLogTypes";
 import type { TrainingIntensity } from "@/types/developmentTypes";
 import {
   DEFAULT_MIN_ENERGY_TO_TRAIN,
@@ -13,6 +13,12 @@ import {
 import { ensureSeasonLog } from "@/Domain/advanceDay/seasonLog";
 import { isPlayerSquadId } from "@/Domain/clubLookup";
 import { rollRestOutcome } from "@/Domain/advanceDay/dailyRest";
+import {
+  applyTrainingDevelopment,
+  DEFAULT_DP_WEIGHTS,
+  type RoleDPWeights,
+} from "@/GameEngine/PlayerDevelopment";
+import rolesData from "@/Data/roles.json";
 
 const INELIGIBLE_RECOVERY_FRACTION = 0.4;
 
@@ -102,7 +108,7 @@ export function buildTrainingEvent(
       .map((p) => String(p.id)),
   );
 
-  const effects = squad.players.map((p) => {
+  const effects: TrainingEffect[] = squad.players.map((p) => {
     if (eligibleIds.has(String(p.id))) {
       const { fitnessDelta, trainingPoints } = rollTrainingOutcome(
         policy.intensity,
@@ -127,9 +133,27 @@ export function buildTrainingEvent(
   const updatedSquad: Squad = {
     ...squad,
     players: squad.players.map((p) => {
-      const pl = ensureSeasonLog(p);
-      const log = { ...pl.seasonLog! };
       const eff = effectMap.get(String(p.id));
+      const trained = eff != null && eff.trainingPoints > 0;
+
+      // Apply training-driven development first (only for players who actually trained).
+      let next = p;
+      if (trained) {
+        const roleKey = p.positions[0] ?? "CM";
+        const roleEntry = (rolesData as Record<string, { dpWeights?: RoleDPWeights }>)[roleKey];
+        const weights = roleEntry?.dpWeights ?? DEFAULT_DP_WEIGHTS;
+        const { updatedPlayer, levelChanges, dpGained } =
+          applyTrainingDevelopment(p, policy.intensity, weights);
+        next = updatedPlayer;
+        if (dpGained > 0) {
+          eff!.dpGained = +dpGained.toFixed(2);
+          if (levelChanges) eff!.levelChanges = levelChanges.changes;
+        }
+      }
+
+      // Then layer the season-log mutation (fitness + training session counter) on top.
+      const pl = ensureSeasonLog(next);
+      const log = { ...pl.seasonLog! };
       if (eff) {
         if (eff.trainingPoints > 0) {
           log.trainingSessions = Math.min(

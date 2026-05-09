@@ -991,6 +991,7 @@
     "intensityNormalHint": "Equilibrado",
     "intensityHeavy": "Pesado",
     "intensityHeavyHint": "Ganhos mais fortes, mais fadiga",
+    "trainingDpHint": "Jogadores abaixo de 21 anos recebem desenvolvimento total no treino; entre 21 e 30 recebem metade; acima de 30 não recebem. Intensidade pesada rende mais.",
     "unsavedChanges": "Você tem alterações não salvas.",
     "savedToFile": "Salvo no arquivo de carreira.",
     "savingButton": "Salvando…",

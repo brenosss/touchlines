@@ -991,6 +991,7 @@
     "intensityNormalHint": "Balanced",
     "intensityHeavy": "Heavy",
     "intensityHeavyHint": "Stronger gains, more fatigue",
+    "trainingDpHint": "Players under 21 gain full development from training; ages 21–30 gain half; over 30 gain none. Heavy intensity gives the most.",
     "unsavedChanges": "You have unsaved changes.",
     "savedToFile": "Saved to your career file.",
     "savingButton": "Saving…",

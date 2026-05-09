@@ -16,9 +16,16 @@ import { Player } from "@/Domain/Player";
 
 // ── Constants ───────────────────────────────────────────────────────────────
 
-const BASE_DP    = 20;   // DP earned per match at 1.0 multiplier
+const BASE_DP    = 10;   // DP earned per match at 1.0 multiplier
 const BASE_COST  = 10;   // base DP required for a stat level-up
 const SCALE      = 0.10; // how steeply cost grows with value
+
+/** Training-only: per-intensity fraction of BASE_DP earned per session. */
+export const TRAINING_DP_RATIO: Record<"light" | "normal" | "heavy", number> = {
+  heavy:  0.25, // spec: 25% of a rating-6 match
+  normal: 0.12,
+  light:  0.05,
+};
 
 // ── Category → stat mapping ─────────────────────────────────────────────────
 
@@ -34,6 +41,15 @@ const CATEGORY_STATS: Record<DPCategory, (keyof PlayerStatsRecord)[]> = {
 
 export type RoleDPWeights = Record<DPCategory, number>;
 
+/** Fallback weights when a player's role isn't found in roles.json or has no dpWeights. */
+export const DEFAULT_DP_WEIGHTS: RoleDPWeights = {
+  shooting: 0.1,
+  passing: 0.3,
+  defending: 0.2,
+  technical: 0.25,
+  physical: 0.15,
+};
+
 // ── Formulas ────────────────────────────────────────────────────────────────
 
 function performanceMultiplier(rating: number): number {
@@ -44,22 +60,22 @@ function performanceMultiplier(rating: number): number {
 }
 
 function ageGrowthMultiplier(age: number): number {
-  if (age <= 18) return 1.8;
-  if (age <= 21) return 1.5;
-  if (age <= 25) return 1.2;
-  if (age <= 27) return 0.8;
-  if (age === 28) return 0.4;
-  if (age <= 31) return 0.1;
+  if (age <= 18) return 0.9;
+  if (age <= 21) return 0.75;
+  if (age <= 25) return 0.6;
+  if (age <= 27) return 0.4;
+  if (age === 28) return 0.2;
+  if (age <= 31) return 0.05;
   return 0.0;
 }
 
 function ageDecayPerMatch(age: number): number {
   if (age <= 27) return 0;
-  if (age === 28) return 0.5;
-  if (age === 29) return 1.0;
-  if (age <= 31) return 2.0;
-  if (age <= 34) return 4.0;
-  return 8.0;
+  if (age === 28) return 0.25;
+  if (age === 29) return 0.5;
+  if (age <= 31) return 1.0;
+  if (age <= 34) return 2.0;
+  return 4.0;
 }
 
 function dpRequired(value: number): number {
@@ -89,6 +105,58 @@ export function applyDevelopment(
   matchRating: number,
   weights: RoleDPWeights,
 ): DevelopmentResult {
+  const earnedDP = BASE_DP * performanceMultiplier(matchRating);
+  const netDP    = earnedDP * ageGrowthMultiplier(player.age) - ageDecayPerMatch(player.age);
+  return distributeAndResolve(player, netDP, weights);
+}
+
+/**
+ * Per-age-band training DP factor.
+ *  < 21      → full gain
+ *  21..30    → half gain (BASE_DP/2 multiplier)
+ *  > 30      → no gain
+ */
+function trainingAgeFactor(age: number): number {
+  if (age < 21)  return 1.0;
+  if (age <= 30) return 0.5;
+  return 0.0;
+}
+
+/**
+ * Apply one training session's worth of development to a player.
+ * No decay (training only adds DP). Players over 30 receive nothing.
+ *
+ * @param player    The roster player (will not be mutated)
+ * @param intensity Training intensity — drives the fraction of BASE_DP earned
+ * @param weights   Role DP category weights (from roles.json)
+ */
+export interface TrainingDevelopmentResult extends DevelopmentResult {
+  /** Net DP applied to the player's progress this session (after age growth multiplier). */
+  dpGained: number;
+}
+
+export function applyTrainingDevelopment(
+  player: RosterPlayer,
+  intensity: "light" | "normal" | "heavy",
+  weights: RoleDPWeights,
+): TrainingDevelopmentResult {
+  const ageFactor = trainingAgeFactor(player.age);
+  if (ageFactor === 0) {
+    return { updatedPlayer: player, levelChanges: null, dpGained: 0 };
+  }
+
+  const earnedDP = BASE_DP * TRAINING_DP_RATIO[intensity] * ageFactor;
+  const netDP    = earnedDP * ageGrowthMultiplier(player.age);
+  const result   = distributeAndResolve(player, netDP, weights);
+  return { ...result, dpGained: netDP };
+}
+
+/** Shared core: split netDP across category weights, apply soft cap, resolve level-ups/downs. */
+function distributeAndResolve(
+  player: RosterPlayer,
+  netDP: number,
+  weights: RoleDPWeights,
+): DevelopmentResult {
   // Seed progress at the midpoint of each stat's current level cost so that players
   // without any tracked history aren't immediately at the cliff edge: any tiny decay
   // would otherwise drop progress below 0 and trigger an instant level-down.
@@ -110,11 +178,6 @@ export function applyDevelopment(
   const stats: PlayerStatsRecord = { ...player.stats };
   const statChanges: StatLevelChange[] = [];
 
-  // 1. Total net DP for this match
-  const earnedDP = BASE_DP * performanceMultiplier(matchRating);
-  const netDP    = earnedDP * ageGrowthMultiplier(player.age) - ageDecayPerMatch(player.age);
-
-  // 2. Distribute DP to each stat via category weights
   for (const [category, weight] of Object.entries(weights) as [DPCategory, number][]) {
     const categoryDP = netDP * weight;
     const statsInCategory = CATEGORY_STATS[category];

@@ -9,17 +9,9 @@ import type {
   MatchPlayerStats,
   PlayerDevelopmentChange,
 } from "@/types/dayLogTypes";
-import { applyDevelopment, type RoleDPWeights } from "@/GameEngine/PlayerDevelopment";
+import { applyDevelopment, DEFAULT_DP_WEIGHTS, type RoleDPWeights } from "@/GameEngine/PlayerDevelopment";
 import rolesData from "@/Data/roles.json";
 import { ensureSeasonLog } from "@/Domain/advanceDay/seasonLog";
-
-const DEFAULT_DP_WEIGHTS: RoleDPWeights = {
-  shooting: 0.1,
-  passing: 0.3,
-  defending: 0.2,
-  technical: 0.25,
-  physical: 0.15,
-};
 
 export interface MatchSimResult {
   event: MatchEvent;
