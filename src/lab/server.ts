@@ -12,6 +12,7 @@ import { apiRoutes } from "@/backend/routes";
 import labPage from "./index.html";
 import testPage from "./pages/test/index.html";
 import simulatePage from "./pages/simulate/index.html";
+import promoPage from "./pages/promo/index.html";
 
 const port = parseInt(process.env.LAB_PORT ?? "4000", 10);
 
@@ -22,6 +23,7 @@ const server = serve({
     "/lab": labPage,
     "/test": testPage,
     "/simulate": simulatePage,
+    "/promo": promoPage,
     ...apiRoutes,
     ...debugApiRoutes,
     ...labApiRoutes,
