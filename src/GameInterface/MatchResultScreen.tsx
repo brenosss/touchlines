@@ -420,8 +420,8 @@ export function MatchResultScreen() {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center">
         <div className="text-center space-y-3">
-          <p className="text-foreground font-bold text-lg">No match result</p>
-          <p className="text-muted-foreground text-sm">Redirecting to dashboard…</p>
+          <p className="text-foreground font-bold text-lg">{t("common.noMatchResult")}</p>
+          <p className="text-muted-foreground text-sm">{t("common.redirectingToDashboard")}</p>
         </div>
       </div>
     );
@@ -432,7 +432,7 @@ export function MatchResultScreen() {
       <div className="min-h-screen bg-background flex items-center justify-center">
         <div className="text-center space-y-3">
           <div className="w-8 h-8 border-2 border-primary border-t-transparent rounded-full animate-spin mx-auto" />
-          <p className="text-muted-foreground text-sm">Loading match result…</p>
+          <p className="text-muted-foreground text-sm">{t("common.loadingMatchResult")}</p>
         </div>
       </div>
     );
@@ -448,7 +448,7 @@ export function MatchResultScreen() {
             className="inline-flex items-center gap-2 text-primary font-bold text-sm no-underline hover:underline"
           >
             <ChevronLeft className="w-4 h-4" />
-            Back to dashboard
+            {t("common.backToDashboard")}
           </a>
         </div>
       </div>

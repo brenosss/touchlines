@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import type { GamePlayer } from "@/GameEngine/types";
 import type { PlayerDecision } from "@/GameEngine/Domain/DecisionTree";
 import { ratingTextClass10 } from "@/GameInterface/scoreColors";
@@ -107,7 +108,7 @@ function PlayerRow({
           {player.name}
         </span>
         {isSubbedIn && (
-          <ArrowRightLeft className="w-3 h-3 text-emerald-400 shrink-0" aria-label="Substituted in" />
+          <ArrowRightLeft className="w-3 h-3 text-emerald-400 shrink-0" aria-label={t("common.substitutedIn")} />
         )}
         {rating !== undefined && (
           <span className={`text-sm font-bold tabular-nums shrink-0 ${ratingTextClass10(rating)}`}>{rating.toFixed(1)}</span>
@@ -156,6 +157,7 @@ export function TeamPanel({
   subbedInPlayerIds?: Set<number>;
 }) {
   const color = accentColor;
+  const { t } = useTranslation();
   const side = team === "A" ? "left" : "right";
   const isLeft = side === "left";
 
@@ -164,7 +166,7 @@ export function TeamPanel({
       <div className={`flex items-center justify-between p-4 border-b border-border ${isLeft ? "" : "flex-row-reverse"}`}>
         <div className={`flex items-center gap-2 ${isLeft ? "" : "flex-row-reverse"}`}>
           <div className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: color }} />
-          <span className="font-bold text-foreground">Team {team}</span>
+          <span className="font-bold text-foreground">{t("common.team")} {team}</span>
         </div>
         <div className={`flex items-center gap-2 ${isLeft ? "flex-row-reverse" : ""}`}>
           {subsRemaining !== undefined && (

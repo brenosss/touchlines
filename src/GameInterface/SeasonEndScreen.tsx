@@ -243,7 +243,7 @@ function PodiumCard({
           {team.club}
         </p>
         <p className={`text-2xl lg:text-3xl font-black font-display m-0 ${styles.text}`}>
-          {team.points} <span className="text-xs text-muted-foreground">PTS</span>
+          {team.points} <span className="text-xs text-muted-foreground">{t("common.pts")}</span>
         </p>
       </div>
 

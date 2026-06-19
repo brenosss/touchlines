@@ -150,13 +150,13 @@ function ResultPanel({
           </div>
         </div>
         <div className="mt-3 text-[10px] text-muted-foreground/40 tracking-widest uppercase">
-          FT · {durationMs.toFixed(1)} ms
+          {t("common.ftMs")} · {durationMs.toFixed(1)} {t("common.milliseconds")}
         </div>
       </div>
 
       <div className="card-arcade rounded-xl overflow-hidden">
         <div className="px-3 py-1.5 border-b border-border text-[10px] font-bold text-muted-foreground tracking-widest uppercase">
-          TEAM STATS
+          {t("common.teamStats")}
         </div>
         <div className="p-3 space-y-2">
           {(
@@ -192,7 +192,7 @@ function ResultPanel({
       <div className="flex gap-4">
         <div className="flex-1 card-arcade rounded-xl overflow-hidden">
           <div className="px-3 py-1.5 border-b border-border text-[10px] font-bold text-muted-foreground tracking-widest uppercase">
-            TOP RATINGS
+            {t("common.topRatings")}
           </div>
           <div className="p-3 space-y-1.5">
             {topRated.map((p) => (
@@ -212,11 +212,11 @@ function ResultPanel({
 
         <div className="flex-1 card-arcade rounded-xl overflow-hidden">
           <div className="px-3 py-1.5 border-b border-border text-[10px] font-bold text-muted-foreground tracking-widest uppercase">
-            SCORERS
+            {t("common.scorers")}
           </div>
           <div className="p-3 space-y-1.5">
             {scorers.length === 0 ? (
-              <p className="text-[11px] text-muted-foreground/50 italic m-0">No goals scored</p>
+              <p className="text-[11px] text-muted-foreground/50 italic m-0">{t("common.noGoalsScored")}</p>
             ) : (
               scorers.map((p) => (
                 <div key={p.id} className="flex items-center gap-2">
@@ -304,7 +304,7 @@ export function SimulationScreen() {
   }
 
   if (loadingLeagues) {
-    return <p className="text-muted-foreground text-sm p-6">Loading leagues...</p>;
+    return <p className="text-muted-foreground text-sm p-6">{t("common.loadingLeagues")}</p>;
   }
 
   return (
@@ -313,17 +313,17 @@ export function SimulationScreen() {
         backHref="/"
         size="md"
         subtitle={
-          <span className="text-xs text-muted-foreground block m-0">Headless engine · no rendering · same rules</span>
+          <span className="text-xs text-muted-foreground block m-0">{t("common.headlessEngine")}</span>
         }
       >
-        Match <span className="text-primary glow-text">Simulation</span>
+        {t("common.simulation")} <span className="text-primary glow-text">{t("common.simulation")}</span>
       </PageHeadline>
 
       <div className="card-arcade rounded-xl border-glow p-5">
         <div className="flex gap-6 items-start">
-          <TeamSelector label="Team A" leagues={leagues} value={teamA} onChange={setTeamA} />
+          <TeamSelector label={t("common.teamA")} leagues={leagues} value={teamA} onChange={setTeamA} />
           <div className="pt-10 text-muted-foreground/30 text-2xl font-black shrink-0 font-display">vs</div>
-          <TeamSelector label="Team B" leagues={leagues} value={teamB} onChange={setTeamB} />
+          <TeamSelector label={t("common.teamB")} leagues={leagues} value={teamB} onChange={setTeamB} />
         </div>
 
         <div className="mt-5 flex justify-center">

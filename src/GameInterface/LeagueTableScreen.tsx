@@ -433,10 +433,10 @@ function MatchStatsModal({
         <div className="px-6 py-4 space-y-6">
           {/* Team stats */}
           <div className="space-y-2">
-            <StatBar homeVal={event.teamStats.home.shots}           awayVal={event.teamStats.away.shots}           label="Shots" />
-            <StatBar homeVal={event.teamStats.home.passesCompleted} awayVal={event.teamStats.away.passesCompleted} label="Passes" />
-            <StatBar homeVal={event.teamStats.home.tackles}         awayVal={event.teamStats.away.tackles}         label="Tackles" />
-            <StatBar homeVal={event.teamStats.home.interceptions}   awayVal={event.teamStats.away.interceptions}   label="Interceptions" />
+            <StatBar homeVal={event.teamStats.home.shots}           awayVal={event.teamStats.away.shots}           label={t("common.shots")} />
+            <StatBar homeVal={event.teamStats.home.passesCompleted} awayVal={event.teamStats.away.passesCompleted} label={t("common.passes")} />
+            <StatBar homeVal={event.teamStats.home.tackles}         awayVal={event.teamStats.away.tackles}         label={t("common.tackles")} />
+            <StatBar homeVal={event.teamStats.home.interceptions}   awayVal={event.teamStats.away.interceptions}   label={t("common.interceptions")} />
           </div>
 
           {/* Player stats */}
@@ -581,7 +581,7 @@ export function LeagueTableScreen({ leagueSlug }: { leagueSlug?: string }) {
           backHref="/dashboard"
           trailing={
             active ? (
-              <div className="text-sm text-muted-foreground font-semibold">Season {active.season}</div>
+              <div className="text-sm text-muted-foreground font-semibold">{t("common.season")} {active.season}</div>
             ) : undefined
           }
         >

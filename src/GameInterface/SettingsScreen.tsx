@@ -85,7 +85,7 @@ export function SettingsOverlay({ open, onClose, onExitToMenu }: SettingsOverlay
         {user && (
           <div className="mt-10 pt-6 border-t border-border flex items-center justify-between gap-4">
             <div className="min-w-0">
-              <div className="text-[10px] uppercase tracking-wider text-muted-foreground">Signed in as</div>
+              <div className="text-[10px] uppercase tracking-wider text-muted-foreground">{t("common.signedInAs")}</div>
               <div className="text-sm font-medium text-foreground truncate">{user.email}</div>
             </div>
             <button
@@ -94,7 +94,7 @@ export function SettingsOverlay({ open, onClose, onExitToMenu }: SettingsOverlay
               className="flex items-center gap-2 px-4 py-2 rounded-lg border border-border bg-card/40 text-sm text-muted-foreground hover:text-foreground hover:bg-card transition-colors cursor-pointer"
             >
               <LogOut className="w-4 h-4" />
-              Sign out
+              {t("common.signOut")}
             </button>
           </div>
         )}

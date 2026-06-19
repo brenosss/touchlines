@@ -161,14 +161,14 @@ export function MySellList() {
                 className="shrink-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-semibold
                   border border-border bg-muted/50 text-muted-foreground hover:text-destructive hover:border-destructive/50
                   hover:bg-destructive/10 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                title="Remove from sale list"
+                title={t("common.removeFromSaleList")}
               >
                 {busy ? (
                   <Loader2 className="w-4 h-4 animate-spin" aria-hidden />
                 ) : (
                   <Trash2 className="w-4 h-4" aria-hidden />
                 )}
-                <span className="hidden sm:inline">Remove</span>
+                <span className="hidden sm:inline">{t("common.remove")}</span>
               </button>
             </li>
           );

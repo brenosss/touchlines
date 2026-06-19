@@ -258,7 +258,7 @@ export function FinancesScreen() {
     <main className="flex-1 p-4 lg:p-6 overflow-auto">
         <div className="max-w-7xl mx-auto space-y-6">
           <PageHeadline backHref="/dashboard">
-            Club <span className="text-primary">Finances</span>
+            {t("common.club")} <span className="text-primary">{t("common.finances")}</span>
           </PageHeadline>
 
           {/* Overview */}
@@ -548,7 +548,7 @@ function ProfitChart({ data }: { data: { week: string; revenue: number; expenses
                   <div className="w-full bg-emerald-500/30 rounded-t" style={{ height: `${revH}%` }} />
                   <div className="absolute bottom-full mb-1 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none">
                     <div className="bg-card border border-border rounded-lg px-2 py-1 text-[10px] whitespace-nowrap shadow-lg">
-                      <span className="text-emerald-400">Rev: {formatCurrency(d.revenue)}</span>
+                      <span className="text-emerald-400">{t("financesScreen.revenue")}: {formatCurrency(d.revenue)}</span>
                     </div>
                   </div>
                 </div>

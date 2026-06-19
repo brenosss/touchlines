@@ -11,7 +11,8 @@
     "balance:formations": "bun scripts/formation-balance.ts --matches 200 --pretty",
     "balance:tactics": "bun scripts/tactics-balance.ts --matches 100 --pretty",
     "lab": "bun --hot src/lab/server.ts",
-    "mcp": "bun src/mcp/server.ts"
+    "mcp": "bun src/mcp/server.ts",
+    "i18n:lint": "bun scripts/find-untranslated.ts"
   },
   "dependencies": {
     "@headlessui/react": "^2.2.9",

@@ -103,7 +103,7 @@ export function LandingScreen() {
             href="/"
             className="text-xl font-black font-display tracking-wider no-underline text-foreground"
           >
-            TOUCH<span className="text-primary">LINES</span>
+{t("common.touchlines").split(" ")[0]}<span className="text-primary">{t("common.touchlines").split(" ")[1]}</span>
           </a>
 
           <div className="hidden md:flex items-center gap-8">
@@ -145,7 +145,7 @@ export function LandingScreen() {
 
           {/* Headline */}
           <h1 className="text-4xl sm:text-5xl lg:text-7xl font-black font-display uppercase leading-tight mb-6">
-            Touch<span className="text-primary glow-text">Lines</span>
+            {t("common.touchlines").split(" ")[0]}<span className="text-primary glow-text">{t("common.touchlines").split(" ")[1]}</span>
           </h1>
 
           {/* Subtitle */}
@@ -199,7 +199,7 @@ export function LandingScreen() {
             <div className="absolute top-4 left-4 z-10 flex items-center gap-2 px-3 py-1.5 bg-background/90 backdrop-blur-sm rounded border border-border/50">
               <span className="w-2 h-2 bg-primary rounded-full animate-pulse" />
               <span className="text-[10px] font-mono text-muted-foreground uppercase">
-                Live_Match_Engine_V5.3
+                {t("landing.liveMatchEngine")}
               </span>
             </div>
 
@@ -477,7 +477,7 @@ export function LandingScreen() {
         <div className="max-w-6xl mx-auto flex flex-col md:flex-row items-center justify-between gap-4">
           <div className="flex flex-col md:flex-row items-center gap-3">
             <span className="font-black font-display text-sm tracking-wider">
-              TOUCH<span className="text-primary">LINES</span> ARCADE
+              {t("common.touchlines")} {t("landing.featureArcadeTitle")}
             </span>
             <span className="text-[10px] text-muted-foreground/60">
               2026 TouchLines Arcade. All rights reserved.

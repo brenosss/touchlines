@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import type { TeamId } from "@/GameEngine/types";
 import type {
   EvaluationConfig,
@@ -18,20 +19,21 @@ interface Props {
   onClear:        () => void;
 }
 
-const MODE_OPTIONS: { value: CrowdMode; label: string; cls: string }[] = [
-  { value: 'attack',  label: 'Attack',  cls: 'text-blue-400' },
-  { value: 'defense', label: 'Defense', cls: 'text-red-400' },
-  { value: 'crowd',   label: 'Crowd',   cls: 'text-amber-400' },
-];
-
-const FALLOFF_OPTIONS: { value: Falloff; label: string }[] = [
-  { value: 'linear', label: 'Linear' },
-  { value: 'exp',    label: 'Exp' },
-];
-
 export function CrowdHeatmapPanel({
   mode, onModeChange, config, onConfigChange, result, clickPos, attackingTeam, onClear,
 }: Props) {
+  const { t } = useTranslation();
+
+  const MODE_OPTIONS: { value: CrowdMode; label: string; cls: string }[] = [
+    { value: 'attack',  label: t("common.attack"),  cls: 'text-blue-400' },
+    { value: 'defense', label: t("common.defense"), cls: 'text-red-400' },
+    { value: 'crowd',   label: t("common.crowd"),   cls: 'text-amber-400' },
+  ];
+
+  const FALLOFF_OPTIONS: { value: Falloff; label: string }[] = [
+    { value: 'linear', label: t("common.linear") },
+    { value: 'exp',    label: t("common.exp") },
+  ];
   const attackTeamLabel  = attackingTeam ?? '—';
   const defenseTeamLabel = attackingTeam === 'A' ? 'B' : attackingTeam === 'B' ? 'A' : '—';
 
@@ -75,7 +77,7 @@ export function CrowdHeatmapPanel({
     <div className="card-arcade rounded-xl p-3 space-y-3">
       <div className="flex items-center gap-2 flex-wrap">
         <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">
-          Heatmap Mode
+          {t("common.heatmapMode")}
         </span>
         {MODE_OPTIONS.map(opt => (
           <button
@@ -95,7 +97,7 @@ export function CrowdHeatmapPanel({
       <div className="grid grid-cols-3 gap-3">
         <div className="space-y-1.5">
           <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">
-            Radius ({config.radius} yd)
+            {t("common.radius")} ({config.radius} yd)
           </p>
           <input
             type="range"
@@ -110,7 +112,7 @@ export function CrowdHeatmapPanel({
 
         <div className="space-y-1.5">
           <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">
-            Falloff
+            {t("common.falloff")}
           </p>
           <div className="flex gap-1">
             {FALLOFF_OPTIONS.map(opt => (
@@ -131,7 +133,7 @@ export function CrowdHeatmapPanel({
 
         <div className="space-y-1.5">
           <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">
-            Include
+            {t("common.include")}
           </p>
           <div className="flex gap-1">
             {([
@@ -164,35 +166,35 @@ export function CrowdHeatmapPanel({
               onClick={onClear}
               className="px-2 py-0.5 rounded text-[10px] font-semibold border border-border bg-secondary/30 text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
             >
-              Clear
+              {t("common.clear")}
             </button>
           </div>
           <div className="grid grid-cols-5 gap-2 text-xs font-mono">
             <div className="space-y-0.5">
-              <div className="text-[9px] text-blue-400/80 uppercase">Attack (Team {attackTeamLabel})</div>
+              <div className="text-[9px] text-blue-400/80 uppercase">{t("common.attack")} ({t("common.team")} {attackTeamLabel})</div>
               <div className="text-foreground tabular-nums">{fmt(attackDensity)}</div>
             </div>
             <div className="space-y-0.5">
-              <div className="text-[9px] text-red-400/80 uppercase">Defense (Team {defenseTeamLabel})</div>
+              <div className="text-[9px] text-red-400/80 uppercase">{t("common.defense")} ({t("common.team")} {defenseTeamLabel})</div>
               <div className="text-foreground tabular-nums">{fmt(defenseDensity)}</div>
             </div>
             <div className="space-y-0.5">
-              <div className="text-[9px] text-amber-400/80 uppercase">Total</div>
+              <div className="text-[9px] text-amber-400/80 uppercase">{t("common.total")}</div>
               <div className="text-foreground tabular-nums">{fmt(result?.totalDensity ?? 0)}</div>
             </div>
             <div className="space-y-0.5">
-              <div className="text-[9px] text-blue-400/80 uppercase">Near Atk</div>
+              <div className="text-[9px] text-blue-400/80 uppercase">{t("common.nearAtk")}</div>
               <div className="text-foreground tabular-nums">{fmtDist(nearestAtk)}</div>
             </div>
             <div className="space-y-0.5">
-              <div className="text-[9px] text-red-400/80 uppercase">Near Def</div>
+              <div className="text-[9px] text-red-400/80 uppercase">{t("common.nearDef")}</div>
               <div className="text-foreground tabular-nums">{fmtDist(nearestDef)}</div>
             </div>
           </div>
         </div>
       ) : (
         <div className="border-t border-border/50 pt-3 text-xs text-muted-foreground">
-          Click anywhere on the pitch to evaluate that point.
+          {t("common.clickAnywhereOnPitch")}
         </div>
       )}
     </div>

@@ -1,9 +1,11 @@
 import { useState, type FormEvent } from "react";
+import { useTranslation } from "react-i18next";
 import { Mail, KeyRound, ArrowLeft, ArrowRight } from "lucide-react";
 
 type Stage = "email" | "code";
 
 export function LoginScreen() {
+  const { t } = useTranslation();
   const [stage, setStage] = useState<Stage>("email");
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
@@ -138,7 +140,7 @@ export function LoginScreen() {
         ) : (
           <form onSubmit={handleCodeSubmit} className="flex flex-col gap-4 w-full max-w-sm">
             <p className="text-center text-xs text-muted-foreground uppercase tracking-wider">
-              Sent to <span className="text-foreground font-semibold normal-case">{email}</span>
+              {t("common.sentTo")} <span className="text-foreground font-semibold normal-case">{email}</span>
             </p>
 
             <div className="card-arcade rounded-xl p-1.5">
@@ -181,13 +183,13 @@ export function LoginScreen() {
               className="flex items-center justify-center gap-2 w-full py-3 px-6 text-muted-foreground font-semibold uppercase tracking-wider text-xs transition-all hover:text-primary cursor-pointer bg-transparent border-0"
             >
               <ArrowLeft className="w-4 h-4" />
-              Use a different email
+              {t("common.useADifferentEmail")}
             </button>
           </form>
         )}
 
         <div className="absolute bottom-6 text-xs text-muted-foreground/50 font-mono">
-          v0.1.0 ALPHA
+          {t("common.version")}
         </div>
       </div>
     </div>

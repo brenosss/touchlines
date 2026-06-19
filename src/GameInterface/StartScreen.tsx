@@ -124,7 +124,7 @@ export function StartScreen() {
 
             {atLimit && (
               <p className="text-xs text-center text-muted-foreground -mt-1">
-                Save limit reached. Delete an old save to start a new career.
+                {t("common.saveLimitReached")}
               </p>
             )}
 
@@ -173,7 +173,7 @@ export function StartScreen() {
                     onClick={() => handleLoad(save.id)}
                     disabled={loadingId !== null}
                     className="p-2 rounded-lg bg-primary/10 text-primary hover:bg-primary/20 transition-colors cursor-pointer border-0 disabled:opacity-50"
-                    title="Load"
+                    title={t("common.load")}
                   >
                     <Play className="w-4 h-4" />
                   </button>
@@ -181,7 +181,7 @@ export function StartScreen() {
                     onClick={() => handleDelete(save.id)}
                     disabled={loadingId !== null}
                     className="p-2 rounded-lg bg-destructive/10 text-destructive hover:bg-destructive/20 transition-colors cursor-pointer border-0 disabled:opacity-50"
-                    title="Delete"
+                    title={t("common.delete")}
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -198,7 +198,7 @@ export function StartScreen() {
         )}
 
         <div className="absolute bottom-6 text-xs text-muted-foreground/50 font-mono">
-          v0.1.0 ALPHA
+          {t("common.version")}
         </div>
       </div>
 

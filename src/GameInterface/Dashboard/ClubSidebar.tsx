@@ -184,11 +184,11 @@ export function ClubSidebar({
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <p className="text-sm font-bold text-foreground m-0 truncate">
-                  {isHome ? "vs " : "@ "}
+                  {isHome ? t("common.vs") + " " : "@ "}
                   {opponentName}
                 </p>
                 <p className="text-xs text-muted-foreground font-medium m-0">
-                  {nextFixture.competition} · Round {nextFixture.round}
+                  {nextFixture.competition} · {t("common.round")} {nextFixture.round}
                 </p>
                 <p className="text-xs text-primary font-bold uppercase m-0">{venueLabel}</p>
               </div>

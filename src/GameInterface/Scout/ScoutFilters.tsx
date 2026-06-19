@@ -111,7 +111,7 @@ export function ScoutFilters({
         {/* Avg Skill Range */}
         <div>
           <label className="block text-xs text-muted-foreground mb-2 font-semibold uppercase tracking-wider">
-            Avg Skill
+            {t("common.avgSkill")}
           </label>
           <div className="flex items-center gap-2">
             <input
@@ -148,7 +148,7 @@ export function ScoutFilters({
               step={0.1}
               value={filters.minPriceM}
               onChange={(e) => setFilters({ ...filters, minPriceM: parseFloat(e.target.value) || 0 })}
-              placeholder="Min"
+              placeholder={t("common.min")}
               className={inputClass}
             />
             <span className="text-muted-foreground text-xs font-bold">-</span>
@@ -158,7 +158,7 @@ export function ScoutFilters({
               step={0.5}
               value={filters.maxPriceM}
               onChange={(e) => setFilters({ ...filters, maxPriceM: parseFloat(e.target.value) || 200 })}
-              placeholder="Max"
+              placeholder={t("common.max")}
               className={inputClass}
             />
           </div>

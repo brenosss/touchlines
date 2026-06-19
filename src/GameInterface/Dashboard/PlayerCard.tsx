@@ -136,7 +136,7 @@ export function PlayerCard({
                 {MAIN_ROLE_ABBR[mainRole]}
               </span>
               <span className="text-xs text-muted-foreground">
-                {player.preferredFoot === "right" ? t("dashboard.playerCard.rightFoot") : t("dashboard.playerCard.leftFoot")} foot · {player.age} {t("dashboard.playerCard.yearsOld")}
+                {player.preferredFoot === "right" ? t("dashboard.playerCard.rightFoot") : t("dashboard.playerCard.leftFoot")} {t("common.foot")} · {player.age} {t("dashboard.playerCard.yearsOld")}
               </span>
             </div>
           </div>

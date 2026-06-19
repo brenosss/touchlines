@@ -396,7 +396,7 @@ export function MatchScreen() {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center p-6">
         <div className="max-w-lg text-center space-y-3">
-          <p className="text-destructive font-black font-display uppercase tracking-wider text-sm">Cannot start match</p>
+          <p className="text-destructive font-black font-display uppercase tracking-wider text-sm">{t("common.cannotStartMatch")}</p>
           <p className="text-muted-foreground text-sm leading-relaxed m-0">{loadError}</p>
         </div>
       </div>
@@ -406,7 +406,7 @@ export function MatchScreen() {
   if (!gameState) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center">
-        <span className="text-muted-foreground text-sm animate-pulse">Loading match…</span>
+        <span className="text-muted-foreground text-sm animate-pulse">{t("common.loadingMatch")}</span>
       </div>
     );
   }
@@ -549,14 +549,14 @@ export function MatchScreen() {
                 teamBColor={matchKitColors.teamB}
               />
             ) : (
-              <span className="text-muted-foreground text-sm font-mono">Sizing pitch…</span>
+              <span className="text-muted-foreground text-sm font-mono">{t("common.sizingPitch")}</span>
             )}
           </div>
           {/* Broadcast ticker */}
           <div className="px-4 py-2 border-t border-border bg-card/40">
-            <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest mr-2">Broadcast</span>
+            <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest mr-2">{t("common.broadcast")}</span>
             <span className="text-sm text-foreground">
-              {broadcastLine || <span className="text-muted-foreground italic">Waiting for action…</span>}
+              {broadcastLine || <span className="text-muted-foreground italic">{t("common.waitingForAction")}</span>}
             </span>
           </div>
 

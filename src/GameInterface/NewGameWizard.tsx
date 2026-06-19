@@ -357,7 +357,7 @@ export function NewGameWizard() {
       {/* Main Content */}
       <div className="flex-1 flex flex-col">
         <header className="h-14 border-b border-border/30 flex items-center justify-between px-6">
-          <span className="font-black font-display text-lg italic">TOUCH<span className="text-primary">LINES</span></span>
+          <span className="font-black font-display text-lg italic">{t("common.touchlines").split(" ")[0]}<span className="text-primary">{t("common.touchlines").split(" ")[1]}</span></span>
           <span className="text-xs text-muted-foreground uppercase tracking-wider">
             {t("newGame.step", { current: currentStep + 1, total: steps.length })}
           </span>
@@ -475,7 +475,7 @@ function DatabaseSelector({
         </div>
 
         <h1 className="text-4xl lg:text-5xl font-black font-display uppercase mb-4">
-          {t("newGame.selectDatabaseTitle")} <span className="text-primary glow-text">Database</span>
+          {t("newGame.selectDatabaseTitle")} <span className="text-primary glow-text">{t("common.database")}</span>
         </h1>
 
         <p className="text-muted-foreground mb-8 max-w-xl">
@@ -644,7 +644,7 @@ function ManagerCreator({
         </div>
 
         <h1 className="text-4xl lg:text-5xl font-black font-display uppercase mb-4">
-          {t("newGame.createManagerTitle")} <span className="text-primary glow-text">Manager</span>
+          {t("newGame.createManagerTitle")} <span className="text-primary glow-text">{t("common.manager")}</span>
         </h1>
 
         <p className="text-muted-foreground mb-8 max-w-xl">
@@ -874,7 +874,7 @@ function CountrySelector({
         </div>
 
         <h1 className="text-4xl lg:text-5xl font-black font-display uppercase mb-4">
-          {t("newGame.chooseTerritory")} <span className="text-primary glow-text">Territory</span>
+          {t("newGame.chooseTerritory")} <span className="text-primary glow-text">{t("common.territory")}</span>
         </h1>
 
         <p className="text-muted-foreground mb-8 max-w-xl">
@@ -1107,7 +1107,7 @@ function ClubSelector({
                 </div>
                 {index === 0 && (
                   <span className="px-1.5 py-0.5 text-[9px] font-bold uppercase bg-yellow-500/20 text-yellow-400 rounded">
-                    Top
+                    {t("common.top")}
                   </span>
                 )}
               </button>
