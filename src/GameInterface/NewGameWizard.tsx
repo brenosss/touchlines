@@ -18,9 +18,11 @@ import {
   Sparkles,
   Heart,
   BarChart3,
+  Plus,
 } from "lucide-react";
 import type { LeagueData, LeagueTeam } from "@/types/playerTypes";
 import { createGameSave } from "@/GameInterface/gameSession";
+import { PreSeasonLoadingScreen } from "@/GameInterface/PreSeasonLoadingScreen";
 import { ClubLogo, squadLogoUrl } from "@/GameInterface/Components/ClubLogo";
 import countriesRaw from "@/Data/countries.json";
 import databasesRaw from "@/Data/databases.json";
@@ -128,6 +130,7 @@ export function NewGameWizard() {
   const [clubProfile, setClubProfile] = useState<ClubProfile | null>(null);
   const [profileLoading, setProfileLoading] = useState(false);
   const [starting, setStarting] = useState(false);
+  const [preparing, setPreparing] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
 
   // Load leagues once on mount.
@@ -207,7 +210,7 @@ export function NewGameWizard() {
     setStarting(true);
     setStartError(null);
     try {
-      await createGameSave({
+      const session = await createGameSave({
         leagueSlug: activeLeague.slug,
         leagueName: activeLeague.name,
         clubId:     selectedTeam.squadId,
@@ -226,9 +229,21 @@ export function NewGameWizard() {
           backgroundId:   manager.background.id,
         },
       });
+
+      // Catch up leagues that kicked off before the player's season begins.
+      // Best-effort: a failure here shouldn't block the user from playing.
+      setStarting(false);
+      setPreparing(true);
+      try {
+        await fetch(`/api/saves/${session.saveId}/presimulate`, { method: "POST" });
+      } catch {
+        /* proceed anyway — standings just won't be pre-populated */
+      }
+
       window.location.href = "/dashboard";
     } catch (err) {
       setStarting(false);
+      setPreparing(false);
       setStartError(err instanceof Error ? err.message : "Failed to create save");
     }
   }
@@ -263,6 +278,8 @@ export function NewGameWizard() {
     if (selectedDatabase) return t(`newGame.databases.${selectedDatabase.id}.name`, { defaultValue: selectedDatabase.name });
     return t("newGame.noSelection") ?? "No selection";
   }
+
+  if (preparing) return <PreSeasonLoadingScreen />;
 
   return (
     <div className="min-h-screen bg-background flex">
@@ -466,7 +483,7 @@ function DatabaseSelector({
         </p>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 max-w-3xl">
-          {databases.map((db) => {
+          {databases.filter((db) => db.playable).map((db) => {
             const isSelected = selected?.id === db.id;
             const locked     = !db.playable;
             return (
@@ -531,13 +548,16 @@ function DatabaseSelector({
                 </p>
 
                 <div className="grid grid-cols-3 gap-2 text-center">
-                  <Stat label={t("newGame.countries")} value={`${db.playableCountries}/${db.countries}`} />
+                  <Stat label={t("newGame.countriesStat")} value={`${db.playableCountries}/${db.countries}`} />
                   <Stat label={t("newGame.leagues")}   value={`${db.playableLeagues}/${db.leagues}`} />
                   <Stat label={t("newGame.players")}   value={`${(db.players / 1000).toFixed(1)}K`} />
                 </div>
               </button>
             );
           })}
+
+          <ComingSoonTile icon={Database} label={t("newGame.moreDatabasesSoon")} soonLabel={t("newGame.soon")} />
+          <ComingSoonTile icon={Plus}     label={t("newGame.createDatabase")}    soonLabel={t("newGame.soon")} />
         </div>
       </div>
 
@@ -1436,6 +1456,27 @@ function ConfirmSelection({
 // ──────────────────────────────────────────────────────────────────────────────
 // Small helpers
 // ──────────────────────────────────────────────────────────────────────────────
+
+function ComingSoonTile({
+  icon: Icon,
+  label,
+  soonLabel,
+}: {
+  icon: typeof Database;
+  label: string;
+  soonLabel: string;
+}) {
+  return (
+    <div className="relative p-5 rounded-xl border-2 border-dashed border-border/40 bg-card/20 flex flex-col items-center justify-center text-center min-h-[180px] opacity-60">
+      <Icon className="w-8 h-8 text-muted-foreground/40 mb-3" />
+      <p className="text-sm font-semibold text-muted-foreground">{label}</p>
+      <span className="mt-2 flex items-center gap-1 text-[9px] font-black uppercase tracking-widest text-muted-foreground/70">
+        <Lock className="w-2.5 h-2.5" />
+        {soonLabel}
+      </span>
+    </div>
+  );
+}
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (

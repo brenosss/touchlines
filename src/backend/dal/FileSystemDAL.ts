@@ -143,7 +143,10 @@ export class FileSystemDAL implements ISaveDAL {
   async readSquad(saveId: string, leagueSlug: string, clubSlug: string): Promise<Squad | null> {
     const file = Bun.file(squadPath(saveId, leagueSlug, clubSlug));
     if (!(await file.exists())) return null;
-    return file.json() as Promise<Squad>;
+    // Inject leagueSlug from the path — squad files don't store it, but downstream
+    // (resolveSquadId, transfer persistence) relies on it. Mirrors listAllSquads.
+    const raw = (await file.json()) as Squad;
+    return { ...raw, leagueSlug };
   }
 
   async writeSquad(saveId: string, leagueSlug: string, clubSlug: string, squad: Squad): Promise<void> {
@@ -171,7 +174,8 @@ export class FileSystemDAL implements ISaveDAL {
     const glob = new Bun.Glob("*.json");
     const squads: Squad[] = [];
     for await (const path of glob.scan(dir)) {
-      squads.push((await Bun.file(`${dir}/${path}`).json()) as Squad);
+      const raw = (await Bun.file(`${dir}/${path}`).json()) as Squad;
+      squads.push({ ...raw, leagueSlug });
     }
     return squads;
   }

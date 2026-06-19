@@ -1,5 +1,8 @@
 import { randomUUID } from "crypto";
-import { saveService } from "@/backend/SaveService";
+import { saveService, SaveService } from "@/backend/SaveService";
+import { FileSystemDAL } from "@/backend/dal/FileSystemDAL";
+import { BufferingSaveDAL } from "@/backend/dal/BufferingSaveDAL";
+import { applyRandomStartKit } from "@/backend/startKits";
 import { executeTransferFee } from "@/backend/FinancialService";
 import type { LeagueTeam, Squad } from "@/types/playerTypes";
 import type { StoredDayLog, TrainingEvent, RestEvent } from "@/types/dayLogTypes";
@@ -65,63 +68,87 @@ async function getLeagueData(): Promise<LeagueDataEntry[]> {
   return _leagueDataCache;
 }
 
-export const advanceDayRoutes = {
-  "/api/advance-day/:saveId": async (req: Request & { params: Record<string, string> }) => {
-    if (req.method !== "POST") {
-      return Response.json({ error: "method not allowed" }, { status: 405 });
-    }
+type AdvanceDayOutcome =
+  | { ok: false; status: number; error: string }
+  | { ok: true; payload: Record<string, unknown> };
 
-    const auth = requireSaveOwner(req, req.params.saveId!);
-    if (auth instanceof Response) return auth;
+/**
+ * Pre-simulate the world from the earliest league's kickoff up to the player's
+ * season start.
+ *
+ * When a save is created, calendars are generated for ALL leagues but currentDate
+ * is set to the player's league start. Leagues that kick off earlier (e.g. the
+ * Brazilian season starts months before the European one) therefore have unplayed
+ * fixtures sitting in the past. This runs the FULL daily pipeline — matches, AI
+ * training/rest, the transfer market, finances, day logs — exactly as a normal day
+ * advance would, so the world is genuinely alive when the player begins.
+ *
+ * To avoid the per-day disk churn (re-reading/writing every squad for ~130 days),
+ * the whole catch-up runs against a BufferingSaveDAL: every read is cached and every
+ * write is held in memory, then flushed to disk once at the end. The on-disk
+ * currentDate is only mutated by that flush, so an interrupted run leaves a clean
+ * (un-caught-up) save rather than a half-written world.
+ *
+ * Idempotent enough for safety: if worldStart >= playerStart there is nothing to do.
+ */
+export async function presimulatePreStart(
+  saveId: string,
+): Promise<{ days: number; leagues: string[] }> {
+  const buffer = new BufferingSaveDAL(new FileSystemDAL());
+  const service = new SaveService(buffer);
 
-    // ── Parse body ──────────────────────────────────────────────────────────
-    let playedMatchOverride: PlayedMatchRecording | null = null;
-    const rawBody = await req.text();
-    if (rawBody) {
-      let parsed: { playedMatch?: PlayedMatchRecording } | null = null;
-      try {
-        parsed = JSON.parse(rawBody) as { playedMatch?: PlayedMatchRecording };
-      } catch {
-        return Response.json({ error: "invalid JSON body" }, { status: 400 });
-      }
+  const meta = await service.getMeta(saveId);
+  if (!meta?.currentDate) return { days: 0, leagues: [] };
+  const activeLeagues = meta.activeLeagues ?? [];
+  if (activeLeagues.length === 0) return { days: 0, leagues: [] };
 
-      if (parsed?.playedMatch !== undefined) {
-        const pm = parsed.playedMatch;
-        const pe = pm?.playerEnergy;
-        const peOk =
-          pe &&
-          typeof pe === "object" &&
-          pm?.playerStats &&
-          Object.keys(pm.playerStats).every(
-            (id) => typeof (pe as Record<string, unknown>)[id] === "number",
-          );
-        if (
-          !pm ||
-          typeof pm.fixtureId !== "string" ||
-          !pm.score ||
-          typeof pm.score.home !== "number" ||
-          typeof pm.score.away !== "number" ||
-          !pm.teamStats?.home ||
-          !pm.teamStats?.away ||
-          !pm.playerStats ||
-          !pm.playerRatings ||
-          !peOk ||
-          typeof pm.durationMs !== "number"
-        ) {
-          return Response.json(
-            { error: "playedMatch payload failed validation — refusing to simulate headlessly" },
-            { status: 400 },
-          );
-        }
-        playedMatchOverride = pm;
-      }
-    }
+  const playerStart = meta.currentDate;
+  const worldStart = activeLeagues.reduce(
+    (earliest, l) => (l.start < earliest ? l.start : earliest),
+    playerStart,
+  );
+  if (worldStart >= playerStart) return { days: 0, leagues: [] };
 
+  // Rewind the world (in the buffer only) to the earliest kickoff, then run the
+  // full daily pipeline forward until we reach the player's start date.
+  await service.updateMeta(saveId, { currentDate: worldStart });
+
+  let days = 0;
+  for (let guard = 0; guard < 2000; guard++) {
+    const current = (await service.getMeta(saveId))?.currentDate;
+    if (!current || current >= playerStart) break;
+    const outcome = await advanceOneDay(service, saveId);
+    if (!outcome.ok) break;
+    days++;
+  }
+
+  await buffer.flush();
+
+  return {
+    days,
+    leagues: activeLeagues.filter((l) => l.start < playerStart).map((l) => l.leagueSlug),
+  };
+}
+
+/**
+ * Advance a single in-game day for one save: simulate the day's fixtures, train/rest
+ * non-playing teams, tick the transfer market, apply finances, roll the season over
+ * if it ended, and persist everything — all through the supplied `service`.
+ *
+ * The `service` param is named `saveService` so the body reads identically to the
+ * original route handler; the daily route passes the real singleton, while the
+ * pre-season catch-up passes a buffered service. Returns a result the caller maps
+ * to an HTTP response.
+ */
+export async function advanceOneDay(
+  saveService: SaveService,
+  saveId: string,
+  playedMatchOverride: PlayedMatchRecording | null = null,
+): Promise<AdvanceDayOutcome> {
     // ── Load core state ──────────────────────────────────────────────────────
-    const saveId = req.params.saveId!;
     const meta = await saveService.getMeta(saveId);
-    if (!meta) return Response.json({ error: "save not found" }, { status: 404 });
-    if (!meta.currentDate) return Response.json({ error: "save has no currentDate" }, { status: 400 });
+    if (!meta) return { ok: false, status: 404, error: "save not found" };
+    if (!meta.currentDate) return { ok: false, status: 400, error: "save has no currentDate" };
 
     const currentDate = meta.currentDate;
     const nextDate = addOneDay(currentDate);
@@ -212,10 +239,11 @@ export const advanceDayRoutes = {
     }
 
     if (playedMatchOverride) {
-      return Response.json(
-        { error: "playedMatch fixture does not match today's calendar or was already consumed" },
-        { status: 400 },
-      );
+      return {
+        ok: false,
+        status: 400,
+        error: "playedMatch fixture does not match today's calendar or was already consumed",
+      };
     }
 
     // ── Aggregate development messages for user's club ────────────────────────
@@ -431,6 +459,7 @@ export const advanceDayRoutes = {
           isPlayerClub: isSellerPlayer,
         },
         tx.fee,
+        saveService,
       );
 
       const transferId = randomUUID();
@@ -683,12 +712,85 @@ export const advanceDayRoutes = {
 
     const resolved = await saveService.resolveDayLog(saveId, currentDate);
     const transferEvents = (resolved?.events ?? []).filter((e) => e.kind === "transfer");
-    return Response.json({
-      ...dayLog,
-      events: [...dayLog.events, ...transferEvents],
-      newDate: updatedMeta.currentDate,
-      ...(seasonEnded ? { seasonEnded: true as const, archiveYear } : {}),
-    });
+    return {
+      ok: true,
+      payload: {
+        ...dayLog,
+        events: [...dayLog.events, ...transferEvents],
+        newDate: updatedMeta.currentDate,
+        ...(seasonEnded ? { seasonEnded: true as const, archiveYear } : {}),
+      },
+    };
+}
+
+export const advanceDayRoutes = {
+  "/api/saves/:saveId/presimulate": async (req: Request & { params: Record<string, string> }) => {
+    if (req.method !== "POST") {
+      return Response.json({ error: "method not allowed" }, { status: 405 });
+    }
+    const auth = requireSaveOwner(req, req.params.saveId!);
+    if (auth instanceof Response) return auth;
+    // Apply a pre-computed start kit (instant). The live full-pipeline catch-up
+    // (presimulatePreStart) is reserved for the offline kit generator — running it
+    // here would block for minutes.
+    const result = await applyRandomStartKit(req.params.saveId!);
+    return Response.json(result);
+  },
+
+  "/api/advance-day/:saveId": async (req: Request & { params: Record<string, string> }) => {
+    if (req.method !== "POST") {
+      return Response.json({ error: "method not allowed" }, { status: 405 });
+    }
+
+    const auth = requireSaveOwner(req, req.params.saveId!);
+    if (auth instanceof Response) return auth;
+
+    // ── Parse body ──────────────────────────────────────────────────────────
+    let playedMatchOverride: PlayedMatchRecording | null = null;
+    const rawBody = await req.text();
+    if (rawBody) {
+      let parsed: { playedMatch?: PlayedMatchRecording } | null = null;
+      try {
+        parsed = JSON.parse(rawBody) as { playedMatch?: PlayedMatchRecording };
+      } catch {
+        return Response.json({ error: "invalid JSON body" }, { status: 400 });
+      }
+
+      if (parsed?.playedMatch !== undefined) {
+        const pm = parsed.playedMatch;
+        const pe = pm?.playerEnergy;
+        const peOk =
+          pe &&
+          typeof pe === "object" &&
+          pm?.playerStats &&
+          Object.keys(pm.playerStats).every(
+            (id) => typeof (pe as Record<string, unknown>)[id] === "number",
+          );
+        if (
+          !pm ||
+          typeof pm.fixtureId !== "string" ||
+          !pm.score ||
+          typeof pm.score.home !== "number" ||
+          typeof pm.score.away !== "number" ||
+          !pm.teamStats?.home ||
+          !pm.teamStats?.away ||
+          !pm.playerStats ||
+          !pm.playerRatings ||
+          !peOk ||
+          typeof pm.durationMs !== "number"
+        ) {
+          return Response.json(
+            { error: "playedMatch payload failed validation — refusing to simulate headlessly" },
+            { status: 400 },
+          );
+        }
+        playedMatchOverride = pm;
+      }
+    }
+
+    const outcome = await advanceOneDay(saveService, req.params.saveId!, playedMatchOverride);
+    if (!outcome.ok) return Response.json({ error: outcome.error }, { status: outcome.status });
+    return Response.json(outcome.payload);
   },
 
   "/api/saves/:saveId/days/:date": async (

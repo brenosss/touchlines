@@ -131,6 +131,8 @@
     "confirmSelection": "Confirm Selection",
     "startCareer": "Start Career",
     "creatingSeave": "Creating Save...",
+    "preparingTitle": "Preparing your world",
+    "preparingSubtitle": "Simulating the leagues that kicked off before your season so the tables are up to date when you start…",
     "startDate": "Start Date",
     "creator": "Creator",
     "lastUpdated": "Last Updated",
@@ -227,10 +229,13 @@
       "us": "American"
     },
     "dataSourceTerminal": "Data Source Terminal",
-    "selectDatabaseTitle": "Select Database",
+    "selectDatabaseTitle": "Select",
     "databaseDescription": "Choose your data source. Each database contains different player rosters, ratings, and competition structures.",
     "recommended": "Recommended",
     "soon": "Soon",
+    "countriesStat": "Countries",
+    "moreDatabasesSoon": "More databases coming soon",
+    "createDatabase": "Create a new database",
     "databaseContents": "Database Contents",
     "totalCountries": "Total Countries",
     "playableCountries": "Playable Countries",
@@ -375,7 +380,9 @@
     "language": "Language",
     "languageDescription": "Choose the language used across the game.",
     "english": "English",
-    "portugueseBrazil": "Português (Brasil)"
+    "portugueseBrazil": "Português (Brasil)",
+    "mainMenu": "Main Menu",
+    "mainMenuDescription": "Return to the menu to load a different save."
   },
   "status": {
     "budget": "Budget",

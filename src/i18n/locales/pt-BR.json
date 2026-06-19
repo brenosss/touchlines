@@ -226,11 +226,16 @@
     "confirmSelection": "Confirmar Seleção",
     "startCareer": "Começar Carreira",
     "creatingSeave": "Criando Jogo...",
+    "preparingTitle": "Preparando seu mundo",
+    "preparingSubtitle": "Simulando as ligas que começaram antes da sua temporada para que as tabelas estejam atualizadas quando você começar…",
     "dataSourceTerminal": "Terminal de Fonte de Dados",
-    "selectDatabaseTitle": "Selecionar Banco de Dados",
+    "selectDatabaseTitle": "Selecionar",
     "databaseDescription": "Escolha sua fonte de dados. Cada banco de dados contém diferentes elencos de jogadores, classificações e estruturas de competição.",
     "recommended": "Recomendado",
     "soon": "Em Breve",
+    "countriesStat": "Países",
+    "moreDatabasesSoon": "Mais bancos de dados em breve",
+    "createDatabase": "Criar um novo banco de dados",
     "databaseContents": "Conteúdo do Banco de Dados",
     "totalCountries": "Total de Países",
     "playableCountries": "Países Jogáveis",
@@ -375,7 +380,9 @@
     "language": "Idioma",
     "languageDescription": "Escolha o idioma usado em todo o jogo.",
     "english": "English",
-    "portugueseBrazil": "Português (Brasil)"
+    "portugueseBrazil": "Português (Brasil)",
+    "mainMenu": "Menu Principal",
+    "mainMenuDescription": "Volte ao menu para carregar outro jogo salvo."
   },
   "status": {
     "budget": "Orçamento",

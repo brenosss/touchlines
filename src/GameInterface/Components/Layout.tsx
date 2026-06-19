@@ -51,7 +51,11 @@ export function Layout({ children }: { children: ReactNode }) {
         <InboxScreen onClose={() => setIsInboxOpen(false)} />
       </Modal>
 
-      <SettingsOverlay open={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} />
+      <SettingsOverlay
+        open={isSettingsOpen}
+        onClose={() => setIsSettingsOpen(false)}
+        onExitToMenu={() => { window.location.href = "/start"; }}
+      />
 
       {dayLog && (
         <DaySummaryModal

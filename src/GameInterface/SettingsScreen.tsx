@@ -1,7 +1,7 @@
 import "flag-icons/css/flag-icons.min.css";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { X, Check, LogOut } from "lucide-react";
+import { X, Check, LogOut, Home } from "lucide-react";
 import { useLanguage } from "@/i18n/LanguageProvider";
 import { SUPPORTED_LANGUAGES, type SupportedLanguage } from "@/i18n/i18n";
 import { fetchCurrentUser, logout, type CurrentUser } from "@/GameInterface/AuthGate";
@@ -9,9 +9,11 @@ import { fetchCurrentUser, logout, type CurrentUser } from "@/GameInterface/Auth
 interface SettingsOverlayProps {
   open: boolean;
   onClose: () => void;
+  /** When provided, shows a "Main Menu" action that returns to the save-selection screen. */
+  onExitToMenu?: () => void;
 }
 
-export function SettingsOverlay({ open, onClose }: SettingsOverlayProps) {
+export function SettingsOverlay({ open, onClose, onExitToMenu }: SettingsOverlayProps) {
   const { t } = useTranslation();
   const { language, setLanguage } = useLanguage();
   const [user, setUser] = useState<CurrentUser | null>(null);
@@ -63,6 +65,22 @@ export function SettingsOverlay({ open, onClose }: SettingsOverlayProps) {
             />
           ))}
         </div>
+
+        {onExitToMenu && (
+          <div className="mt-10 pt-6 border-t border-border">
+            <button
+              type="button"
+              onClick={onExitToMenu}
+              className="w-full flex items-center justify-center gap-2 px-5 py-3 rounded-lg border border-border bg-card/40 text-sm font-semibold text-muted-foreground hover:text-foreground hover:bg-card transition-colors cursor-pointer"
+            >
+              <Home className="w-4 h-4" />
+              {t("settings.mainMenu")}
+            </button>
+            <p className="mt-2 text-xs text-center text-muted-foreground">
+              {t("settings.mainMenuDescription")}
+            </p>
+          </div>
+        )}
 
         {user && (
           <div className="mt-10 pt-6 border-t border-border flex items-center justify-between gap-4">

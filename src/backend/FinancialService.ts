@@ -9,7 +9,7 @@
  * directly from route handlers or domain functions.
  */
 
-import { saveService } from "@/backend/SaveService";
+import { saveService, SaveService } from "@/backend/SaveService";
 import type { SaveMeta } from "@/backend/SaveService";
 import type { Squad, RosterPlayer } from "@/types/playerTypes";
 import { Player } from "@/Domain/Player";
@@ -101,6 +101,7 @@ export async function executeTransferFee(
   buyer: ClubRef,
   seller: ClubRef,
   fee: number,
+  service: SaveService = saveService,
 ): Promise<SaveMeta> {
   const squadSaves: Promise<void>[] = [];
 
@@ -108,7 +109,7 @@ export async function executeTransferFee(
   if (buyer.squad.finances) {
     const currentBudget = buyer.squad.finances.budget ?? 0;
     squadSaves.push(
-      saveService.saveSquad(saveId, buyer.leagueSlug, buyer.clubSlug, {
+      service.saveSquad(saveId, buyer.leagueSlug, buyer.clubSlug, {
         ...buyer.squad,
         finances: { ...buyer.squad.finances, budget: Math.max(0, currentBudget - fee) },
       }),
@@ -119,7 +120,7 @@ export async function executeTransferFee(
   if (seller.squad.finances) {
     const currentBudget = seller.squad.finances.budget ?? 0;
     squadSaves.push(
-      saveService.saveSquad(saveId, seller.leagueSlug, seller.clubSlug, {
+      service.saveSquad(saveId, seller.leagueSlug, seller.clubSlug, {
         ...seller.squad,
         finances: {
           ...seller.squad.finances,
