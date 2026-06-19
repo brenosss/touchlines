@@ -52,6 +52,7 @@ export function teamLineup(raw: PlayerStatsRecord, role: PlayerRole): PlayerStat
 
       // ── Tackling ────────────────────────────────────────────────────
       tackleChance: 0.1 + raw.tackling * 0.07, // ~0.17–0.80
+      tackling:     raw.tackling / 10,         // 0..1 floorless — symmetric with withBall.dribbling for 1v1 duels
 
       // ── Interception (pressing awareness + vision) ──────────────────
       interceptionChance: 0.05 + raw.pressing * 0.05 + raw.vision * 0.02, // ~0.17–0.75

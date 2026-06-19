@@ -40,8 +40,6 @@ export const THROUGH_BALL_CONFIG = {
   W_RACE: 0.35,
   /** Open space — derived from the crowd grid. */
   W_SPACE: 0.20,
-  /** Goal threat — re-uses pass.md goal-proximity formula. */
-  W_GOAL: 0.15,
   /** Passer skill — vision + passingSkill blend. */
   W_SKILL: 0.10,
   /**
@@ -60,6 +58,23 @@ export const THROUGH_BALL_CONFIG = {
   W_LANE_RISK: 0.10,
   /** Offside risk — soft penalty for cells past offside that the *intended runner* couldn't legally reach. */
   W_OFFSIDE: 0.05,
+
+  /**
+   * Goal-threat BUFF — multiplicative reward, NOT an additive weight and NOT a
+   * penalty. Final cell score = viability × (1 + GOAL_THREAT_BUFF × goalThreat),
+   * where goalThreat ∈ [0,1] blends goal proximity + open shooting angle.
+   *
+   * Why a buff and not a penalty: we sometimes WANT a pure progression ball into
+   * open space with no immediate goal threat (e.g. springing a runner from
+   * midfield). Penalising the bad-angle corner would kill those plays. Instead
+   * we leave low-threat cells at their full viability and *lift* the cells that
+   * also create a genuine goal threat above them. At GOAL_THREAT_BUFF = 0.6 a
+   * cell with perfect goal threat (1.0) scores 1.6× a same-viability cell with
+   * zero threat — enough to flip a central, good-angle cell ahead of a clean but
+   * dead-corner channel, without ever pushing a no-threat progression ball below
+   * the selection threshold.
+   */
+  GOAL_THREAT_BUFF: 0.6,
 
   // ── Path-clearness sampling ───────────────────────────────────────────────
   /** Y-axis cell band around the cell row to sample for forward-path defenders. */
@@ -94,7 +109,7 @@ export const THROUGH_BALL_CONFIG = {
 
   // ── Pass-error model (Phase 3) ────────────────────────────────────────────
   /** Yards — std-dev radius of landing-point Gaussian noise at passingSkill = 0. */
-  MAX_THROUGH_BALL_ERROR: 6,
+  MAX_THROUGH_BALL_ERROR: 3,
 
   // ── Phase 4 chase commit ──────────────────────────────────────────────────
   /** Maximum chasers committed per team. */

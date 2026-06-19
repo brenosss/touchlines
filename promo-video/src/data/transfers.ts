@@ -1,5 +1,5 @@
 // Plausible transfer rows for Scene 4. Uses real player IDs and clubs
-// from the FutSim dataset where possible.
+// from the TouchLines dataset where possible.
 
 export type TransferStatus = "accepted" | "pending" | "negotiating" | "rejected";
 

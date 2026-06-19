@@ -14,7 +14,7 @@ export async function logLoginCodeEmail(email: string, code: string): Promise<vo
     timestamp: new Date().toISOString(),
     email,
     code,
-    subject:   "Your FutSim login code",
+    subject:   "Your TouchLines login code",
     body:      `Your login code is ${code}. It expires in 10 minutes.`,
   };
 

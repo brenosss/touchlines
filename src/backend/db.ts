@@ -4,7 +4,7 @@ import { mkdirSync } from "fs";
 const DATA_DIR = new URL("../Data", import.meta.url).pathname;
 mkdirSync(DATA_DIR, { recursive: true });
 
-export const db = new Database(`${DATA_DIR}/futsim.db`);
+export const db = new Database(`${DATA_DIR}/touchlines.db`);
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS users (

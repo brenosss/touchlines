@@ -17,9 +17,9 @@ import type { GamePlayer, GameState, TeamIntent } from '@/GameEngine/types';
 import { normalizeGamePlayers } from '@/GameEngine/Domain/RuntimeLineup';
 import { PASS_CONFIG } from '@/GameEngine/Configs/PassConfig';
 import { getTeamPassConfig, getTeamWidth } from '@/GameEngine/Configs/AttackConfig';
-import { applyPassIntent } from '@/GameEngine/Configs/IntentConfig';
+import { applyPassIntent, getPassTargetBias } from '@/GameEngine/Configs/IntentConfig';
 import { computeOpenAngle, MAX_OPEN_ANGLE } from '@/GameEngine/Infrastructure/ActionOutcomes';
-import { PITCH_LENGTH } from '@/GameEngine/Domain/pitch';
+import { PITCH_LENGTH, PITCH_WIDTH } from '@/GameEngine/Domain/pitch';
 
 export interface PassLaneInfo {
   toId: number;
@@ -30,6 +30,13 @@ export interface PassLaneInfo {
   open: boolean;
   /** 0..1 total pass score — higher is better */
   score: number;
+  /**
+   * True when this pass earned a positive far-flank (switch-of-play) bonus.
+   * Derived generically from the active intent's `passTarget` descriptor, never
+   * by naming an intent — so the startPass emission site can count switches
+   * without re-deriving the geometry.
+   */
+  switchPass: boolean;
 }
 
 // ── Scoring components ────────────────────────────────────────────────────────
@@ -186,6 +193,25 @@ function getWidthScore(_receiver: GamePlayer): number {
   return 0;
 }
 
+/**
+ * Far-flank reward — 0..1 for a receiver on the OPPOSITE side of the pitch
+ * (relative to y-centre) from the holder. Ramps from 0 at the centre line to
+ * 1 at the far touchline. Returns 0 when the receiver is on the holder's own
+ * side, so it only rewards genuine switches of play.
+ *
+ * Generic geometric primitive — the consumer (scorePassToReceiverBreakdown)
+ * applies it whenever an intent declares a `far_flank` passTarget bias, never
+ * by naming a specific intent.
+ */
+function getFarFlankScore(holder: GamePlayer, receiver: GamePlayer): number {
+  const holderFromCentre   = holder.y - PITCH_WIDTH / 2;
+  const receiverFromCentre = receiver.y - PITCH_WIDTH / 2;
+  if (holderFromCentre === 0) return 0;
+  const onFarSide = Math.sign(receiverFromCentre) === -Math.sign(holderFromCentre);
+  if (!onFarSide) return 0;
+  return Math.min(1, Math.abs(receiverFromCentre) / (PITCH_WIDTH / 2));
+}
+
 // ── Public API ────────────────────────────────────────────────────────────────
 
 /**
@@ -212,6 +238,7 @@ export interface PassBreakdown {
   baseScore:          number;
   playerModifier:     number;
   tacticalModifier:   number;
+  passTargetBonus:    number;
   score:              number;
 }
 
@@ -253,11 +280,20 @@ export function scorePassToReceiverBreakdown(
   const tacticalModifier =
     getWidthScore(receiver) * PASS_CONFIG.WIDTH_PREFERENCE_WEIGHT;
 
+  // Additive pass-target bias — declared by the intent's passTarget descriptor
+  // and resolved generically here. switch_play declares { kind: 'far_flank' };
+  // any future intent reusing this kind needs zero changes to this consumer.
+  const passTargetBias = getPassTargetBias(intent);
+  let passTargetBonus = 0;
+  if (passTargetBias && passTargetBias.kind === 'far_flank') {
+    passTargetBonus = getFarFlankScore(holder, receiver) * passTargetBias.weight;
+  }
+
   return {
     laneScore, progressScore, receiverSpaceScore,
     distancePenalty, goalProximityBonus, visionRangePenalty,
-    baseScore, playerModifier, tacticalModifier,
-    score: Math.max(0, baseScore + playerModifier + tacticalModifier),
+    baseScore, playerModifier, tacticalModifier, passTargetBonus,
+    score: Math.max(0, baseScore + playerModifier + tacticalModifier + passTargetBonus),
   };
 }
 
@@ -284,13 +320,14 @@ export function evaluatePassLanes(
   const cfg     = { ...baseCfg, ...applyPassIntent(baseCfg, intent) };
 
   return teammates.map(receiver => {
-    const score = scorePassToReceiver(holder, receiver, opponents, intent);
+    const bd = scorePassToReceiverBreakdown(holder, receiver, opponents, intent);
     return {
-      toId:  receiver.id,
-      toX:   receiver.x,
-      toY:   receiver.y,
-      open:  score >= cfg.MIN_PASS_SCORE,
-      score,
+      toId:       receiver.id,
+      toX:        receiver.x,
+      toY:        receiver.y,
+      open:       bd.score >= cfg.MIN_PASS_SCORE,
+      score:      bd.score,
+      switchPass: bd.passTargetBonus > 0,
     };
   });
 }

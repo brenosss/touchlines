@@ -19,7 +19,7 @@ export const THEME = {
   textMuted: "rgba(248,250,252,0.65)",
 } as const;
 
-// Pitch dimensions match the FutSim engine: 115 × 74 yards.
+// Pitch dimensions match the TouchLines engine: 115 × 74 yards.
 export const PITCH = {
   lengthYd: 115,
   widthYd: 74,

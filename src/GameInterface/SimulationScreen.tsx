@@ -5,7 +5,6 @@ import { simulateMatch } from "@/GameEngine/Domain/SimulateMatch";
 import type { MatchResult } from "@/GameEngine/Domain/SimulateMatch";
 import { autoLineupDefaultFormation } from "@/Domain/advanceDay/matchSimulationLineups";
 import { DEFAULT_SIM_FORMATION_ID, formationForSimId } from "@/Domain/matchFormations";
-import { useGameSave } from "@/GameInterface/GameSaveProvider";
 import { clubSlugFromSquadId, squadIdToClubSlugMap } from "@/backend/squadIdResolve";
 
 function standingClubFileSlug(squadId: string, leagueSlug: string, leagues: LeagueData[]): string {
@@ -14,8 +13,8 @@ function standingClubFileSlug(squadId: string, leagueSlug: string, leagues: Leag
   return clubSlugFromSquadId(squadId, leagueSlug, m);
 }
 
-async function fetchSquad(saveId: string, league: string, club: string): Promise<Squad> {
-  const res = await fetch(`/api/saves/${saveId}/squad/${league}/${club}`);
+async function fetchSquad(league: string, club: string): Promise<Squad> {
+  const res = await fetch(`/api/debug/squad/${league}/${club}`);
   if (!res.ok) throw new Error(`Failed to load ${club}`);
   return res.json() as Promise<Squad>;
 }
@@ -240,7 +239,6 @@ function ResultPanel({
 }
 
 export function SimulationScreen() {
-  const { session } = useGameSave();
   const [leagues, setLeagues] = useState<LeagueData[]>([]);
   const [loadingLeagues, setLoadingLeagues] = useState(true);
   const [teamA, setTeamA] = useState<{ league: string; club: string } | null>(null);
@@ -276,16 +274,15 @@ export function SimulationScreen() {
   }, []);
 
   async function runSimulation() {
-    if (!teamA || !teamB || !session) return;
+    if (!teamA || !teamB) return;
     setSimulating(true);
     setError(null);
     setResult(null);
 
     try {
-      const saveId = session.saveId;
       const [squadA, squadB] = await Promise.all([
-        fetchSquad(saveId, teamA.league, teamA.club),
-        fetchSquad(saveId, teamB.league, teamB.club),
+        fetchSquad(teamA.league, teamA.club),
+        fetchSquad(teamB.league, teamB.club),
       ]);
 
       const formation = formationForSimId(DEFAULT_SIM_FORMATION_ID);

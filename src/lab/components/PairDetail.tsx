@@ -37,6 +37,7 @@ export function PairDetail({ result, aId, bId, labelFor }: Props) {
     { stat: "Through balls",     key: "avgThroughBalls" },
     { stat: "TB completion%",    key: "throughBallCompletionPct" },
     { stat: "Loose balls won",   key: "avgLooseBallsWon" },
+    { stat: "Switch passes",     key: "avgSwitchPlays" },
     { stat: "Avg tackles",       key: "avgTackles" },
     { stat: "Avg intercept",     key: "avgInterceptions" },
     { stat: "Dribbles won",      key: "avgDribblesWon" },

@@ -107,6 +107,7 @@ export interface TeamRawStats {
   throughBallsLostInRace: number;
   throughBallsLostInDuel: number;
   looseBallsWon: number;
+  switchPlays: number;
 }
 
 export interface PairRaw {
@@ -146,6 +147,8 @@ export interface PerMatchView {
   throughBallCompletionPct: number;
   /** Loose balls won per match. */
   avgLooseBallsWon: number;
+  /** Switch-of-play passes played per match. */
+  avgSwitchPlays: number;
 }
 
 export interface PairResult {
@@ -185,6 +188,7 @@ export interface VariantSummary {
   avgThroughBalls: number;
   throughBallCompletionPct: number;
   avgLooseBallsWon: number;
+  avgSwitchPlays: number;
 }
 
 export interface ScenarioResult {

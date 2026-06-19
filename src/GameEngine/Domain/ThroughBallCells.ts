@@ -128,11 +128,16 @@ function goalThreatScore(holder: GamePlayer, cx: number, cy: number): number {
   const dist  = Math.abs(goalX - cx);
   if (dist > PASS_CONFIG.GOAL_PROXIMITY_HORIZON) return 0;
   const proximity  = 1 - dist / PASS_CONFIG.GOAL_PROXIMITY_HORIZON;
-  const distFactor = proximity * proximity;
   const angle      = computeOpenAngle(cx, cy, goalX);
   const angleFac   = Math.min(1, angle / MAX_OPEN_ANGLE);
-  // Angle gated by proximity for consistency with PassLanes.getGoalProximityBonus.
-  return distFactor * 0.35 + angleFac * proximity * 0.65;
+  // Angle GATES the whole score; proximity only modulates within angled
+  // positions. A ball into the byline corner is geometrically close to the goal
+  // line but has ~no shooting angle — it is NOT a goal threat and must score
+  // near 0, otherwise the multiplicative goal-threat buff would pull through-ball
+  // targets into the dead corner (raw proximity used to grant 0.35 there
+  // regardless of angle). With this form the byline corner ≈ 0, the penalty spot
+  // ≈ 0.7, and a square ball across the open goal mouth ≈ 1.0.
+  return angleFac * (0.4 + 0.6 * proximity);
 }
 
 /**
@@ -344,16 +349,31 @@ export function enumerateCandidateCells(
       const offsideRisk = offsideRiskPenalty(holder, bestAttacker, offsideLine);
 
       const cfg = THROUGH_BALL_CONFIG;
-      const raw =
+      // Viability — "can we win this ball cleanly and progress?" race + space +
+      // skill + path, minus the lane/offside penalties. Lower-clamped to 0 but
+      // NOT upper-clamped: a wide-open channel can saturate every viability term
+      // to ~1.0, so clamping here would erase the discriminator between two
+      // equally-open cells. Goal threat is applied as a multiplicative BUFF, not
+      // an additive term, so a pure-progression play into open space keeps its
+      // full viability while a cell that also creates a real goal threat gets
+      // lifted above it. We never penalise a low-threat cell — we only reward a
+      // high-threat one.
+      const viability =
         raceScore  * cfg.W_RACE        +
         spaceScore * cfg.W_SPACE       +
-        goalScore  * cfg.W_GOAL        +
         skillScore * cfg.W_SKILL       +
         pathScore  * cfg.W_PATH        -
         laneRisk   * cfg.W_LANE_RISK   -
         offsideRisk * cfg.W_OFFSIDE;
 
-      const score = Math.max(0, Math.min(1, raw));
+      // Goal threat is only worth buffing on a ball we actually win first — a
+      // cell the defender/GK reaches before our runner is a turnover, no matter
+      // how dangerous the spot would be. Gate the buff by raceScore so a lost
+      // race earns no goal lift (otherwise a hopeless ball into the goal mouth,
+      // collected by the keeper, would outrank a clean channel ball the runner
+      // wins). This is still a buff, never a penalty: low threat or lost race
+      // simply leaves the cell at its full viability.
+      const score = Math.max(0, viability) * (1 + cfg.GOAL_THREAT_BUFF * goalScore * raceScore);
 
       survivors.push({
         col: c, row: r, x: cx, y: cy, score,

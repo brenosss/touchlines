@@ -53,6 +53,7 @@ const PROMO_OVERLAYS: DebugOverlays = {
   interceptionCorridors: false,
   marking: false,
   throughBallCells: false,
+  switchPlay: false,
 };
 
 // URL params.

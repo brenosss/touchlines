@@ -97,17 +97,44 @@ In all three cases, both teams snap into their formation's `_Attack` / `_Defend`
 
 ## Cell Scoring
 
-Each grid cell `(x, y)` (centre of a CrowdGrid cell) is scored:
+Each grid cell `(x, y)` (centre of a CrowdGrid cell) is scored in two stages:
+a **viability** sum, then a **multiplicative goal-threat buff**.
 
 ```
-cellScore =
-    raceMargin    × W_RACE        // 0.40 — primary signal
+viability =
+    raceMargin    × W_RACE        // 0.35 — primary signal
   + spaceQuality  × W_SPACE       // 0.20
-  + goalThreat    × W_GOAL        // 0.15
   + passerSkill   × W_SKILL       // 0.10
+  + pathClear     × W_PATH        // 0.40 — heaviest, TB-only discriminator
   − laneRisk      × W_LANE_RISK   // 0.10
   − offsideRisk   × W_OFFSIDE     // 0.05
+
+cellScore = max(0, viability) × (1 + GOAL_THREAT_BUFF × goalThreat × raceMargin)
 ```
+
+### Goal threat is a BUFF, not a weight or a penalty
+
+`goalThreat` (∈ [0,1], blends goal proximity + open shooting angle) does **not**
+appear in the viability sum. It is applied multiplicatively *after* viability:
+a cell that also creates a genuine goal threat is *lifted* above an
+equal-viability cell that does not. At `GOAL_THREAT_BUFF = 0.6` a perfect-threat
+cell scores up to 1.6× a same-viability zero-threat cell.
+
+Why a buff and not a penalty on bad shooting angles: we sometimes **want** a
+pure progression ball into open space with no immediate goal threat (springing
+a runner from midfield). Penalising the bad-angle corner would kill those
+plays. Instead low-threat cells keep their full viability and good-threat cells
+rise above them.
+
+**The buff is gated by `raceMargin`** (`× goalThreat × raceMargin`). Without
+this gate the buff resurrects lost-race cells — e.g. a goal-mouth cell with a
+wide-open angle (`goalThreat ≈ 0.97`) that the GK reaches first
+(`raceMargin ≈ 0`). Multiplying the buff by the race score zeroes the goal
+lift on any cell we cannot win, so balls-to-the-keeper never top the list.
+
+Note: `viability` is **lower-clamped to 0** but never upper-clamped, so a clean
+high-path channel can exceed raw 1.0 before compression (which handles raw>1.0
+fine).
 
 ### Phase 1 cull (cheap rejects before scoring)
 
@@ -157,15 +184,25 @@ raw on top of the other factors and decisively flips TB ahead of the regular
 pass. In a blocked-channel scenario (`path ≈ 0.3`), the bonus is small and
 the regular pass wins.
 
-### Soft goal-proximity cliff (shared with PassLanes)
+### `goalThreatScore` — angle-gated, proximity-scaled
 
-The old binary cutoff (`if dist > PITCH_LENGTH/3 return 0`) penalised any
-position outside the attacking third even when goal threat was real. Both
-`getGoalProximityBonus` (PassLanes) and `goalThreatScore` (ThroughBallCells)
-now use `PASS_CONFIG.GOAL_PROXIMITY_HORIZON = 55` — same shape, just
-stretched. **The angle component is also gated by proximity** so that a wide
-open angle from 50 yards doesn't translate to a full goal-threat bonus
-(shooting from there is unrealistic). Gate: `angleFactor × proximity × 0.65`.
+`goalThreatScore(holder, cx, cy)` feeds the buff above. It uses
+`PASS_CONFIG.GOAL_PROXIMITY_HORIZON = 55` (shared with PassLanes'
+`getGoalProximityBonus`) for the proximity term, and **gates the whole score by
+the open shooting angle** so a dead byline corner returns ≈ 0 even though it is
+close to goal:
+
+```
+proximity = 1 − dist / GOAL_PROXIMITY_HORIZON      // 0..1, clamped
+angle     = computeOpenAngle(cx, cy, goalX)
+angleFac  = min(1, angle / MAX_OPEN_ANGLE)
+goalThreat = angleFac × (0.4 + 0.6 × proximity)
+```
+
+The angle gate (`angleFac`) is the multiplier, not an additive term: from the
+byline corner `angleFac ≈ 0`, so the cell gets no buff no matter how close it
+sits to the goal line. A central cell with a clean shooting angle keeps the
+full `0.4 + 0.6 × proximity`.
 
 ### Compression to ActionScore
 
@@ -285,11 +322,12 @@ All weights and thresholds live in `ThroughBallConfig.ts`. Notable:
 | `MIN_RUNNER_FORWARD_PROGRESS` | 2 yds | Phase 1 cull — at least one attacker must be this far behind cell in attack dir (forward run required) |
 | `VISION_HORIZON_MIN/MAX` | 25 / 60 yds | Vision-based cull horizon |
 | `MAX_OPP_DENSITY` | 12 | Phase 1 cull — opponent footprint sum (3×3) |
-| `W_RACE` … `W_OFFSIDE` | 0.40, 0.20, 0.15, 0.10, 0.10, 0.05 | Per-cell composite weights |
+| `W_RACE`, `W_SPACE`, `W_SKILL`, `W_PATH`, `W_LANE_RISK`, `W_OFFSIDE` | 0.35, 0.20, 0.10, 0.40, 0.10, 0.05 | Per-cell **viability** weights (additive) |
+| `GOAL_THREAT_BUFF` | 0.6 | Multiplicative goal-threat lift — `score = viability × (1 + BUFF × goalThreat × raceMargin)`. NOT a weight, NOT a penalty |
 | `RACE_FAVOUR_HORIZON` | 1.0 s | Margin where raceScore reaches 1.0 |
 | `RACE_LOSS_HORIZON`   | 1.5 s | Margin where raceScore decays to 0 |
 | `THROUGH_BALL_STRONG_RAW` | 0.9 | `compress()` calibration — raw 0.9 → 0.632 |
-| `MAX_THROUGH_BALL_ERROR` | 6 yds | Std-dev radius of landing-point error at skill = 0 |
+| `MAX_THROUGH_BALL_ERROR` | 3 yds | Scales landing-point Gaussian noise: `sigma = (1 − passingSkill) × MAX / 2`. Halved from 6 → 3 to compress the inter-tier sigma gap so weak-vs-weak loose-ball races land near 50/50 |
 | `SPRINT_ACCEL_BOOST` | 1.5 | Acceleration multiplier on sprint chase |
 | `SPRINT_TOP_BOOST` | 0.5 | Speed multiplier on sprint chase |
 | `MAX_CHASERS_PER_TEAM` | 2 | Top-N committed per team |

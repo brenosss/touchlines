@@ -171,6 +171,7 @@ function perMatchView(t: TeamRawStats, matches: number): PerMatchView {
     avgThroughBalls: r2(t.throughBallsAttempted / matches),
     throughBallCompletionPct: pct(t.throughBallsCompleted, t.throughBallsAttempted),
     avgLooseBallsWon: r2(t.looseBallsWon / matches),
+    avgSwitchPlays: r2(t.switchPlays / matches),
   };
 }
 
@@ -193,6 +194,7 @@ function emptyTotals(): VariantTotals {
     throughBallsAttempted: 0, throughBallsCompleted: 0,
     throughBallsLostInFlight: 0, throughBallsLostInRace: 0,
     throughBallsLostInDuel: 0, looseBallsWon: 0,
+    switchPlays: 0,
     goalsConceded: 0, shotsConceded: 0, xgConceded: 0, assistsConceded: 0,
   };
 }
@@ -219,6 +221,7 @@ function addInto(dst: VariantTotals, src: TeamRawStats, opp: TeamRawStats, draws
   dst.throughBallsLostInRace   += src.throughBallsLostInRace;
   dst.throughBallsLostInDuel   += src.throughBallsLostInDuel;
   dst.looseBallsWon            += src.looseBallsWon;
+  dst.switchPlays              += src.switchPlays;
   dst.goalsConceded   += opp.goals;
   dst.shotsConceded   += opp.shots;
   dst.xgConceded      += opp.xg;
@@ -256,6 +259,7 @@ function summarise(variantId: string, label: string, totals: VariantTotals): Var
     avgThroughBalls: r2(totals.throughBallsAttempted / games),
     throughBallCompletionPct: pct(totals.throughBallsCompleted, totals.throughBallsAttempted),
     avgLooseBallsWon: r2(totals.looseBallsWon / games),
+    avgSwitchPlays: r2(totals.switchPlays / games),
   };
 }
 

@@ -101,6 +101,7 @@ export function getRuntimeLineup(base: PlayerStats, player: Pick<GamePlayer, 'en
       acceleration: base.withoutBall.acceleration * physicalRed,
 
       tackleChance: base.withoutBall.tackleChance * semiRed,
+      tackling: base.withoutBall.tackling * semiRed,
       interceptionChance: base.withoutBall.interceptionChance * semiRed,
     },
   };

@@ -25,7 +25,7 @@ export function isPlayerInRecovery(player: GamePlayer): boolean {
 import { roleEngine } from '@/GameEngine/Domain/roleEngineData';
 import { CARRY_CONFIG } from '@/GameEngine/Configs/CarryConfig';
 import { getTeamCarryConfig } from '@/GameEngine/Configs/AttackConfig';
-import { applyCarryIntent, getShootIntentBonus } from '@/GameEngine/Configs/IntentConfig';
+import { applyCarryIntent, getShootIntentBonus, getExtraCarryLanes } from '@/GameEngine/Configs/IntentConfig';
 import { evaluateDefensiveDecision } from '@/GameEngine/Domain/DefensivePositioning';
 import { evaluateCarryLane, evaluateCarryLaneBreakdown, rot } from '@/GameEngine/Domain/CarryLaneEval';
 import type { CarryLaneBreakdown } from '@/GameEngine/Domain/CarryLaneEval';
@@ -37,7 +37,7 @@ import {
   TACKLE_RANGE, DRIBBLE_ATTEMPT_RANGE, DRIBBLE_MIN_BIAS,
   computeXG, MAX_XG, computeOpenAngle, computeWeightedPressure,
 } from '@/GameEngine/Infrastructure/ActionOutcomes';
-import { PITCH_LENGTH, GOAL_Y_MIN, GOAL_Y_MAX } from '@/GameEngine/Domain/pitch';
+import { PITCH_LENGTH, PITCH_WIDTH, GOAL_Y_MIN, GOAL_Y_MAX } from '@/GameEngine/Domain/pitch';
 import { evaluatePassLanes, scorePassToReceiverBreakdown } from '@/GameEngine/Domain/PassLanes';
 import type { PassBreakdown } from '@/GameEngine/Domain/PassLanes';
 import { enumerateCandidateCells } from '@/GameEngine/Domain/ThroughBallCells';
@@ -193,6 +193,8 @@ interface BestCarryLane {
   rolePenalty: number;
   /** Byline penalty applied (faded by path clearness). */
   bylinePenalty: number;
+  /** Flat additive bonus from an intent's extra carry lane (e.g. switch_play far_flank); 0 for forward lanes. */
+  laneBonus: number;
   /** Score before penalties — equals breakdown.score. */
   rawScore: number;
 }
@@ -227,11 +229,27 @@ function getBestCarryLane(
   const baseDx = tgDx / tgDist;
   const baseDy = tgDy / tgDist;
 
-  const lanes = [
+  const lanes: { dx: number; dy: number; scoreBonus?: number }[] = [
     { dx: baseDx, dy: baseDy },
     rot(baseDx, baseDy, -Math.PI / 6),
     rot(baseDx, baseDy, +Math.PI / 6),
   ];
+
+  // Additive carry lanes declared by the active intent (e.g. switch_play's far_flank).
+  // Resolved generically here — the consumer turns each named primitive into a {dx,dy}
+  // and carries the intent's flat scoreBonus so a soft-biased lateral lane can compete
+  // with, but not always beat, the forward lanes.
+  for (const extra of getExtraCarryLanes(intent)) {
+    if (extra.dir === 'far_flank') {
+      // Lateral lane across the pitch toward the opposite touchline at roughly the
+      // holder's x. Minimal forward component so it reads as a switch, not a drive.
+      const towardFar = player.y < PITCH_WIDTH / 2 ? 1 : -1;
+      const fdx = player.attackDir * 0.2;
+      const fdy = towardFar;
+      const mag = Math.sqrt(fdx * fdx + fdy * fdy);
+      lanes.push({ dx: fdx / mag, dy: fdy / mag, scoreBonus: extra.scoreBonus });
+    }
+  }
 
   let bestLane: BestCarryLane | null = null;
   let bestScore: number = cfg.MIN_TOTAL_SCORE;
@@ -265,11 +283,11 @@ function getBestCarryLane(
       bylinePenalty = t * forwardComp * cfg.BYLINE_MAX_PENALTY * penaltyDamper;
     }
 
-    const score = rawScore - rolePenalty - bylinePenalty;
+    const score = rawScore - rolePenalty - bylinePenalty + (lane.scoreBonus ?? 0);
 
     if (score > bestScore) {
       bestScore = score;
-      bestLane  = { dx: lane.dx, dy: lane.dy, score, breakdown, rolePenalty, bylinePenalty, rawScore };
+      bestLane  = { dx: lane.dx, dy: lane.dy, score, breakdown, rolePenalty, bylinePenalty, laneBonus: lane.scoreBonus ?? 0, rawScore };
     }
   }
 
@@ -317,6 +335,7 @@ interface CarryActionBreakdown {
   playerModifier:  number;
   rolePenalty:     number;
   bylinePenalty:   number;
+  laneBonus:       number;
   rawScore:        number;
   score:           number;
 }
@@ -398,6 +417,7 @@ function evalPass(player: GamePlayer, opponents: GamePlayer[], allPlayers: GameP
       passBreakdown: {
         toId: null, laneScore: 0, progressScore: 0, receiverSpaceScore: 0,
         distancePenalty: 0, goalProximityBonus: 0, visionRangePenalty: 0,
+        passTargetBonus: 0,
         baseScore: 0, playerModifier: 0, tacticalModifier: 0,
         rawScore: 0, score: 0,
       },
@@ -420,7 +440,7 @@ function evalPass(player: GamePlayer, opponents: GamePlayer[], allPlayers: GameP
       : {
           toId: best.toId, laneScore: 0, progressScore: 0, receiverSpaceScore: 0,
           distancePenalty: 0, goalProximityBonus: 0, visionRangePenalty: 0,
-          baseScore: 0, playerModifier: 0, tacticalModifier: 0,
+          baseScore: 0, playerModifier: 0, tacticalModifier: 0, passTargetBonus: 0,
           rawScore: best.score, score: best.score,
         },
   };
@@ -456,6 +476,7 @@ function evalCarry(
       playerModifier:  b.playerModifier,
       rolePenalty:     lane.rolePenalty,
       bylinePenalty:   lane.bylinePenalty,
+      laneBonus:       lane.laneBonus,
       rawScore:        lane.rawScore,
       score:           lane.score,
     },
@@ -580,6 +601,7 @@ function decideBallHolder(
     const passBd    = ps.passBreakdown    ?? {
       toId: null, laneScore: 0, progressScore: 0, receiverSpaceScore: 0,
       distancePenalty: 0, goalProximityBonus: 0, visionRangePenalty: 0,
+      passTargetBonus: 0,
       baseScore: 0, playerModifier: 0, tacticalModifier: 0,
       rawScore: 0, score: 0,
     };

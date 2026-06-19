@@ -1,4 +1,4 @@
-# FutSim Engine MCP Server
+# TouchLines Engine MCP Server
 
 A stdio-based [Model Context Protocol](https://modelcontextprotocol.io) server that
 loads a debug snapshot (produced by `TestScreen` → `POST /api/debug/snapshot`) and
@@ -23,7 +23,7 @@ Add to `.mcp.json` at the repo root:
 ```json
 {
   "mcpServers": {
-    "futsim-engine": {
+    "touchlines-engine": {
       "command": "bun",
       "args": ["run", "mcp"],
       "cwd": "/Users/brenodesouza/Code/FutSim"
@@ -39,7 +39,7 @@ Add to `~/Library/Application Support/Claude/claude_desktop_config.json`:
 ```json
 {
   "mcpServers": {
-    "futsim-engine": {
+    "touchlines-engine": {
       "command": "bun",
       "args": ["run", "mcp"],
       "cwd": "/Users/brenodesouza/Code/FutSim"

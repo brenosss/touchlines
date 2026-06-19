@@ -8,6 +8,7 @@ import { gameBus } from "@/GameEngine/Infrastructure/EventBus";
 import { PITCH_LENGTH, PITCH_WIDTH, GOAL_Y_MIN, GOAL_Y_MAX } from "@/GameEngine/Domain/pitch";
 import { decide } from "@/GameEngine/Domain/DecisionTree";
 import { detectTeamIntent } from "@/GameEngine/Domain/IntentDetection";
+import { getExtraCarryLanes, getPassTargetBias } from "@/GameEngine/Configs/IntentConfig";
 import { assignMarkTargets } from "@/GameEngine/Domain/DefensivePositioning";
 import {
   computeCrowdGrid,
@@ -203,6 +204,7 @@ export interface DebugOverlays {
   interceptionCorridors: boolean;
   marking:               boolean;
   throughBallCells:      boolean;
+  switchPlay:            boolean;
 }
 
 export const DEFAULT_DEBUG_OVERLAYS: DebugOverlays = {
@@ -212,6 +214,7 @@ export const DEFAULT_DEBUG_OVERLAYS: DebugOverlays = {
   interceptionCorridors: true,
   marking:               false,
   throughBallCells:      false,
+  switchPlay:            false,
 };
 
 interface Props {
@@ -249,6 +252,12 @@ interface Props {
    * In normal match mode this should be false (ticker stops on pause → no wasted CPU).
    */
   keepTickerAlive?: boolean;
+  /**
+   * Populated with a function that extracts the current rendered pitch as a PNG data URL.
+   * Null while the Pixi app is uninitialised. Lets a parent (e.g. TestScreen) grab a
+   * screenshot to save alongside a debug snapshot.
+   */
+  captureRef?: import("react").MutableRefObject<(() => Promise<string | null>) | null>;
 }
 
 export function PixiPitch({
@@ -269,6 +278,7 @@ export function PixiPitch({
   teamAColor,
   teamBColor,
   keepTickerAlive = false,
+  captureRef,
 }: Props) {
   const hostRef                  = useRef<HTMLDivElement | null>(null);
   const appRef                   = useRef<Application | null>(null);
@@ -340,6 +350,17 @@ export function PixiPitch({
       app.ticker.maxFPS = 60;
 
       hostRef.current.appendChild(app.canvas);
+
+      // Expose a screenshot grabber to the parent (e.g. TestScreen debug-save).
+      if (captureRef) {
+        captureRef.current = async () => {
+          try {
+            return await app.renderer.extract.base64({ target: app.stage, format: "png" });
+          } catch {
+            return null;
+          }
+        };
+      }
 
       const m = buildMetrics(canvasWidth, canvasHeight);
 
@@ -612,7 +633,7 @@ export function PixiPitch({
             const cellH = CELL_H * m.scale;
             for (let i = 0; i < lastTbCells.length; i++) {
               const cell = lastTbCells[i]!;
-              const s = cell.score;
+              const s = Math.max(0, Math.min(1, cell.score));
               // Red (low) → yellow (0.5) → green (high)
               const cr = s < 0.5 ? 255 : Math.round((1 - s) * 2 * 255);
               const cg = s < 0.5 ? Math.round(s * 2 * 255) : 255;
@@ -822,6 +843,49 @@ export function PixiPitch({
               }
             }
 
+            // ── switch_play overlay (violet) ─────────────────────────────
+            // Generic: reads the intent's additive descriptors from the
+            // registry and resolves their geometry exactly like the engine —
+            // never gated on the intent name.
+            if (ovl.switchPlay) {
+              const intent = stateRef.current.teamIntent[ballHolder.team];
+              const VIOLET = 0xa78bfa;
+
+              // Far-flank carry lane — mirror DecisionTree's resolution.
+              for (const extra of getExtraCarryLanes(intent)) {
+                if (extra.dir !== 'far_flank') continue;
+                const towardFar = ballHolder.y < PITCH_WIDTH / 2 ? 1 : -1;
+                const fdx = ballHolder.attackDir * 0.2;
+                const fdy = towardFar;
+                const mag = Math.sqrt(fdx * fdx + fdy * fdy);
+                const LANE_YDS = 13;
+                const { px: ex, py: ey } = toPixel(
+                  ballHolder.x + (fdx / mag) * LANE_YDS,
+                  ballHolder.y + (fdy / mag) * LANE_YDS,
+                );
+                passLinesGfx.moveTo(hx, hy).lineTo(ex, ey).stroke({ width: 2.5, color: VIOLET, alpha: 0.8 });
+                const ang = Math.atan2(ey - hy, ex - hx);
+                const H = 9;
+                passLinesGfx.moveTo(ex, ey).lineTo(ex - H * Math.cos(ang - 0.45), ey - H * Math.sin(ang - 0.45)).stroke({ width: 2, color: VIOLET, alpha: 0.8 });
+                passLinesGfx.moveTo(ex, ey).lineTo(ex - H * Math.cos(ang + 0.45), ey - H * Math.sin(ang + 0.45)).stroke({ width: 2, color: VIOLET, alpha: 0.8 });
+              }
+
+              // Far-side pass receivers — highlight teammates the switch targets.
+              const passBias = getPassTargetBias(intent);
+              if (passBias && passBias.kind === 'far_flank') {
+                const holderFromCentre = ballHolder.y - PITCH_WIDTH / 2;
+                if (holderFromCentre !== 0) {
+                  for (const p of stateRef.current.players) {
+                    if (p.team !== ballHolder.team || p.id === ballHolder.id) continue;
+                    const recvFromCentre = p.y - PITCH_WIDTH / 2;
+                    if (Math.sign(recvFromCentre) !== -Math.sign(holderFromCentre)) continue;
+                    const { px: rx, py: ry } = toPixel(p.x, p.y);
+                    passLinesGfx.circle(rx, ry, 9).stroke({ width: 2, color: VIOLET, alpha: 0.85 });
+                  }
+                }
+              }
+            }
+
             // ── xG label (orange) ────────────────────────────────────────
             if (ovl.xG) {
               const attackDir  = ballHolder.attackDir as 1 | -1;
@@ -1023,6 +1087,7 @@ export function PixiPitch({
     return () => {
       disposed = true;
       cleanup?.();
+      if (captureRef) captureRef.current = null;
       const app = appRef.current;
       appRef.current = null;
       // If init never completed, run() will destroy the app once it resolves (sees disposed).

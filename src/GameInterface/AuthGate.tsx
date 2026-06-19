@@ -46,7 +46,7 @@ export async function logout(): Promise<void> {
     await fetch("/api/auth/logout", { method: "POST" });
   } finally {
     try {
-      localStorage.removeItem("futsim:session");
+      localStorage.removeItem("touchlines:session");
     } catch {}
     window.location.href = "/login";
   }

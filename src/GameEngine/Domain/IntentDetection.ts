@@ -7,6 +7,10 @@
  *      for both teams while possession persists, catching mid-possession
  *      situational shifts (opponent advances, our numerical advantage flips)
  *
+ * switch_play is excluded from trigger 2: it is a per-possession commitment
+ * decided at possession-change / reception, so the periodic timer passes
+ * `allowSwitchPlay: false` and an in-progress switch is preserved by the caller.
+ *
  * Each tactic gates its own intent — counter_attack tactic enables
  * counter_attack intent, etc. The same intent value may serve multiple
  * situations (offensive bias when in possession, defensive press boost when
@@ -14,9 +18,10 @@
  * branch to detectTeamIntent and a new pure detector function.
  */
 
-import type { GamePlayer, GameState, TeamId, TeamIntent } from '@/GameEngine/types';
+import type { GameState, TeamId, TeamIntent } from '@/GameEngine/types';
+import type { TacticalStyle } from '@/types/tacticsTypes';
 import { getTeamTacticalStyle } from '@/GameEngine/Configs/AttackConfig';
-import { PITCH_LENGTH, isInGoalScoreArea } from '@/GameEngine/Domain/pitch';
+import { PITCH_LENGTH, PITCH_WIDTH, isInGoalScoreArea } from '@/GameEngine/Domain/pitch';
 
 // ── Tunables ─────────────────────────────────────────────────────────────────
 
@@ -26,6 +31,37 @@ import { PITCH_LENGTH, isInGoalScoreArea } from '@/GameEngine/Domain/pitch';
  * committed forward, their defense is weak and we have space to exploit.
  */
 const COUNTER_ATTACK_MAX_OPPONENTS_IN_ATTACKING_40 = 5;
+
+/**
+ * switch_play geometry gates. The holder must be genuinely wide AND the far
+ * (opposite) touchline channel must be open near their x, otherwise switching
+ * the ball over there gains nothing.
+ */
+/** Holder counts as "wide" when their distance from the centre line exceeds this. */
+const SWITCH_PLAY_WIDE_THRESHOLD = 18;      // yds from y-centre (37) → y < 19 or y > 55
+/** How deep the far wide channel reaches in from the opposite touchline. */
+const SWITCH_PLAY_FAR_CHANNEL_WIDTH = 19;   // yds — far channel is within this of the touchline
+/** Only opponents within this x-distance of the holder gate the "far flank open" check. */
+const SWITCH_PLAY_FAR_X_WINDOW = 22;        // yds around holder.x
+/** At most this many opponents may sit in the far channel for it to count as open. */
+const SWITCH_PLAY_FAR_MAX_OPPONENTS = 1;
+
+/**
+ * Per-tactic probability of committing to a switch when the geometric gate is
+ * met. switch_play is a GENERAL intent available to every tactic, but how often
+ * a team takes the option depends on its identity: a patient possession side
+ * switches readily; a counter_attack / direct_play side prefers to drive
+ * forward and rarely bothers. The roll is seeded per-possession (see
+ * shouldSwitchPlay) so it is stable across re-evals — no flicker, no latch.
+ */
+const SWITCH_PLAY_PROBABILITY: Partial<Record<TacticalStyle, number>> = {
+  possession:     0.45,
+  balanced:       0.35,
+  high_press:     0.35,
+  counter_attack: 0.12,
+  direct_play:    0.12,
+};
+const SWITCH_PLAY_DEFAULT_PROBABILITY = 0.35;
 
 // ── Public entry point ───────────────────────────────────────────────────────
 
@@ -37,12 +73,30 @@ const COUNTER_ATTACK_MAX_OPPONENTS_IN_ATTACKING_40 = 5;
  * Each team holds exactly ONE intent at a time. Offensive intents fire when
  * the team has the ball; defensive intents fire when it doesn't.
  *
- * Tactic gating is intentionally narrow today: only counter_attack tactic
- * uses the dynamic intent system. Other tactics will gain access incrementally
- * as we balance them — see .claude/rules/game-engine/tactics-as-intents.md.
+ * switch_play is the first GENERAL intent: it is available to every tactic
+ * (with a per-tactic firing probability), not gated behind one tactical style.
+ * Tactic-specific gating remains narrow — only counter_attack tactic uses the
+ * counter/press/hold family today. Other tactics will gain access to more
+ * intents incrementally — see .claude/rules/game-engine/tactics-as-intents.md.
  */
-export function detectTeamIntent(state: GameState, team: TeamId): TeamIntent {
+export function detectTeamIntent(
+  state: GameState,
+  team: TeamId,
+  opts?: { allowSwitchPlay?: boolean },
+): TeamIntent {
+  // switch_play is a per-possession commitment, decided at possession-change /
+  // reception — not re-judged against transient geometry on the periodic
+  // re-eval. The periodic path passes allowSwitchPlay=false so the 3s timer
+  // can neither newly trigger a switch nor flip an in-progress one to balanced.
+  const allowSwitchPlay = opts?.allowSwitchPlay ?? true;
   const style = getTeamTacticalStyle(team);
+  const holder = state.players.find(p => p.id === state.ballHolderId);
+  const hasBall = holder?.team === team;
+
+  // switch_play — general offensive intent for ALL tactics. Fires only when we
+  // hold the ball wide with the far flank open, and only on a probabilistic
+  // per-possession roll, so it does not trigger on every wide reception.
+  if (allowSwitchPlay && hasBall && shouldSwitchPlay(state, team, style)) return 'switch_play';
 
   if (style === 'counter_attack') {
     return detectCounterAttackTacticIntent(state, team);
@@ -51,6 +105,69 @@ export function detectTeamIntent(state: GameState, team: TeamId): TeamIntent {
   // Future: other tactic gates here. Today, every other tactic stays balanced
   // — they'll opt into specific intents one at a time as we balance them.
   return 'balanced';
+}
+
+// ── switch_play detector (offensive, general) ────────────────────────────────
+
+/**
+ * Decide whether to commit to a switch this possession. Two stages:
+ *   1. Geometric gate — holder is wide and the far flank is open.
+ *   2. Probabilistic roll — seeded per-possession so the result is stable
+ *      across the many re-evals within one possession (no flicker, no latch
+ *      field needed). The probability is the team's tactical appetite for
+ *      switching.
+ */
+function shouldSwitchPlay(state: GameState, team: TeamId, style: TacticalStyle): boolean {
+  if (!isSwitchPlayOpportunity(state, team)) return false;
+  const probability = SWITCH_PLAY_PROBABILITY[style] ?? SWITCH_PLAY_DEFAULT_PROBABILITY;
+  // possessionStartTime is stable across a possession (possessionTime resets to
+  // 0 on team change), so the same possession always rolls the same number.
+  // Rounded to absorb float drift between re-evals.
+  const seed = Math.round(state.matchTime - state.possessionTime);
+  return seededRandom(team, seed) < probability;
+}
+
+/**
+ * Geometric gate: the holder must be genuinely wide AND the opposite (far)
+ * touchline channel must be open near the holder's x. Without an open far
+ * channel a switch just hands the ball into traffic, so we don't bother.
+ */
+function isSwitchPlayOpportunity(state: GameState, team: TeamId): boolean {
+  const holder = state.players.find(p => p.id === state.ballHolderId);
+  if (!holder || holder.team !== team) return false;
+
+  const fromCentre = holder.y - PITCH_WIDTH / 2;
+  if (Math.abs(fromCentre) < SWITCH_PLAY_WIDE_THRESHOLD) return false;
+
+  // The far flank is the touchline opposite the holder. If the holder is on the
+  // top side (y < centre), the far channel hugs the bottom touchline, and vice
+  // versa.
+  const holderOnTopSide = fromCentre < 0;
+  const opponentTeam = team === 'A' ? 'B' : 'A';
+
+  let oppInFarFlank = 0;
+  for (const p of state.players) {
+    if (p.team !== opponentTeam) continue;
+    const inFarChannel = holderOnTopSide
+      ? p.y > PITCH_WIDTH - SWITCH_PLAY_FAR_CHANNEL_WIDTH
+      : p.y < SWITCH_PLAY_FAR_CHANNEL_WIDTH;
+    if (!inFarChannel) continue;
+    if (Math.abs(p.x - holder.x) > SWITCH_PLAY_FAR_X_WINDOW) continue;
+    oppInFarFlank++;
+    if (oppInFarFlank > SWITCH_PLAY_FAR_MAX_OPPONENTS) return false;
+  }
+
+  return true;
+}
+
+/**
+ * Deterministic [0,1) hash of (team, seed). Team-salted so both teams holding
+ * possessions that started at the same rounded match-time don't roll identically.
+ */
+function seededRandom(team: TeamId, seed: number): number {
+  const salt = team === 'A' ? 0.1234 : 0.8765;
+  const x = Math.sin(seed * 12.9898 + salt * 78.233) * 43758.5453;
+  return x - Math.floor(x);
 }
 
 /**

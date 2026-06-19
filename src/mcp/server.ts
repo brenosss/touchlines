@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * FutSim Engine MCP Server
+ * TouchLines Engine MCP Server
  *
  * Stdio MCP server that loads a debug snapshot (produced by TestScreen → POST
  * /api/debug/snapshot) and exposes engine scoring functions as tools so an LLM
@@ -27,6 +27,7 @@ import {
   queryShot,
   queryGKQuality,
   queryInterceptionCorridors,
+  queryThroughBallCells,
   querySummary,
 } from '@/mcp/queries';
 
@@ -65,7 +66,7 @@ async function withSnapshot<T>(
 }
 
 const server = new McpServer({
-  name: 'futsim-engine',
+  name: 'touchlines-engine',
   version: '0.1.0',
 });
 
@@ -186,6 +187,21 @@ server.registerTool(
   },
   ({ snapshotPath, gkId }) =>
     withSnapshot(snapshotPath, snap => queryGKQuality(snap.state, gkId)),
+);
+
+// ── through-ball cells ──────────────────────────────────────────────────────────
+
+server.registerTool(
+  'evaluate_through_ball',
+  {
+    description:
+      'Score the through-ball candidate cells for the current ball holder. Returns the holder, the viability weights (W_RACE/W_SPACE/W_SKILL/W_PATH/W_LANE_RISK/W_OFFSIDE) plus the multiplicative GOAL_THREAT_BUFF, and the top-N cells sorted by score with their full component breakdown (race / space / goal / skill / path / laneRisk / offsideRisk), the race margin, and the best attacker/defender (id, name, ETA) racing to each cell. Score = viability × (1 + GOAL_THREAT_BUFF × goal), so goal threat lifts cells rather than penalising bad angles. Use this to see why a through ball targets a particular spot. Returns empty cells if a pass/shot is already in flight or the holder is a GK.',
+    inputSchema: {
+      snapshotPath: z.string(),
+      limit:        z.number().int().optional().describe('Max number of top-scoring cells to return (default 15).'),
+    },
+  },
+  ({ snapshotPath, limit }) => withSnapshot(snapshotPath, snap => queryThroughBallCells(snap.state, limit)),
 );
 
 // ── interception corridors ────────────────────────────────────────────────────

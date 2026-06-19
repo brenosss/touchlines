@@ -95,7 +95,7 @@ We do NOT copy components. We add a path alias in `promo-video/tsconfig.json` th
 ```jsonc
 "paths": {
   "@/*":     ["./src/*"],
-  "@game/*": ["../src/*"]   // direct read-only window into FutSim
+  "@game/*": ["../src/*"]   // direct read-only window into TouchLines
 }
 ```
 
@@ -130,7 +130,7 @@ Each scene assumes a 12-frame cross-fade with its neighbour.
 **Goal:** Establish brand in one beat.
 
 - Black void, team-hue cycling slowly from blue→purple→green in the background (radial gradient like `LandingScreen`)
-- Fade in the FutSim logo (we need to create a real wordmark — see §6) at scale 1.15 → 1.0
+- Fade in the TouchLines logo (we need to create a real wordmark — see §6) at scale 1.15 → 1.0
 - Beneath: a re-creation of the landing `heroBadge` row — uppercase tracking-wider, `glow-text`
 - Two thin accent lines from the existing landing motif draw in left→right
 - Stat ticker (managers online, transfer volume, match speed — same 4 stats from `LandingScreen`) crawls along the bottom
@@ -342,7 +342,7 @@ A tiny script `scripts/extract-realmadrid.ts` in `promo-video/` reads `src/Data/
 | Some game components depend on `react-i18next` / `react-router` / fetch calls | Wrap them in a minimal `MockGameProviders` shell in Remotion: stub `useTranslation`, no-op router, prefetch nothing |
 | Tailwind v4 with the game's complex CSS variables might miscompile under Remotion's webpack | Test with Scene 2 first; if `@theme inline` blocks fail, copy the resolved CSS variable list manually |
 | Pixi components can't render in Remotion's server pipeline | Replace pitch with SVG-only version (already proven to work) |
-| Path alias `@game/*` won't auto-include CSS from FutSim's `index.css` | We copy `src/index.css` from the game into `promo-video/src/index.css` verbatim and keep it in sync manually |
+| Path alias `@game/*` won't auto-include CSS from TouchLines's `index.css` | We copy `src/index.css` from the game into `promo-video/src/index.css` verbatim and keep it in sync manually |
 | The user does not yet have a fixed colour kit for the demo clubs shown | Reuse colour pairs from `DEFAULT_TEAM_KIT_HEX` — they already exist |
 
 ---

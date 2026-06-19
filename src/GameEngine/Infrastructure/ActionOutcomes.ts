@@ -132,8 +132,12 @@ export const XG_PRESSURE_SCALE  = 0.6;           // per unit of weighted pressur
 /** Minimum pressureFactor — prevents xG dropping to absolute zero even under heavy press. */
 export const XG_PRESSURE_FLOOR  = 0.10;
 export const GK_DISTANCE_SCALE  = 20;            // yards — far vs close GK threshold
-export const SHOOTER_EFFECT_MIN = 0.7;
-export const SHOOTER_EFFECT_MAX = 1.3;
+// Compressed range: finishing skill matters at the margins, not 2x. The squad
+// data clusters finishing low (even elite forwards ~6-9, most players 0-3), so a
+// wide [0.7,1.3] swing crushed low-rated teams' conversion. A poor finisher still
+// buries a clear chance; an elite one gains ~30% over them, not 80%.
+export const SHOOTER_EFFECT_MIN = 0.85;
+export const SHOOTER_EFFECT_MAX = 1.2;
 export const GK_EFFECT_MIN      = 0.55;
 export const GK_EFFECT_MAX      = 0.9;
 
@@ -332,7 +336,10 @@ export function resolveDribble(attacker: GamePlayer, defender: GamePlayer, press
   const effectiveDribbling = attacker.runtimeStats.withBall.dribbling * (1 - suppression);
 
   const attackerScore = effectiveDribbling;
-  const defenderScore = defender.runtimeStats.withoutBall.tackleChance * 0.85;
+  // Floorless tackling (not tackleChance, which carries a +0.1 offset) so a weak
+  // defender scales toward zero — symmetric with the attacker's floorless dribbling.
+  // Weak-vs-weak ≈ 50/50; the 0.85 keeps the attacker's slight initiative edge.
+  const defenderScore = defender.runtimeStats.withoutBall.tackling * 0.85;
   const winProb = attackerScore / (attackerScore + defenderScore + 0.001); // guard div/0
   return { attackerWins: Math.random() < winProb, winProb };
 }

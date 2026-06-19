@@ -23,9 +23,9 @@ const getNavLinks = (t: any) => [
 ];
 
 const getStats = (t: any) => [
-  { label: t("landing.managersOnline"), value: "142,892" },
-  { label: t("landing.transferVolume"), value: "€1.2B+" },
-  { label: t("landing.simEfficiency"), value: "S++" },
+  { label: t("landing.managersOnline"), value: "7 MIN" },
+  { label: t("landing.transferVolume"), value: "5" },
+  { label: t("landing.simEfficiency"), value: "3" },
   { label: t("landing.matchSpeed"), value: "HYPER" },
 ];
 
@@ -101,9 +101,9 @@ export function LandingScreen() {
         <nav className="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between">
           <a
             href="/"
-            className="text-xl font-black font-display tracking-wider text-primary no-underline"
+            className="text-xl font-black font-display tracking-wider no-underline text-foreground"
           >
-            FUTSIM
+            TOUCH<span className="text-primary">LINES</span>
           </a>
 
           <div className="hidden md:flex items-center gap-8">
@@ -145,9 +145,7 @@ export function LandingScreen() {
 
           {/* Headline */}
           <h1 className="text-4xl sm:text-5xl lg:text-7xl font-black font-display uppercase leading-tight mb-6">
-            FutSim: Arcade
-            <br />
-            <span className="text-primary glow-text">{t("landing.heroHeadline2")}</span>
+            Touch<span className="text-primary glow-text">Lines</span>
           </h1>
 
           {/* Subtitle */}
@@ -458,7 +456,15 @@ export function LandingScreen() {
             </span>
             <div className="flex items-center gap-3 text-muted-foreground/70">
               <Monitor className="w-4 h-4" />
-              <Smartphone className="w-4 h-4" />
+              <span
+                className="relative inline-flex items-center"
+                title={t("landing.mobileComingSoon")}
+              >
+                <Smartphone className="w-4 h-4 opacity-30" />
+                <span className="absolute -top-2 -right-3 px-1 py-px text-[7px] font-bold uppercase tracking-wider bg-primary/20 border border-primary/40 rounded text-primary leading-none">
+                  {t("landing.soon")}
+                </span>
+              </span>
               <Gamepad2 className="w-4 h-4" />
               <Globe className="w-4 h-4" />
             </div>
@@ -471,10 +477,10 @@ export function LandingScreen() {
         <div className="max-w-6xl mx-auto flex flex-col md:flex-row items-center justify-between gap-4">
           <div className="flex flex-col md:flex-row items-center gap-3">
             <span className="font-black font-display text-sm tracking-wider">
-              FUT<span className="text-primary">SIM</span> ARCADE
+              TOUCH<span className="text-primary">LINES</span> ARCADE
             </span>
             <span className="text-[10px] text-muted-foreground/60">
-              2024 FutSim Arcade. All rights reserved.
+              2026 TouchLines Arcade. All rights reserved.
             </span>
           </div>
 

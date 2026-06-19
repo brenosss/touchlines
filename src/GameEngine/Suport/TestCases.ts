@@ -244,4 +244,21 @@ export const TEST_SCENARIOS: TestScenario[] = [
       ], 1);
     },
   },
+
+  {
+    id:          'switch-play-wide',
+    name:        'Switch Play — Wide Hold',
+    description: 'LW holds wide on the near touchline with the near side congested and the far flank open. Override intent to "switch_play" and toggle "Switch" to see the far-flank carry lane + far-side receivers.',
+    createState() {
+      _nextId = 1;
+      return buildState([
+        makePlayer('Chen',     'A', 'LW',  60, 12, WINGER),     // wide holder (near touchline)
+        makePlayer('Reyes',    'A', 'RW',  64, 60, WINGER),     // far-side switch target
+        makePlayer('Garcia',   'A', 'CM',  52, 30, MIDFIELDER), // central support
+        makePlayer('Silva',    'B', 'CB',  70, 20, DEFENDER),   // congest near side
+        makePlayer('Okeke',    'B', 'CDM', 62, 24, MIDFIELDER), // congest near side
+        makePlayer('Kowalski', 'B', 'GK', 110, 37, GOALKEEPER),
+      ], 1);
+    },
+  },
 ];

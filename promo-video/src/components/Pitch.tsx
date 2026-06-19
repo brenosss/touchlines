@@ -7,7 +7,7 @@ type PitchProps = {
   reveal?: number;
 };
 
-// Top-down tactical pitch. All measurements come from the FutSim engine
+// Top-down tactical pitch. All measurements come from the TouchLines engine
 // constants (PITCH.lengthYd × PITCH.widthYd in yards) and are converted
 // to pixels via PITCH.scale.
 export const Pitch: React.FC<PitchProps> = ({ reveal = 1 }) => {

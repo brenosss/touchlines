@@ -79,6 +79,7 @@ function emptyTeamRaw(): TeamRawStats {
     throughBallsAttempted: 0, throughBallsCompleted: 0,
     throughBallsLostInFlight: 0, throughBallsLostInRace: 0,
     throughBallsLostInDuel: 0, looseBallsWon: 0,
+    switchPlays: 0,
   };
 }
 
@@ -131,6 +132,7 @@ self.onmessage = async (e: MessageEvent<WorkerInput>) => {
       teamA.throughBallsLostInRace   += sA.throughBallsLostInRace;   teamB.throughBallsLostInRace   += sB.throughBallsLostInRace;
       teamA.throughBallsLostInDuel   += sA.throughBallsLostInDuel;   teamB.throughBallsLostInDuel   += sB.throughBallsLostInDuel;
       teamA.looseBallsWon            += sA.looseBallsWon;            teamB.looseBallsWon            += sB.looseBallsWon;
+      teamA.switchPlays              += sA.switchPlays;              teamB.switchPlays              += sB.switchPlays;
 
       if (r.score.A > r.score.B) teamA.wins++;
       else if (r.score.B > r.score.A) teamB.wins++;

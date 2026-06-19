@@ -10,13 +10,24 @@ export const SUPPORTED_LANGUAGES: { code: SupportedLanguage; label: string; flag
   { code: "pt-BR", label: "Português (Brasil)", flag: "br" },
 ];
 
-const STORAGE_KEY = "futsim:lang";
+const STORAGE_KEY = "touchlines:lang";
+
+function detectBrowserLanguage(): SupportedLanguage {
+  if (typeof navigator === "undefined") return "en";
+  const candidates = navigator.languages ?? [navigator.language];
+  for (const tag of candidates) {
+    const lower = tag.toLowerCase();
+    if (lower.startsWith("pt")) return "pt-BR";
+    if (lower.startsWith("en")) return "en";
+  }
+  return "en";
+}
 
 export function getStoredLanguage(): SupportedLanguage {
   if (typeof window === "undefined") return "en";
   const saved = window.localStorage.getItem(STORAGE_KEY);
   if (saved === "en" || saved === "pt-BR") return saved;
-  return "en";
+  return detectBrowserLanguage();
 }
 
 export function setStoredLanguage(lang: SupportedLanguage) {

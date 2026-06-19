@@ -340,7 +340,7 @@ export function NewGameWizard() {
       {/* Main Content */}
       <div className="flex-1 flex flex-col">
         <header className="h-14 border-b border-border/30 flex items-center justify-between px-6">
-          <span className="font-black font-display text-primary text-lg italic">FUTSIM</span>
+          <span className="font-black font-display text-lg italic">TOUCH<span className="text-primary">LINES</span></span>
           <span className="text-xs text-muted-foreground uppercase tracking-wider">
             {t("newGame.step", { current: currentStep + 1, total: steps.length })}
           </span>

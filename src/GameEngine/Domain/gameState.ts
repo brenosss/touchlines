@@ -545,10 +545,21 @@ function onPossessionTransfer(state: GameState, prevHolderId: number): GameState
  *
  * `lastIntentEvalTime` is bumped on every call so the periodic timer resets
  * even when nothing changed (cheap idempotency for the periodic tick path).
+ *
+ * `opts.includeSwitchPlay` (default true) controls whether switch_play may be
+ * (re)assigned. The periodic in-tick re-eval passes false: a switch is a
+ * per-possession commitment decided at possession-change / reception, so the
+ * 3-second timer must neither newly trigger it nor clear an in-progress switch.
+ * A team already on switch_play is therefore held untouched on the periodic path.
  */
-function reevaluateTeamIntents(state: GameState): GameState {
-  const intentA = detectTeamIntent(state, 'A');
-  const intentB = detectTeamIntent(state, 'B');
+function reevaluateTeamIntents(
+  state: GameState,
+  opts?: { includeSwitchPlay?: boolean },
+): GameState {
+  const includeSwitchPlay = opts?.includeSwitchPlay ?? true;
+
+  const intentA = recomputeTeamIntent(state, 'A', includeSwitchPlay);
+  const intentB = recomputeTeamIntent(state, 'B', includeSwitchPlay);
 
   const changed =
     state.teamIntent.A !== intentA ||
@@ -563,6 +574,22 @@ function reevaluateTeamIntents(state: GameState): GameState {
   }
 
   return { ...state, teamIntent, lastIntentEvalTime: state.matchTime };
+}
+
+/**
+ * Resolve one team's intent for a re-eval pass. When switch_play is excluded
+ * (periodic path) a team already switching holds that intent — the timer can't
+ * clear an in-progress switch — and no team can newly acquire switch_play.
+ */
+function recomputeTeamIntent(
+  state: GameState,
+  team: TeamId,
+  includeSwitchPlay: boolean,
+): TeamIntent {
+  if (!includeSwitchPlay && state.teamIntent[team] === 'switch_play') {
+    return 'switch_play';
+  }
+  return detectTeamIntent(state, team, { allowSwitchPlay: includeSwitchPlay });
 }
 
 function teamHasBall(state: GameState, teamId: GamePlayer['team']): boolean {
@@ -793,6 +820,9 @@ function startPass(state: GameState): GameState {
   const distance = Math.sqrt((to.x - holder.x) ** 2 + (to.y - holder.y) ** 2);
 
   gameBus.emit('passAttempted', { player: holder.id, toId: to.id, distance: distance });
+  // Switch-of-play: the chosen lane earned a far-flank descriptor bonus. Detected
+  // from the descriptor-derived flag on PassLaneInfo, never by naming the intent.
+  if (chosen.switchPass) gameBus.emit('switchPlayPass', { player: holder.id, toId: to.id });
   // Clear any active set piece — once the pass leaves the taker's foot, play is live
   return {
     ...state,
@@ -1467,7 +1497,10 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
   // shifts (opponent advances, numbers change) without per-tick churn.
   const lastEval = s.lastIntentEvalTime ?? 0;
   if (s.matchTime - lastEval >= INTENT_REEVAL_INTERVAL) {
-    s = reevaluateTeamIntents(s);
+    // Periodic re-eval excludes switch_play — it is decided per-possession at
+    // possession-change / reception, not re-judged on this timer (which would
+    // flip it to balanced when the holder's wide-geometry goes momentarily stale).
+    s = reevaluateTeamIntents(s, { includeSwitchPlay: false });
   }
 
   // ── Pre-compute shared values ──────────────────────────────────────────
@@ -2220,9 +2253,12 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
     }
 
     gameBus.emit('passCompleted', { player: activePass.fromId, toId: activePass.toId! });
-    // Pass complete is same-team — onPossessionTransfer is a no-op, skip the call.
+    // Pass complete is same-team, so onPossessionTransfer would no-op — but the
+    // new receiver may now be in a switch_play position (wide, far flank open),
+    // so re-evaluate intents for both teams on reception. The roll is seeded
+    // per-possession, so this can only confirm/clear switch_play, not flicker it.
     return {
-      state: {
+      state: reevaluateTeamIntents({
         ...s,
         ballHolderId: activePass.toId!,
         pass: null,
@@ -2230,7 +2266,7 @@ export function tickState(state: GameState, dt: number, passSpeed = 0.85): TickR
         players: s.players.map(p =>
           p.id === activePass.toId ? { ...p, justReceivedTicks: 4 } : p,
         ),
-      },
+      }),
       passCompleted: true, tackled: false, goalScored: null,
     };
   }

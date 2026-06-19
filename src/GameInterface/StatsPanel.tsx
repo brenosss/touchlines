@@ -56,6 +56,7 @@ const EMPTY_STATS: PlayerStats = {
   throughBallsLostInRace: 0,
   throughBallsLostInDuel: 0,
   looseBallsWon: 0,
+  switchPlays: 0,
 };
 
 function TeamTable({

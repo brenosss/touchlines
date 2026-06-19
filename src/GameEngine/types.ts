@@ -23,6 +23,12 @@ export type Phase = 'attacking' | 'defending';
  *   counter_attack — OFFENSIVE: long forward passes, forward carries, aggressive
  *                    runs. Fires when team has ball and opponent has committed
  *                    many players forward.
+ *   switch_play    — OFFENSIVE: damp forward carry/pass pull and reward a lateral
+ *                    transition toward the far (opposite) touchline. Fires
+ *                    probabilistically when the holder receives wide AND the far
+ *                    flank is open — soft bias, so a wide-open forward lane can
+ *                    still win. The per-possession roll keeps it from triggering
+ *                    on every wide reception, creating play variety.
  *   hold_shape     — DEFENSIVE: stay compact in a low line, conserve energy.
  *                    Default defending state for the counter_attack tactic.
  *                    No pressing-style change today — the static low_block
@@ -34,7 +40,7 @@ export type Phase = 'attacking' | 'defending';
  *                    AND attackers have progressed into our half AND we have
  *                    a numerical advantage to swarm the ball.
  */
-export type TeamIntent = 'balanced' | 'counter_attack' | 'hold_shape' | 'press_now';
+export type TeamIntent = 'balanced' | 'counter_attack' | 'switch_play' | 'hold_shape' | 'press_now';
 
 // ── Formation types ───────────────────────────────────────────────────────────
 
@@ -145,6 +151,9 @@ export interface WithoutBallStats {
   acceleration: number;
   /** 0..1 probability that a tackle attempt succeeds. */
   tackleChance: number;
+  /** 0..1 floorless tackling skill (raw tackling / 10). Used for symmetric 1v1 dribble scaling
+   *  so a weak defender scales toward zero, unlike tackleChance which carries a +0.1 offset. */
+  tackling: number;
   /** 0..1 probability of intercepting a pass in flight (driven by pressing + vision). */
   interceptionChance: number;
   // GK-specific (0 for non-GKs)

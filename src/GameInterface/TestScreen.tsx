@@ -103,7 +103,7 @@ function stateKeyFromSearch(search: string): string {
   const p = new URLSearchParams(search.replace(/^\?/, ''));
   const sorted = [...p.entries()].sort(([a], [b]) => a.localeCompare(b));
   const str = sorted.map(([k, v]) => `${k}=${v}`).join('&');
-  return str ? `futsim-test-state:${str}` : 'futsim-test-state';
+  return str ? `touchlines-test-state:${str}` : 'touchlines-test-state';
 }
 
 const DECISION_BADGE: Record<PlayerDecision["type"], { label: string; cls: string }> = {
@@ -154,6 +154,7 @@ const INTENT_OVERRIDE_OPTIONS: { value: IntentOverride; label: string; cls: stri
   { value: 'auto',           label: 'Auto',     cls: 'text-muted-foreground' },
   { value: 'balanced',       label: 'Balanced', cls: 'text-emerald-400' },
   { value: 'counter_attack', label: 'Counter',  cls: 'text-orange-400' },
+  { value: 'switch_play',    label: 'Switch',   cls: 'text-violet-400' },
   { value: 'hold_shape',     label: 'Hold',     cls: 'text-sky-400' },
   { value: 'press_now',      label: 'Press',    cls: 'text-rose-400' },
 ];
@@ -161,6 +162,7 @@ const INTENT_OVERRIDE_OPTIONS: { value: IntentOverride; label: string; cls: stri
 const INTENT_BADGE: Record<TeamIntent, { label: string; cls: string }> = {
   balanced:       { label: 'BALANCED', cls: 'text-emerald-400 border-emerald-400/40 bg-emerald-400/10' },
   counter_attack: { label: 'COUNTER',  cls: 'text-orange-400 border-orange-400/40 bg-orange-400/10' },
+  switch_play:    { label: 'SWITCH',   cls: 'text-violet-400 border-violet-400/40 bg-violet-400/10' },
   hold_shape:     { label: 'HOLD',     cls: 'text-sky-400 border-sky-400/40 bg-sky-400/10' },
   press_now:      { label: 'PRESS',    cls: 'text-rose-400 border-rose-400/40 bg-rose-400/10' },
 };
@@ -319,7 +321,7 @@ export function TestScreen() {
   const [broadcastLine, setBroadcastLine] = useState(() => getBroadcastLine());
   const [debugOverlays, setDebugOverlays] = useState<DebugOverlays>(() => {
     try {
-      const s = localStorage.getItem('futsim-debug-overlays');
+      const s = localStorage.getItem('touchlines-debug-overlays');
       return s ? { ...DEFAULT_DEBUG_OVERLAYS, ...JSON.parse(s) as Partial<DebugOverlays> } : DEFAULT_DEBUG_OVERLAYS;
     } catch { return DEFAULT_DEBUG_OVERLAYS; }
   });
@@ -327,19 +329,19 @@ export function TestScreen() {
   // ── Crowd overlay state ─────────────────────────────────────────────────
   const [crowdEnabled, setCrowdEnabled] = useState<boolean>(() => {
     try {
-      const s = localStorage.getItem('futsim-crowd-enabled');
+      const s = localStorage.getItem('touchlines-crowd-enabled');
       return s === 'true';
     } catch { return false; }
   });
   const [crowdMode, setCrowdMode] = useState<CrowdMode>(() => {
     try {
-      const s = localStorage.getItem('futsim-crowd-mode');
+      const s = localStorage.getItem('touchlines-crowd-mode');
       return s === 'attack' || s === 'defense' || s === 'crowd' ? s : 'crowd';
     } catch { return 'crowd'; }
   });
   const [evalConfig, setEvalConfig] = useState<EvaluationConfig>(() => {
     try {
-      const s = localStorage.getItem('futsim-crowd-eval-config');
+      const s = localStorage.getItem('touchlines-crowd-eval-config');
       return s ? { ...DEFAULT_EVAL_CONFIG, ...JSON.parse(s) as Partial<EvaluationConfig> } : DEFAULT_EVAL_CONFIG;
     } catch { return DEFAULT_EVAL_CONFIG; }
   });
@@ -360,6 +362,7 @@ export function TestScreen() {
   const [livePlayer, setLivePlayer] = useState<GamePlayer | null>(null);
   const lastDefensiveScoresRef = useRef<Record<number, unknown>>({});
   const lastOffBallScoresRef   = useRef<Record<number, unknown>>({});
+  const pitchCaptureRef        = useRef<(() => Promise<string | null>) | null>(null);
 
   // ── URL-keyed save/load ───────────────────────────────────────────────────
   // urlSearch mirrors window.location.search and is updated whenever config changes.
@@ -619,14 +622,16 @@ export function TestScreen() {
       rawState: s,
     };
 
+    const image = pitchCaptureRef.current ? await pitchCaptureRef.current() : null;
+
     try {
       const res = await fetch('/api/debug/snapshot', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(snapshot),
+        body: JSON.stringify({ ...snapshot, image }),
       });
-      const { file } = await res.json() as { file: string };
-      console.info(`[debug] snapshot saved → ${file}`);
+      const { file, imageFile } = await res.json() as { file: string; imageFile?: string };
+      console.info(`[debug] snapshot saved → ${file}${imageFile ? ` (+ ${imageFile})` : ''}`);
     } catch (e) {
       console.error('[debug] failed to save snapshot', e);
     }
@@ -648,7 +653,7 @@ export function TestScreen() {
   const toggleOverlay = useCallback((key: keyof DebugOverlays) => {
     setDebugOverlays(prev => {
       const next = { ...prev, [key]: !prev[key] };
-      localStorage.setItem('futsim-debug-overlays', JSON.stringify(next));
+      localStorage.setItem('touchlines-debug-overlays', JSON.stringify(next));
       return next;
     });
   }, []);
@@ -656,19 +661,19 @@ export function TestScreen() {
   const toggleCrowdOverlay = useCallback(() => {
     setCrowdEnabled(prev => {
       const next = !prev;
-      localStorage.setItem('futsim-crowd-enabled', String(next));
+      localStorage.setItem('touchlines-crowd-enabled', String(next));
       return next;
     });
   }, []);
 
   const handleCrowdModeChange = useCallback((m: CrowdMode) => {
     setCrowdMode(m);
-    localStorage.setItem('futsim-crowd-mode', m);
+    localStorage.setItem('touchlines-crowd-mode', m);
   }, []);
 
   const handleEvalConfigChange = useCallback((next: EvaluationConfig) => {
     setEvalConfig(next);
-    localStorage.setItem('futsim-crowd-eval-config', JSON.stringify(next));
+    localStorage.setItem('touchlines-crowd-eval-config', JSON.stringify(next));
     // Recompute immediately so sliders update the panel without re-clicking.
     const s = liveStateRef.current;
     const pos = pitchClickPosRef.current;
@@ -1038,6 +1043,7 @@ export function TestScreen() {
               { key: 'interceptionCorridors'  as const, label: 'Intercept',     color: 'text-sky-400'     },
               { key: 'marking'               as const, label: 'Marking',       color: 'text-orange-400'  },
               { key: 'throughBallCells'      as const, label: 'TB Cells',      color: 'text-purple-400'  },
+              { key: 'switchPlay'            as const, label: 'Switch',        color: 'text-violet-400'  },
             ] as const
           ).map(({ key, label, color }) => (
             <button
@@ -1128,6 +1134,7 @@ export function TestScreen() {
               crowdEvalConfig={evalConfig}
               crowdClickPos={pitchClickPos}
               keepTickerAlive={true}
+              captureRef={pitchCaptureRef}
             />
           ) : (
             <div className="text-muted-foreground text-sm font-mono">

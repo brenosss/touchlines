@@ -16,6 +16,13 @@ export interface GameEvents {
   passCompleted:  { player: number; toId: number };
   /** Emitted when an opponent intercepts the pass in flight. */
   passFailed:     { player: number; toId: number };
+  /**
+   * Emitted at kick time when the chosen pass earned a positive far-flank
+   * (switch-of-play) bonus. Derived generically from the active intent's
+   * `passTarget` descriptor — never by naming an intent — so the counter
+   * tracks "switch passes played" without re-deriving the geometry.
+   */
+  switchPlayPass: { player: number; toId: number };
 
   // ── Through-ball events ──────────────────────────────────────────────────
   /** Emitted when the holder plays a through ball. `toX`/`toY` is the landing point (post-error). */
@@ -95,6 +102,7 @@ export interface GameEvents {
         distancePenalty:    number;
         goalProximityBonus: number;
         visionRangePenalty: number;
+        passTargetBonus:    number;
         baseScore:          number;
         playerModifier:     number;
         tacticalModifier:   number;
@@ -115,6 +123,7 @@ export interface GameEvents {
         playerModifier:  number;
         rolePenalty:     number;
         bylinePenalty:   number;
+        laneBonus:       number;
         rawScore:        number;
         score:           number;
       } | null;

@@ -13,6 +13,8 @@ import { evaluateDefensiveDecision } from '@/GameEngine/Domain/DefensivePosition
 import { evaluateOffBall } from '@/GameEngine/Domain/OffBallMovement';
 import { computeOffsideLine } from '@/GameEngine/Domain/Offside';
 import { computeCrowdGrid } from '@/GameEngine/Infrastructure/CrowdGrid';
+import { getThroughBallCells } from '@/GameEngine/Domain/ThroughBallCells';
+import { THROUGH_BALL_CONFIG } from '@/GameEngine/Configs/ThroughBallConfig';
 import { getTeamCarryConfig, getTeamPassConfig, getTeamWidth, getTeamBuildUp } from '@/GameEngine/Configs/AttackConfig';
 import {
   computeXG,
@@ -152,6 +154,83 @@ export function queryCarryLanes(state: GameState): {
     buildUp: getTeamBuildUp(holder.team),
     minTotalScore: cfg.MIN_TOTAL_SCORE,
     lanes:   lanes.sort((a, b) => b.score - a.score),
+  };
+}
+
+// ── Through-ball cell scoring ───────────────────────────────────────────────────
+
+export function queryThroughBallCells(state: GameState, limit = 15): {
+  holder: { id: number; name: string; team: TeamId; role: string; x: number; y: number } | null;
+  weights: {
+    W_RACE: number; W_SPACE: number; W_SKILL: number;
+    W_PATH: number; W_LANE_RISK: number; W_OFFSIDE: number; GOAL_THREAT_BUFF: number;
+  };
+  cellCount: number;
+  cells: Array<{
+    col: number;
+    row: number;
+    x: number;
+    y: number;
+    score: number;
+    race: number;
+    space: number;
+    goal: number;
+    skill: number;
+    path: number;
+    laneRisk: number;
+    offsideRisk: number;
+    raceMargin: number;
+    bestAttackerId: number | null;
+    bestAttackerName: string | null;
+    bestAttackerEta: number;
+    bestDefenderId: number | null;
+    bestDefenderName: string | null;
+    bestDefenderEta: number;
+  }>;
+} {
+  const holder = state.ballHolderId != null ? state.players.find(p => p.id === state.ballHolderId) : null;
+  const nameOf = (id: number | null) => (id != null ? state.players.find(p => p.id === id)?.name ?? null : null);
+
+  const cells = getThroughBallCells(state);
+
+  return {
+    holder: holder
+      ? { id: holder.id, name: holder.name, team: holder.team, role: holder.role, x: +holder.x.toFixed(2), y: +holder.y.toFixed(2) }
+      : null,
+    weights: {
+      W_RACE:           THROUGH_BALL_CONFIG.W_RACE,
+      W_SPACE:          THROUGH_BALL_CONFIG.W_SPACE,
+      W_SKILL:          THROUGH_BALL_CONFIG.W_SKILL,
+      W_PATH:           THROUGH_BALL_CONFIG.W_PATH,
+      W_LANE_RISK:      THROUGH_BALL_CONFIG.W_LANE_RISK,
+      W_OFFSIDE:        THROUGH_BALL_CONFIG.W_OFFSIDE,
+      GOAL_THREAT_BUFF: THROUGH_BALL_CONFIG.GOAL_THREAT_BUFF,
+    },
+    cellCount: cells.length,
+    cells: cells
+      .sort((a, b) => b.score - a.score)
+      .slice(0, limit)
+      .map(c => ({
+        col: c.col,
+        row: c.row,
+        x:   +c.x.toFixed(2),
+        y:   +c.y.toFixed(2),
+        score:       +c.score.toFixed(4),
+        race:        +c.components.raceMarginScore.toFixed(4),
+        space:       +c.components.spaceQualityScore.toFixed(4),
+        goal:        +c.components.goalThreatScore.toFixed(4),
+        skill:       +c.components.passerSkillScore.toFixed(4),
+        path:        +c.components.pathClearScore.toFixed(4),
+        laneRisk:    +c.components.laneRiskPenalty.toFixed(4),
+        offsideRisk: +c.components.offsideRiskPenalty.toFixed(4),
+        raceMargin:  +c.components.raceMargin.toFixed(4),
+        bestAttackerId:   c.components.bestAttackerId,
+        bestAttackerName: nameOf(c.components.bestAttackerId),
+        bestAttackerEta:  +c.components.bestAttackerEta.toFixed(4),
+        bestDefenderId:   c.components.bestDefenderId,
+        bestDefenderName: nameOf(c.components.bestDefenderId),
+        bestDefenderEta:  +c.components.bestDefenderEta.toFixed(4),
+      })),
   };
 }
 

@@ -258,6 +258,7 @@ export function DebugPanel({ gameState, selectedPlayerId, ballHolderId, slot = '
                           <BdItem label="vis"   value={b.visionRangePenalty} sign="-" />
                           <BdItem label="mod"   value={b.playerModifier} />
                           <BdItem label="tac"   value={b.tacticalModifier} />
+                          <BdItem label="far"   value={b.passTargetBonus} />
                         </div>
                         <div className="text-[9px] tabular-nums text-muted-foreground/50">
                           base {b.baseScore.toFixed(2)}
@@ -291,6 +292,7 @@ export function DebugPanel({ gameState, selectedPlayerId, ballHolderId, slot = '
                           <BdItem label="mod"   value={b.playerModifier} />
                           <BdItem label="zone"  value={b.rolePenalty} sign="-" />
                           <BdItem label="line"  value={b.bylinePenalty} sign="-" />
+                          <BdItem label="far"   value={b.laneBonus} />
                         </div>
                         <div className="text-[9px] tabular-nums text-muted-foreground/50">
                           base {b.baseScore.toFixed(2)}

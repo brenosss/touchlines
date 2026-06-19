@@ -102,16 +102,34 @@ Right moves:
 
 ## Re-evaluation cadence
 
-Two triggers fire `detectTeamIntent` for both teams:
+Three triggers fire `detectTeamIntent` for both teams:
 
 1. **Possession transfer** — `onPossessionTransfer` in `gameState.ts` calls
    `reevaluateTeamIntents` whenever the team in possession changes.
-2. **Periodic tick** — every `INTENT_REEVAL_INTERVAL` game-seconds (3s) the
+2. **Pass reception (same team)** — a pass completed to a teammate re-evaluates
+   intent, because the new receiver may be in a switch_play position.
+3. **Periodic tick** — every `INTENT_REEVAL_INTERVAL` game-seconds (3s) the
    tick loop re-evaluates even when possession has not changed. This catches
    mid-possession shifts (opponent advances, we lose a numbers advantage).
 
-`state.lastIntentEvalTime` tracks the last evaluation match-time. Both triggers
+`state.lastIntentEvalTime` tracks the last evaluation match-time. All triggers
 bump it.
+
+### switch_play is excluded from the periodic tick
+
+`switch_play` is a **per-possession commitment**, not a moment-to-moment
+reading. Its gate (`isSwitchPlayOpportunity`) depends on transient geometry
+(holder wide, far flank open), so re-judging it every 3s flips it back to
+`balanced` the instant the holder drifts central or an opponent steps into the
+far channel — visible flicker.
+
+The periodic tick therefore calls `reevaluateTeamIntents(s, { includeSwitchPlay:
+false })`. On that path `detectTeamIntent` receives `allowSwitchPlay: false` (so
+the timer can never *newly* trigger a switch), and `recomputeTeamIntent` holds a
+team already on `switch_play` untouched (so the timer can never *clear* an
+in-progress switch). switch_play is thus only set/cleared at triggers 1 and 2 —
+the possession-change / reception events where a switch decision actually
+belongs.
 
 ---
 

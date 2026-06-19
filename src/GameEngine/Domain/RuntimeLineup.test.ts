@@ -27,6 +27,7 @@ const sampleBase: PlayerStats = {
     speed: 0.8,
     acceleration: 0.7,
     tackleChance: 0.5,
+    tackling: 0.5,
     interceptionChance: 0.4,
     gkPositioning: 0,
     gkReflex: 0,

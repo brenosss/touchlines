@@ -24,22 +24,21 @@ An interception attempt requires:
 
 The interception corridor is the perpendicular distance (yards) a defender can cover to reach a passing lane.
 
-Unlike tackle range, the corridor **varies per player** based on their physical attributes. Faster and more explosive players can cover more ground to reach a pass before it gets through.
+Unlike tackle range (fixed at 2 yards for everyone), the corridor **varies per player** based on their physical attributes. Faster, more explosive players cover more ground to reach a passing lane.
 
 ### Formula
 
 ```
-corridor = BASE (3.0 yds)
-         + speed × 2.0
-         + acceleration × 2.0
+corridor = BASE (3.0 yds)         // BASE_INTERCEPTION_CORRIDOR
+         + speed × 2.0            // SPEED_CORRIDOR_FACTOR
+         + acceleration × 2.0     // ACCEL_CORRIDOR_FACTOR
 ```
 
 | Player type | speed | accel | corridor |
 |---|---|---|---|
-| Slow player  | 0.2 | 0.2 | 3.8 yds |
-| Average      | 0.5 | 0.5 | 5.0 yds |
-| Fast         | 0.8 | 0.8 | 6.2 yds |
-| Elite        | 1.0 | 1.0 | 7.0 yds |
+| Slow    | 0.2 | 0.2 | 3.8 yds |
+| Average | 0.5 | 0.5 | 5.0 yds |
+| Fast    | 1.0 | 1.0 | 7.0 yds |
 
 The corridor represents the maximum perpendicular distance from the pass line at which a player can realistically intercept.
 
@@ -147,7 +146,7 @@ A slow player right on the passing lane has a better interception chance than a 
 
 ### Physical attributes expand reach, not guarantee success
 
-Speed and acceleration give a player a wider corridor. But without correct positioning from defensive shape and lane gravity, a fast player is no more likely to intercept than a slow one.
+Speed and acceleration widen the corridor — how far a defender can stretch to reach a lane — but the base interception chance (positioning) still determines whether the attempt succeeds. A fast defender at the edge of their corridor is worse off than a slow defender right on the lane.
 
 ### Shared cooldown preserves game flow
 
@@ -160,17 +159,17 @@ By sharing the cooldown with tackles, the system prevents both systems from firi
 ## Constants (`ActionOutcomes.ts`)
 
 ```ts
-export const BASE_INTERCEPTION_CORRIDOR = 3.0;   // yards — minimum for all players (buffed from 1.5)
+export const BASE_INTERCEPTION_CORRIDOR = 3.0;   // flat floor — even the slowest player can reach
 export const SPEED_CORRIDOR_FACTOR      = 2.0;   // yards added per unit of speed
 export const ACCEL_CORRIDOR_FACTOR      = 2.0;   // yards added per unit of acceleration
-export const MAX_INTERCEPTION_CORRIDOR  = 7.0;   // BASE + SPEED_FACTOR + ACCEL_FACTOR
+export const MAX_INTERCEPTION_CORRIDOR  = 7.0;   // BASE + SPEED + ACCEL (all stats = 1.0)
 ```
 
 ## Per-player corridor (`ActionOutcomes.ts`)
 
 ```ts
 export function playerInterceptionCorridor(player: GamePlayer): number {
-  const { speed, acceleration } = player.stats.withoutBall;
+  const { speed, acceleration } = player.runtimeStats.withoutBall;
   return BASE_INTERCEPTION_CORRIDOR
        + speed        * SPEED_CORRIDOR_FACTOR
        + acceleration * ACCEL_CORRIDOR_FACTOR;

@@ -42,6 +42,8 @@ export interface PlayerStats {
   throughBallsLostInDuel:   number;
   /** Loose balls won by this player (any winner — intended or otherwise — on any through ball). */
   looseBallsWon:            number;
+  /** Switch-of-play passes played (chosen lane earned a far-flank descriptor bonus). */
+  switchPlays:              number;
 }
 
 export type TeamStats = PlayerStats;
@@ -65,6 +67,7 @@ function emptyStats(): PlayerStats {
     throughBallsLostInRace:   0,
     throughBallsLostInDuel:   0,
     looseBallsWon:            0,
+    switchPlays:              0,
   };
 }
 
@@ -139,6 +142,12 @@ gameBus.on('looseBallWon', e => {
   notify();
 });
 
+// ── Switch-of-play stats ──────────────────────────────────────────────────────
+gameBus.on('switchPlayPass', e => {
+  get(e.player).switchPlays++;
+  notify();
+});
+
 // ── Public API ────────────────────────────────────────────────────────────────
 
 /**
@@ -181,6 +190,7 @@ export function getTeamStats(team: TeamId): TeamStats {
     result.throughBallsLostInRace   += stats.throughBallsLostInRace;
     result.throughBallsLostInDuel   += stats.throughBallsLostInDuel;
     result.looseBallsWon            += stats.looseBallsWon;
+    result.switchPlays              += stats.switchPlays;
   }
   return result;
 }
