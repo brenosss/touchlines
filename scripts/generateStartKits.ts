@@ -8,7 +8,7 @@
  * copies one at random (see src/backend/startKits.ts), so the world feels fully
  * simulated without the ~6-minute runtime cost.
  *
- * Run:  bun scripts/generateStartKits.ts [count]   (default 5)
+ * Run:  bun run kits:generate [count]   (default 5)   — or: bun scripts/generateStartKits.ts [count]
  *
  * NOTE: each kit takes minutes to simulate; 5 kits ≈ 25-35 min. This is a one-time
  * offline build step — commit the resulting src/Data/startKits/ directory.
