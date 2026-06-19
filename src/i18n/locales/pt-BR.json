@@ -1235,7 +1235,9 @@
     "today": "Hoje",
     "switchToTraining": "Mudar para Treino",
     "switchToRest": "Mudar para Folga",
-    "tapToSwitch": "toque para alternar"
+    "tapToSwitch": "toque para alternar",
+    "collapse": "Recolher",
+    "expand": "Expandir"
   },
   "financesScreen": {
     "budget": "Orçamento",

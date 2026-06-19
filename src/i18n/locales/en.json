@@ -1235,7 +1235,9 @@
     "today": "Today",
     "switchToTraining": "Switch to Training",
     "switchToRest": "Switch to Rest",
-    "tapToSwitch": "tap to switch"
+    "tapToSwitch": "tap to switch",
+    "collapse": "Collapse",
+    "expand": "Expand"
   },
   "financesScreen": {
     "budget": "Budget",

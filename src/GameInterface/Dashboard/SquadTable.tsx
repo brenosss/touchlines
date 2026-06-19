@@ -80,27 +80,27 @@ export function SquadTable({
   }
 
   return (
-    <div className="flex-1 overflow-hidden">
-      <div className="flex items-center bg-muted/30 border-b border-border text-[11px] font-bold text-muted-foreground uppercase tracking-wider">
-        {columns.map((col) => (
-          <button
-            key={col.key}
-            onClick={() => handleSort(col.key)}
-            className={`px-3 py-3 text-left hover:text-primary transition-colors flex items-center gap-1 cursor-pointer bg-transparent border-0 ${col.width}`}
-          >
-            {col.label}
-            {sortKey === col.key &&
-              (sortDir === "asc" ? (
-                <ChevronUp className="w-3 h-3 text-primary" />
-              ) : (
-                <ChevronDown className="w-3 h-3 text-primary" />
-              ))}
-          </button>
-        ))}
-        <div className="w-10 px-3 py-3" />
-      </div>
+    <div className="flex-1 overflow-auto max-h-[calc(100vh-240px)]">
+      <div className="min-w-[1040px]">
+        <div className="sticky top-0 z-10 flex items-center bg-muted border-b border-border text-[11px] font-bold text-muted-foreground uppercase tracking-wider">
+          {columns.map((col) => (
+            <button
+              key={col.key}
+              onClick={() => handleSort(col.key)}
+              className={`px-3 py-3 text-left hover:text-primary transition-colors flex items-center gap-1 cursor-pointer bg-transparent border-0 ${col.width}`}
+            >
+              {col.label}
+              {sortKey === col.key &&
+                (sortDir === "asc" ? (
+                  <ChevronUp className="w-3 h-3 text-primary" />
+                ) : (
+                  <ChevronDown className="w-3 h-3 text-primary" />
+                ))}
+            </button>
+          ))}
+          <div className="w-10 px-3 py-3" />
+        </div>
 
-      <div className="overflow-y-auto max-h-[calc(100vh-280px)]">
         {sortedPlayers.map((player, index) => (
           <div
             key={player.id}

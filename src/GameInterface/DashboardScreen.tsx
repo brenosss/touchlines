@@ -12,6 +12,15 @@ export function DashboardScreen() {
 
   const [selectedPlayer, setSelectedPlayer] = useState<DisplayPlayer | null>(null);
   const [leagues, setLeagues] = useState<LeagueData[]>([]);
+  const [calendarCollapsed, setCalendarCollapsed] = useState<boolean>(
+    () => typeof window !== "undefined" && window.localStorage.getItem("dashboard.calendarCollapsed") === "1",
+  );
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem("dashboard.calendarCollapsed", calendarCollapsed ? "1" : "0");
+    }
+  }, [calendarCollapsed]);
 
   useEffect(() => {
     if (!saveLoading && !session) {
@@ -52,7 +61,9 @@ export function DashboardScreen() {
         />
       </main>
 
-      <aside className="w-64 p-4 border-l border-border bg-sidebar shrink-0 overflow-y-auto">
+      <aside
+        className={`${calendarCollapsed ? "w-16 p-2" : "w-64 p-4"} border-l border-border bg-sidebar shrink-0 overflow-y-auto transition-[width] duration-200`}
+      >
         <WeekCalendar
           fixtures={fixtures}
           restDays={restDays}
@@ -60,6 +71,8 @@ export function DashboardScreen() {
           currentDate={currentDate}
           leagues={leagues}
           onToggleDayType={toggleDayType}
+          collapsed={calendarCollapsed}
+          onToggleCollapse={() => setCalendarCollapsed((c) => !c)}
         />
       </aside>
     </div>

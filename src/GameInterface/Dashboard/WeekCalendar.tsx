@@ -1,6 +1,6 @@
 import { useState, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { Trophy, Dumbbell, ChevronLeft, ChevronRight, Moon } from "lucide-react";
+import { Trophy, Dumbbell, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Moon } from "lucide-react";
 import type { Fixture } from "@/types/calendarTypes";
 import type { LeagueData } from "@/types/playerTypes";
 import { teamDisplayNameFromLeagues } from "@/GameInterface/teamDisplayName";
@@ -50,9 +50,11 @@ interface Props {
   currentDate:      string;
   leagues:          LeagueData[];
   onToggleDayType:  (date: string, type: "training" | "rest") => void;
+  collapsed?:        boolean;
+  onToggleCollapse?: () => void;
 }
 
-export function WeekCalendar({ fixtures, restDays, mySquadId, currentDate, leagues, onToggleDayType }: Props) {
+export function WeekCalendar({ fixtures, restDays, mySquadId, currentDate, leagues, onToggleDayType, collapsed = false, onToggleCollapse }: Props) {
   const { t } = useTranslation();
   const [weekOffset, setWeekOffset] = useState(0);
   const restSet = useMemo(() => new Set(restDays), [restDays]);
@@ -115,6 +117,66 @@ export function WeekCalendar({ fixtures, restDays, mySquadId, currentDate, leagu
   const last  = weekDays[6]!;
   const weekLabel = `${first.date} ${first.month} – ${last.date} ${last.month}`;
 
+  if (collapsed) {
+    return (
+      <div className="h-full flex flex-col items-center gap-2">
+        <button
+          onClick={onToggleCollapse}
+          title={t("weekCalendar.expand")}
+          aria-label={t("weekCalendar.expand")}
+          className="p-1.5 rounded-lg hover:bg-muted/50 transition-colors border border-transparent hover:border-border cursor-pointer bg-transparent"
+        >
+          <ChevronsLeft className="w-4 h-4 text-muted-foreground" />
+        </button>
+
+        <div className="flex-1 w-full flex flex-col gap-1.5 overflow-y-auto items-stretch">
+          {weekDays.map((day) => {
+            const Icon =
+              day.eventType === "match" ? Trophy :
+              day.eventType === "rest"  ? Moon   :
+              Dumbbell;
+
+            const iconColor =
+              day.eventType === "match"
+                ? day.outcome === "W" ? "text-emerald-500 dark:text-emerald-400"
+                  : day.outcome === "D" ? "text-amber-500 dark:text-amber-400"
+                    : day.outcome === "L" ? "text-red-500 dark:text-red-400"
+                      : "text-primary"
+                : day.eventType === "rest" ? "text-indigo-400"
+                  : "text-muted-foreground";
+
+            return (
+              <button
+                key={day.dateStr}
+                onClick={
+                  day.isToggleable
+                    ? () => onToggleDayType(day.dateStr, day.eventType === "rest" ? "training" : "rest")
+                    : undefined
+                }
+                title={day.label}
+                className={`flex flex-col items-center gap-0.5 rounded-lg border px-1 py-1.5 transition-all ${
+                  day.isToggleable ? "cursor-pointer hover:bg-card/50" : "cursor-default"
+                } ${
+                  day.isToday
+                    ? "border-primary/50 bg-primary/10 glow-primary-sm"
+                    : "border-border bg-card/30"
+                }`}
+              >
+                <span className={`text-[9px] font-bold uppercase ${day.isToday ? "text-primary" : "text-muted-foreground"}`}>
+                  {day.day}
+                </span>
+                <span className={`text-sm font-black font-display leading-none ${day.isToday ? "text-primary glow-text" : "text-foreground"}`}>
+                  {day.date}
+                </span>
+                <Icon className={`w-3.5 h-3.5 ${iconColor}`} />
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="h-full flex flex-col">
       <div className="flex items-center justify-between mb-1">
@@ -134,6 +196,16 @@ export function WeekCalendar({ fixtures, restDays, mySquadId, currentDate, leagu
           >
             <ChevronRight className="w-4 h-4 text-muted-foreground" />
           </button>
+          {onToggleCollapse && (
+            <button
+              onClick={onToggleCollapse}
+              title={t("weekCalendar.collapse")}
+              aria-label={t("weekCalendar.collapse")}
+              className="ml-1 p-1.5 rounded-lg hover:bg-muted/50 transition-colors border border-transparent hover:border-border cursor-pointer bg-transparent"
+            >
+              <ChevronsRight className="w-4 h-4 text-muted-foreground" />
+            </button>
+          )}
         </div>
       </div>
 
