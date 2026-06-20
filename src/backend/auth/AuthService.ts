@@ -1,6 +1,7 @@
 import { randomInt, randomUUID } from "crypto";
 import { db } from "@/backend/db";
-import { logLoginCodeEmail } from "@/backend/auth/emailLog";
+import { sendEmail } from "@/backend/auth/sendEmail";
+import { buildLoginCodeEmail } from "@/backend/auth/loginCodeEmail";
 
 const CODE_TTL_MS    = 10 * 60 * 1000;
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -19,7 +20,9 @@ export async function requestLoginCode(email: string): Promise<void> {
   db.prepare(
     "INSERT INTO magic_codes (email, code, expires_at, used) VALUES (?, ?, ?, 0)",
   ).run(normalized, code, expiresAt);
-  await logLoginCodeEmail(normalized, code);
+
+  const message = buildLoginCodeEmail(code, CODE_TTL_MS / 60_000);
+  await sendEmail({ to: normalized, ...message });
 }
 
 export function verifyLoginCode(

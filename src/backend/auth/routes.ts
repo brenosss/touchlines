@@ -25,7 +25,15 @@ export const authRoutes = {
     const email = typeof body.email === "string" ? body.email.trim() : "";
     if (!email || !EMAIL_RE.test(email))
       return Response.json({ error: "invalid email" }, { status: 400 });
-    await requestLoginCode(email);
+    try {
+      await requestLoginCode(email);
+    } catch (e) {
+      console.error("[auth] failed to send login code:", e);
+      return Response.json(
+        { error: "could not send login code, please try again" },
+        { status: 502 },
+      );
+    }
     return Response.json({ ok: true });
   },
 
