@@ -88,8 +88,9 @@ const OUTLINE_BUTTON =
 // Public source repository. AGPL-3.0 requires network users be able to obtain the source.
 const SOURCE_REPO_URL = "https://github.com/brenosss/touchlines";
 const LICENSE_URL = "https://www.gnu.org/licenses/agpl-3.0.html";
-// Promo video, served from Cloudflare R2 behind the project domain.
-const PROMO_VIDEO_URL = "https://touchlinesim.com/promo";
+// Promo video, served from Cloudflare R2.
+const PROMO_VIDEO_URL =
+  "https://pub-4082975a6d4d4fa8b72dbaa31298f847.r2.dev/touchlines-promo.mp4";
 
 export function LandingScreen() {
   const { t } = useTranslation();

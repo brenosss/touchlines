@@ -6,9 +6,9 @@ An arcade-flavoured football management simulation. Pick a club, set your format
 
 ## Demo
 
-▶ **[Watch the promo video](https://touchlinesim.com/promo)**
+▶ **[Watch the promo video](https://pub-4082975a6d4d4fa8b72dbaa31298f847.r2.dev/touchlines-promo.mp4)**
 
-<video src="https://touchlinesim.com/promo" controls width="100%"></video>
+<video src="https://pub-4082975a6d4d4fa8b72dbaa31298f847.r2.dev/touchlines-promo.mp4" controls width="100%"></video>
 
 ## Features
 
