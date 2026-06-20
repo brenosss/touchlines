@@ -1,10 +1,10 @@
 import { Database } from "bun:sqlite";
 import { mkdirSync } from "fs";
+import { RUNTIME_DATA_DIR } from "@/backend/runtimeDir";
 
-const DATA_DIR = new URL("../Data", import.meta.url).pathname;
-mkdirSync(DATA_DIR, { recursive: true });
+mkdirSync(RUNTIME_DATA_DIR, { recursive: true });
 
-export const db = new Database(`${DATA_DIR}/touchlines.db`);
+export const db = new Database(`${RUNTIME_DATA_DIR}/touchlines.db`);
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS users (

@@ -8,8 +8,9 @@ import type { TacticsSave } from "@/types/tacticsTypes";
 import type { MarketState } from "@/types/transferMarketTypes";
 import type { InboxMessage } from "@/types/inboxTypes";
 import { mkdir, readdir, rm, unlink } from "fs/promises";
+import { RUNTIME_DATA_DIR } from "@/backend/runtimeDir";
 
-const SAVES_DIR = new URL("../../Data/saves", import.meta.url).pathname;
+const SAVES_DIR = `${RUNTIME_DATA_DIR}/saves`;
 
 function metaPath(saveId: string)      { return `${SAVES_DIR}/${saveId}.json`; }
 function seasonPath(saveId: string)    { return `${SAVES_DIR}/${saveId}/season.json`; }
