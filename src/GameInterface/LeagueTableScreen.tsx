@@ -308,6 +308,7 @@ function MatchStatsModal({
   leagueSlug: string;
   onClose: () => void;
 }) {
+  const { t } = useTranslation();
   const lookup = (squadId: string) =>
     standings.find(s => s.squadId === squadId) ?? allTeams.get(squadId);
 

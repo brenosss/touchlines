@@ -236,6 +236,7 @@ function ResultTeamCard({
   logoUrl?: string;
   accentHex: string;
 }) {
+  const { t } = useTranslation();
   const ids = sortPlayerIds(playerIdsForTeam(event, teamSide), event);
   const byId = rosterById(squad);
   const isHome = side === "home";

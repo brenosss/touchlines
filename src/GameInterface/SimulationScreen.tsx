@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { useTranslation } from "react-i18next";
 import { PageHeadline } from "@/GameInterface/Components/PageHeadline";
 import type { LeagueData, LeagueTeam, Squad } from "@/types/playerTypes";
 import { simulateMatch } from "@/GameEngine/Domain/SimulateMatch";
@@ -120,6 +121,7 @@ function ResultPanel({
   nameA: string;
   nameB: string;
 }) {
+  const { t } = useTranslation();
   const { score, teamStats, playerStats, playerRatings, players, durationMs } = result;
 
   const topRated = [...players]
@@ -239,6 +241,7 @@ function ResultPanel({
 }
 
 export function SimulationScreen() {
+  const { t } = useTranslation();
   const [leagues, setLeagues] = useState<LeagueData[]>([]);
   const [loadingLeagues, setLoadingLeagues] = useState(true);
   const [teamA, setTeamA] = useState<{ league: string; club: string } | null>(null);
