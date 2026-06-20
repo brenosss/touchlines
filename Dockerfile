@@ -17,7 +17,5 @@ ENV PORT=3000
 
 EXPOSE 3000
 
-# Saves and auth DB are runtime state — mount these as volumes in production
-VOLUME ["/app/src/Data/saves", "/app/src/Data/touchlines.db"]
 
 CMD ["bun", "src/index.ts"]

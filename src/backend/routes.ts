@@ -27,6 +27,14 @@ export const apiRoutes = {
   ...transferRoutes,
   ...inboxRoutes,
 
+  // Public runtime config for the frontend. PostHog is only enabled when
+  // POSTHOG_KEY is set — the project key is a public client token.
+  "/api/config": () => {
+    const key = process.env.POSTHOG_KEY?.trim();
+    const host = process.env.POSTHOG_HOST?.trim() || "https://us.i.posthog.com";
+    return Response.json({ posthog: key ? { key, host } : null });
+  },
+
   "/api/logos/:league/:club": async (req: Request & { params: Record<string, string> }) => {
     const { league } = req.params;
     let club = req.params.club;

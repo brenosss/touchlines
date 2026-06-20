@@ -4,6 +4,7 @@ import { GameSaveProvider } from "@/GameInterface/GameSaveProvider";
 import { LanguageProvider } from "@/i18n/LanguageProvider";
 import { AuthGate } from "@/GameInterface/AuthGate";
 import { ScreenSizeGate } from "@/GameInterface/ScreenSizeGate";
+import { initAnalytics } from "@/analytics";
 
 export interface CreatePageOptions {
   /** Skip the auth gate + GameSaveProvider. Used for landing & login. */
@@ -13,6 +14,8 @@ export interface CreatePageOptions {
 }
 
 export function createPage(Component: React.ComponentType, options: CreatePageOptions = {}) {
+  void initAnalytics();
+
   function start() {
     const inner = options.public ? (
       <Component />
