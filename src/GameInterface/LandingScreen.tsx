@@ -85,6 +85,10 @@ const PRIMARY_BUTTON =
 const OUTLINE_BUTTON =
   "inline-flex items-center justify-center gap-2 rounded-xl border border-border/50 bg-transparent text-foreground font-bold uppercase tracking-wider transition-all hover:border-foreground/50 hover:bg-card/30 no-underline cursor-pointer";
 
+// Public source repository. AGPL-3.0 requires network users be able to obtain the source.
+const SOURCE_REPO_URL = "https://github.com/brenosss/touchlines";
+const LICENSE_URL = "https://www.gnu.org/licenses/agpl-3.0.html";
+
 export function LandingScreen() {
   const { t } = useTranslation();
   const [openFaq, setOpenFaq] = useState<number | null>(null);
@@ -474,13 +478,41 @@ export function LandingScreen() {
 
       {/* Footer */}
       <footer className="border-t border-border/20 py-6 px-6">
+        {/* Open-source notice */}
+        <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-center pb-5 mb-5 border-b border-border/10">
+          <Github className="w-3.5 h-3.5 text-primary" />
+          <span className="text-[11px] text-muted-foreground">
+            {t("landing.openSourceNote")}
+          </span>
+          <a
+            href={SOURCE_REPO_URL}
+            target="_blank"
+            rel="noreferrer"
+            className="text-[11px] font-semibold text-primary hover:underline no-underline"
+          >
+            {t("landing.viewSource")}
+          </a>
+          <span className="text-[11px] text-muted-foreground/40">·</span>
+          <span className="text-[11px] text-muted-foreground">
+            {t("landing.licensedUnder")}
+          </span>
+          <a
+            href={LICENSE_URL}
+            target="_blank"
+            rel="noreferrer"
+            className="text-[11px] font-semibold text-primary hover:underline no-underline"
+          >
+            AGPL-3.0
+          </a>
+        </div>
+
         <div className="max-w-6xl mx-auto flex flex-col md:flex-row items-center justify-between gap-4">
           <div className="flex flex-col md:flex-row items-center gap-3">
             <span className="font-black font-display text-sm tracking-wider">
-              {t("common.touchlines")} {t("landing.featureArcadeTitle")}
+              {t("common.touchlines")}
             </span>
             <span className="text-[10px] text-muted-foreground/60">
-              2026 TouchLines Arcade. All rights reserved.
+              {t("landing.footerText")}
             </span>
           </div>
 
@@ -517,7 +549,10 @@ export function LandingScreen() {
                 <Twitter className="w-3.5 h-3.5" />
               </a>
               <a
-                href="#"
+                href={SOURCE_REPO_URL}
+                target="_blank"
+                rel="noreferrer"
+                aria-label={t("landing.viewSource")}
                 className="text-muted-foreground/60 hover:text-foreground transition-colors no-underline"
               >
                 <Github className="w-3.5 h-3.5" />
