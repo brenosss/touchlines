@@ -3,10 +3,10 @@ import { emptySeasonLog } from '@/types/playerTypes';
 import type { Formation } from '@/GameEngine/types';
 import type { Squad, RosterPlayer } from '@/types/playerTypes';
 
-const FORMATIONS_DIR = new URL('../Users/brenodesouza/Code/FutSim/src/Data/formations', import.meta.url).pathname;
+const FORMATIONS_DIR = new URL('../src/Data/formations', import.meta.url).pathname;
 const [fA, fB] = await Promise.all([
-  Bun.file(`/Users/brenodesouza/Code/FutSim/src/Data/formations/4-3-3.json`).json() as Promise<Formation>,
-  Bun.file(`/Users/brenodesouza/Code/FutSim/src/Data/formations/4-4-2.json`).json() as Promise<Formation>,
+  Bun.file(`${FORMATIONS_DIR}/4-3-3.json`).json() as Promise<Formation>,
+  Bun.file(`${FORMATIONS_DIR}/4-4-2.json`).json() as Promise<Formation>,
 ]);
 
 const maxStats = { passing:10, vision:10, finishing:10, dribbling:10, speed:10, acceleration:10, tackling:10, pressing:10, stamina:10, heading:10, strength:10, reflex:10, jump:10 };

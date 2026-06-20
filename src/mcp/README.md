@@ -26,7 +26,7 @@ Add to `.mcp.json` at the repo root:
     "touchlines-engine": {
       "command": "bun",
       "args": ["run", "mcp"],
-      "cwd": "/Users/brenodesouza/Code/FutSim"
+      "cwd": "/absolute/path/to/touchlines"
     }
   }
 }
@@ -42,7 +42,7 @@ Add to `~/Library/Application Support/Claude/claude_desktop_config.json`:
     "touchlines-engine": {
       "command": "bun",
       "args": ["run", "mcp"],
-      "cwd": "/Users/brenodesouza/Code/FutSim"
+      "cwd": "/absolute/path/to/touchlines"
     }
   }
 }
