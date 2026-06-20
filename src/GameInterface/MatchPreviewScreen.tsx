@@ -588,6 +588,7 @@ export function MatchPreviewScreen() {
   const [activeLeagueData, setActiveLeagueData] = useState<LeagueData | null>(null);
   const [loading, setLoading] = useState(true);
   const [noMatchDay, setNoMatchDay] = useState(false);
+  const [needsTactics, setNeedsTactics] = useState(false);
   const [matchSetupError, setMatchSetupError] = useState<string | null>(null);
   const [commencing, setCommencing] = useState(false);
   const [localLineup, setLocalLineup] = useState<string[]>([]);
@@ -602,9 +603,11 @@ export function MatchPreviewScreen() {
 
     const s = session;
     let cancelled = false;
+    let redirectTimer: ReturnType<typeof setTimeout> | undefined;
     setLoading(true);
     setMatchSetupError(null);
     setNoMatchDay(false);
+    setNeedsTactics(false);
 
     void (async () => {
       try {
@@ -639,7 +642,7 @@ export function MatchPreviewScreen() {
 
         if (!todayFixture) {
           setNoMatchDay(true);
-          setTimeout(() => {
+          redirectTimer = setTimeout(() => {
             window.location.href = "/dashboard";
           }, 1500);
           return;
@@ -670,8 +673,16 @@ export function MatchPreviewScreen() {
       } catch (e) {
         if (!cancelled) {
           const msg = e instanceof Error ? e.message : String(e);
-          if (msg.includes("starting lineup must have 11")) {
-            window.location.href = "/formation";
+          // No tactics saved, or an incomplete lineup → guide the manager to
+          // Formation & Tactics. Show a brief message, then auto-redirect.
+          if (
+            msg.includes("starting lineup must have 11") ||
+            msg.toLowerCase().includes("tactics not found")
+          ) {
+            setNeedsTactics(true);
+            redirectTimer = setTimeout(() => {
+              window.location.href = "/formation";
+            }, 3000);
             return;
           }
           setMatchSetupError(msg);
@@ -683,6 +694,7 @@ export function MatchPreviewScreen() {
 
     return () => {
       cancelled = true;
+      if (redirectTimer) clearTimeout(redirectTimer);
     };
   }, [saveLoading, session?.saveId, session?.leagueSlug, session?.clubId, fixtures, simDate]);
 
@@ -757,6 +769,25 @@ export function MatchPreviewScreen() {
         <div className="text-center space-y-3">
           <p className="text-foreground font-bold text-lg">{t("matchPreview.noMatchToday")}</p>
           <p className="text-muted-foreground text-sm">{t("matchPreview.redirectingToDashboard")}</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (needsTactics) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center p-6">
+        <div className="text-center space-y-4 max-w-md">
+          <Settings className="w-10 h-10 text-primary mx-auto" />
+          <p className="text-foreground font-bold text-lg m-0">{t("matchPreview.noTacticsTitle")}</p>
+          <p className="text-muted-foreground text-sm m-0">{t("matchPreview.noTacticsSubtitle")}</p>
+          <a
+            href="/formation"
+            className="inline-flex items-center gap-2 mt-1 px-6 py-3 rounded-xl bg-primary text-primary-foreground font-bold text-sm uppercase tracking-wider glow-primary hover:scale-[1.02] active:scale-[0.98] transition-all no-underline"
+          >
+            {t("matchPreview.goToTacticsNow")}
+            <ChevronRight className="w-4 h-4" />
+          </a>
         </div>
       </div>
     );
