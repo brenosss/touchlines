@@ -83,6 +83,7 @@ function PlayerRow({
   onSelect?:   (id: number) => void;
   isSubbedIn?: boolean;
 }) {
+  const { t } = useTranslation();
   const color = accentColor;
   const highlighted = isHolder || isPassFrom || isPassTo;
   const isLeft = side === "left";
