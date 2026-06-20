@@ -21,6 +21,9 @@
     "noUncheckedIndexedAccess": true,
     "noImplicitOverride": true,
 
+    // TS6 turns the baseUrl deprecation into a fatal error that aborts the whole
+    // compile (no type-checking happens). Silence it so tsc actually runs.
+    "ignoreDeprecations": "6.0",
     "baseUrl": ".",
     "paths": {
       "@/*": ["./src/*"]
