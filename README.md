@@ -4,6 +4,12 @@ An arcade-flavoured football management simulation. Pick a club, set your format
 
 > Status: prototype / work in progress. Save files are not backward-compatible between versions.
 
+## Demo
+
+▶ **[Watch the promo video](https://touchlinesim.com/promo)**
+
+<video src="https://touchlinesim.com/promo" controls width="100%"></video>
+
 ## Features
 
 - **Custom 2D match engine** — every player runs a decision tree (pass / carry / shoot / dribble / through-ball / off-ball movement) with tackles, interceptions, xG-based shooting, goalkeeper positioning, offside, and set pieces. The same engine powers both watchable and headless matches.

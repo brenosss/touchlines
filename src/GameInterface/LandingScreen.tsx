@@ -88,6 +88,8 @@ const OUTLINE_BUTTON =
 // Public source repository. AGPL-3.0 requires network users be able to obtain the source.
 const SOURCE_REPO_URL = "https://github.com/brenosss/touchlines";
 const LICENSE_URL = "https://www.gnu.org/licenses/agpl-3.0.html";
+// Promo video, served from Cloudflare R2 behind the project domain.
+const PROMO_VIDEO_URL = "https://touchlinesim.com/promo";
 
 export function LandingScreen() {
   const { t } = useTranslation();
@@ -162,10 +164,10 @@ export function LandingScreen() {
             <a href="/start" className={`${PRIMARY_BUTTON} h-11 px-8`}>
               {t("landing.startYourLegacy")}
             </a>
-            <button className={`${OUTLINE_BUTTON} h-11 px-8`}>
+            <a href="#trailer" className={`${OUTLINE_BUTTON} h-11 px-8`}>
               <Play className="w-4 h-4 mr-2 fill-current" />
               {t("landing.viewTrailer")}
-            </button>
+            </a>
           </div>
 
           {/* Stats Row */}
@@ -185,7 +187,7 @@ export function LandingScreen() {
       </section>
 
       {/* Video Demo Section */}
-      <section className="relative py-24 px-6">
+      <section id="trailer" className="relative py-24 px-6 scroll-mt-20">
         <div className="max-w-6xl mx-auto">
           {/* Section Header */}
           <div className="mb-8">
@@ -198,158 +200,15 @@ export function LandingScreen() {
           </div>
 
           {/* Video Player */}
-          <div className="relative rounded-xl overflow-hidden border border-border/30 bg-card/20">
-            {/* Live badge */}
-            <div className="absolute top-4 left-4 z-10 flex items-center gap-2 px-3 py-1.5 bg-background/90 backdrop-blur-sm rounded border border-border/50">
-              <span className="w-2 h-2 bg-primary rounded-full animate-pulse" />
-              <span className="text-[10px] font-mono text-muted-foreground uppercase">
-                {t("landing.liveMatchEngine")}
-              </span>
-            </div>
-
-            {/* Play Button Overlay */}
-            <div className="absolute inset-0 flex items-center justify-center z-10">
-              <button className="w-16 h-16 rounded-full bg-primary/90 hover:bg-primary flex items-center justify-center transition-all hover:scale-110 glow-primary border-0 cursor-pointer">
-                <Play className="w-6 h-6 text-primary-foreground fill-current ml-0.5" />
-              </button>
-            </div>
-
-            {/* Video Placeholder - Football Pitch */}
-            <div className="aspect-video bg-gradient-to-br from-emerald-950/80 via-emerald-900/60 to-emerald-950/80 relative">
-              {/* Pitch markings */}
-              <svg
-                className="absolute inset-0 w-full h-full opacity-40"
-                viewBox="0 0 1200 675"
-                preserveAspectRatio="xMidYMid slice"
-              >
-                <rect
-                  x="50"
-                  y="50"
-                  width="1100"
-                  height="575"
-                  fill="none"
-                  stroke="rgba(255,255,255,0.5)"
-                  strokeWidth="2"
-                />
-                <line
-                  x1="600"
-                  y1="50"
-                  x2="600"
-                  y2="625"
-                  stroke="rgba(255,255,255,0.5)"
-                  strokeWidth="2"
-                />
-                <circle
-                  cx="600"
-                  cy="337"
-                  r="80"
-                  fill="none"
-                  stroke="rgba(255,255,255,0.5)"
-                  strokeWidth="2"
-                />
-                <circle cx="600" cy="337" r="4" fill="rgba(255,255,255,0.5)" />
-                <rect
-                  x="50"
-                  y="187"
-                  width="150"
-                  height="300"
-                  fill="none"
-                  stroke="rgba(255,255,255,0.5)"
-                  strokeWidth="2"
-                />
-                <rect
-                  x="50"
-                  y="262"
-                  width="50"
-                  height="150"
-                  fill="none"
-                  stroke="rgba(255,255,255,0.5)"
-                  strokeWidth="2"
-                />
-                <circle cx="140" cy="337" r="4" fill="rgba(255,255,255,0.5)" />
-                <rect
-                  x="1000"
-                  y="187"
-                  width="150"
-                  height="300"
-                  fill="none"
-                  stroke="rgba(255,255,255,0.5)"
-                  strokeWidth="2"
-                />
-                <rect
-                  x="1100"
-                  y="262"
-                  width="50"
-                  height="150"
-                  fill="none"
-                  stroke="rgba(255,255,255,0.5)"
-                  strokeWidth="2"
-                />
-                <circle cx="1060" cy="337" r="4" fill="rgba(255,255,255,0.5)" />
-              </svg>
-
-              {/* Animated player dots */}
-              <div className="absolute inset-0">
-                <div
-                  className="absolute w-5 h-5 bg-primary rounded-full shadow-lg shadow-primary/50 flex items-center justify-center"
-                  style={{ left: "12%", top: "48%" }}
-                >
-                  <span className="text-[8px] font-bold text-primary-foreground">1</span>
-                </div>
-                <div
-                  className="absolute w-5 h-5 bg-primary rounded-full shadow-lg shadow-primary/50"
-                  style={{ left: "25%", top: "25%" }}
-                />
-                <div
-                  className="absolute w-5 h-5 bg-primary rounded-full shadow-lg shadow-primary/50"
-                  style={{ left: "25%", top: "48%" }}
-                />
-                <div
-                  className="absolute w-5 h-5 bg-primary rounded-full shadow-lg shadow-primary/50"
-                  style={{ left: "25%", top: "71%" }}
-                />
-                <div
-                  className="absolute w-5 h-5 bg-primary rounded-full shadow-lg shadow-primary/50"
-                  style={{ left: "40%", top: "35%" }}
-                />
-                <div
-                  className="absolute w-5 h-5 bg-primary rounded-full shadow-lg shadow-primary/50"
-                  style={{ left: "40%", top: "61%" }}
-                />
-
-                <div
-                  className="absolute w-5 h-5 bg-red-500 rounded-full shadow-lg shadow-red-500/50 flex items-center justify-center"
-                  style={{ left: "88%", top: "48%" }}
-                >
-                  <span className="text-[8px] font-bold text-white">1</span>
-                </div>
-                <div
-                  className="absolute w-5 h-5 bg-red-500 rounded-full shadow-lg shadow-red-500/50"
-                  style={{ left: "75%", top: "25%" }}
-                />
-                <div
-                  className="absolute w-5 h-5 bg-red-500 rounded-full shadow-lg shadow-red-500/50"
-                  style={{ left: "75%", top: "48%" }}
-                />
-                <div
-                  className="absolute w-5 h-5 bg-red-500 rounded-full shadow-lg shadow-red-500/50"
-                  style={{ left: "75%", top: "71%" }}
-                />
-                <div
-                  className="absolute w-5 h-5 bg-red-500 rounded-full shadow-lg shadow-red-500/50"
-                  style={{ left: "60%", top: "40%" }}
-                />
-                <div
-                  className="absolute w-5 h-5 bg-red-500 rounded-full shadow-lg shadow-red-500/50"
-                  style={{ left: "55%", top: "55%" }}
-                />
-
-                <div
-                  className="absolute w-3 h-3 bg-white rounded-full shadow-lg"
-                  style={{ left: "52%", top: "52%" }}
-                />
-              </div>
-            </div>
+          <div className="relative rounded-xl overflow-hidden border border-border/30 bg-black glow-primary">
+            <video
+              className="w-full aspect-video bg-black"
+              controls
+              playsInline
+              preload="metadata"
+            >
+              <source src={PROMO_VIDEO_URL} type="video/mp4" />
+            </video>
           </div>
         </div>
       </section>
