@@ -39,6 +39,11 @@ src/Data/squads
 src/Data/leagueData.json
 src/Data/*
 
+# Auth / runtime artifacts must never ship in the committed starter data —
+# they regenerate on first run and would leak emails, login codes, and tokens.
+src/example_data/touchlines.db
+src/example_data/email-log.json
+
 data_process/to_process/*
 data_process/.envrc
 data_process/__pycache__/*

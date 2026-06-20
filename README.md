@@ -37,6 +37,18 @@ Install dependencies:
 bun install
 ```
 
+Provide the game data. The app reads game content — leagues, squads, logos,
+formations, roles, and the pre-simulated start kits — from `src/Data/`, which is
+gitignored. A committed starter snapshot lives in `src/example_data/`; copy it in
+before the first run:
+
+```bash
+cp -R src/example_data src/Data
+```
+
+The auth database (`touchlines.db`) and the dev email log are **not** part of the
+snapshot — they are created automatically on first run.
+
 Run the development server (hot reload):
 
 ```bash
@@ -80,6 +92,21 @@ With no `SMTP2GO_API_KEY` set, login-code emails fall back to a dev log (console
 | `bun test` | Run the test suite |
 
 There are also in-app debug surfaces: `/test` (engine overlays and scenario cases) and `/lab` (the balance lab UI).
+
+## Documentation
+
+The engine's rules and mechanics are documented in depth under
+[`.claude/rules/`](.claude/rules/). These are the design source-of-truth (and
+double as guidance for AI coding assistants):
+
+- [`.claude/rules/game-engine/`](.claude/rules/game-engine/) — match-engine
+  mechanics: carrying, passing, defensive positioning, off-ball movement,
+  shooting & xG, interceptions, tackling, through balls, set pieces, offside,
+  movement bounds, and tactical config.
+- [`.claude/rules/`](.claude/rules/) — surrounding systems: transfers, player
+  development, AI club finances, match flow, statistics, and player ratings.
+- [`CLAUDE.md`](CLAUDE.md) — project conventions and contributor guidance.
+- [`src/mcp/README.md`](src/mcp/README.md) — the engine-debug MCP server.
 
 ## Project structure
 
