@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { useGameSave } from "@/GameInterface/GameSaveProvider";
+import { capture } from "@/analytics";
 import type { Squad, RosterPlayer, LeagueData } from "@/types/playerTypes";
 import { clubSlugFromSquadId, squadIdToClubSlugMap } from "@/backend/squadIdResolve";
 import { Player } from "@/Domain/Player";
@@ -719,6 +720,7 @@ export function MatchPreviewScreen() {
   async function handleSendAssistant() {
     if (!session || commencing) return;
     setCommencing(true);
+    void capture("match_played", { mode: "sim" });
     const matchDate = session.currentDate ?? "";
     try {
       await fetch(`/api/advance-day/${session.saveId}`, { method: "POST" });
@@ -733,6 +735,7 @@ export function MatchPreviewScreen() {
   }
 
   function handleStartGame() {
+    void capture("match_played", { mode: "watch" });
     window.location.href = "/match";
   }
 

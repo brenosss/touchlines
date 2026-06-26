@@ -47,6 +47,18 @@ export async function identifyUser(user: { id: string; email: string }): Promise
   }
 }
 
+/** Record a product event (e.g. career_started, match_played, transfer_made).
+ *  No-op when analytics is disabled; failures are swallowed. */
+export async function capture(event: string, props?: Record<string, unknown>): Promise<void> {
+  if (!(await initAnalytics())) return;
+  try {
+    const { default: posthog } = await import("posthog-js");
+    posthog.capture(event, props);
+  } catch {
+    // non-critical
+  }
+}
+
 /** Clear identity on logout so the next user on this browser isn't merged in. */
 export async function resetAnalytics(): Promise<void> {
   if (!(await initAnalytics())) return;

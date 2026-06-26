@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import type { LeagueData, LeagueTeam } from "@/types/playerTypes";
 import { createGameSave } from "@/GameInterface/gameSession";
+import { capture } from "@/analytics";
 import { PreSeasonLoadingScreen } from "@/GameInterface/PreSeasonLoadingScreen";
 import { ClubLogo, squadLogoUrl } from "@/GameInterface/Components/ClubLogo";
 import countriesRaw from "@/Data/countries.json";
@@ -228,6 +229,12 @@ export function NewGameWizard() {
           nationalityIso: manager.nationality.id,
           backgroundId:   manager.background.id,
         },
+      });
+
+      capture("career_started", {
+        league: activeLeague.slug,
+        club: selectedTeam.name,
+        database: selectedDatabase.id,
       });
 
       // Catch up leagues that kicked off before the player's season begins.

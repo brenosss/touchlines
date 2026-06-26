@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { CheckCircle2, XCircle } from "lucide-react";
 import { loadSession } from "@/GameInterface/gameSession";
+import { capture } from "@/analytics";
 import { useGameSave } from "@/GameInterface/GameSaveProvider";
 import { Modal } from "@/GameInterface/Components/Modal";
 import { translateTransferReason } from "@/GameInterface/Transfers/transferShared";
@@ -117,6 +118,9 @@ export function PlayerOfferModal({ player, onClose, onTransferComplete }: Props)
 
       setResult(record);
       onTransferComplete?.(record);
+      if (record.status === "accepted") {
+        void capture("transfer_made", { fee: record.fee, direction: record.direction });
+      }
     } finally {
       setSubmitting(false);
     }
