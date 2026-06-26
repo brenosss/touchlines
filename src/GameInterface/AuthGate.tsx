@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { identifyUser, resetAnalytics } from "@/analytics";
 
 type GateState = "loading" | "authed" | "redirecting";
 
@@ -10,10 +11,12 @@ export function AuthGate({ children }: { children: ReactNode }) {
   useEffect(() => {
     let cancelled = false;
     fetch("/api/auth/me")
-      .then((res) => {
+      .then(async (res) => {
         if (cancelled) return;
         if (res.ok) {
           setState("authed");
+          const user = (await res.json().catch(() => null)) as CurrentUser | null;
+          if (user?.id && !cancelled) void identifyUser(user);
         } else {
           setState("redirecting");
           window.location.replace("/login");
@@ -45,6 +48,7 @@ export async function logout(): Promise<void> {
   try {
     await fetch("/api/auth/logout", { method: "POST" });
   } finally {
+    await resetAnalytics().catch(() => {});
     try {
       localStorage.removeItem("touchlines:session");
     } catch {}

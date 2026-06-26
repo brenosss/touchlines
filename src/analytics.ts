@@ -3,22 +3,19 @@
 // never ships in the initial bundle when analytics is disabled, and any failure
 // here must never break the app.
 
-let started = false;
-
 interface PublicConfig {
   posthog?: { key: string; host: string } | null;
 }
 
-export async function initAnalytics(): Promise<void> {
-  if (started) return;
-  started = true;
+let initPromise: Promise<boolean> | null = null;
 
+async function doInit(): Promise<boolean> {
   try {
     const res = await fetch("/api/config");
-    if (!res.ok) return;
+    if (!res.ok) return false;
 
     const cfg = (await res.json()) as PublicConfig;
-    if (!cfg.posthog?.key) return;
+    if (!cfg.posthog?.key) return false;
 
     const { default: posthog } = await import("posthog-js");
     posthog.init(cfg.posthog.key, {
@@ -26,7 +23,37 @@ export async function initAnalytics(): Promise<void> {
       capture_pageview: true,
       person_profiles: "identified_only",
     });
+    return true;
   } catch {
-    // analytics is non-critical — swallow everything
+    return false;
+  }
+}
+
+/** Initialise analytics once (idempotent). Resolves true when PostHog is enabled. */
+export function initAnalytics(): Promise<boolean> {
+  if (!initPromise) initPromise = doInit();
+  return initPromise;
+}
+
+/** Tie the logged-in user (and their email) to their events. Safe to call on
+ *  every authed page load — PostHog dedupes the same distinct id. */
+export async function identifyUser(user: { id: string; email: string }): Promise<void> {
+  if (!(await initAnalytics())) return;
+  try {
+    const { default: posthog } = await import("posthog-js");
+    posthog.identify(user.id, { email: user.email });
+  } catch {
+    // non-critical
+  }
+}
+
+/** Clear identity on logout so the next user on this browser isn't merged in. */
+export async function resetAnalytics(): Promise<void> {
+  if (!(await initAnalytics())) return;
+  try {
+    const { default: posthog } = await import("posthog-js");
+    posthog.reset();
+  } catch {
+    // non-critical
   }
 }
