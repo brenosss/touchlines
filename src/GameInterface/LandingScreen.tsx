@@ -144,8 +144,12 @@ export function LandingScreen() {
 
         <div className="relative z-10 text-center max-w-4xl mx-auto">
           {/* Badge */}
-          <div className="inline-block mb-6">
-            <span className="px-4 py-1.5 bg-primary/20 border border-primary/50 rounded text-xs font-bold uppercase tracking-widest text-primary">
+          <div className="inline-flex flex-wrap items-center justify-center gap-2 mb-6">
+            <span className="inline-flex items-center gap-1.5 px-4 py-1.5 bg-primary/20 border border-primary/50 rounded text-xs font-bold uppercase tracking-widest text-primary">
+              <Github className="w-3.5 h-3.5" />
+              {t("landing.freeOpenSource")}
+            </span>
+            <span className="px-4 py-1.5 bg-card/40 border border-border/60 rounded text-xs font-bold uppercase tracking-widest text-muted-foreground">
               {t("landing.heroBadge")}
             </span>
           </div>
@@ -161,7 +165,7 @@ export function LandingScreen() {
           </p>
 
           {/* CTAs */}
-          <div className="flex items-center justify-center gap-4 mb-16">
+          <div className="flex flex-wrap items-center justify-center gap-4 mb-4">
             <a href="/start" className={`${PRIMARY_BUTTON} h-11 px-8`}>
               {t("landing.startYourLegacy")}
             </a>
@@ -169,7 +173,21 @@ export function LandingScreen() {
               <Play className="w-4 h-4 mr-2 fill-current" />
               {t("landing.viewTrailer")}
             </a>
+            <a
+              href={SOURCE_REPO_URL}
+              target="_blank"
+              rel="noreferrer"
+              className={`${OUTLINE_BUTTON} h-11 px-8`}
+            >
+              <Github className="w-4 h-4 mr-2" />
+              {t("landing.starOnGithub")}
+            </a>
           </div>
+
+          {/* Free / open-source reassurance */}
+          <p className="text-xs text-muted-foreground/80 mb-16">
+            {t("landing.freeTagline")}
+          </p>
 
           {/* Stats Row */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-6 md:gap-12 pt-8 border-t border-border/30">
